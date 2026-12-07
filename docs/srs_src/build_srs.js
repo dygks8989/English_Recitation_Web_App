@@ -9,7 +9,7 @@ const {
 } = require('docx');
 
 const SRC = __dirname;
-const OUT = path.join(SRC, '..', 'SRS_영어발음암송학습웹앱_v1.1.docx');
+const OUT = path.join(SRC, '..', 'SRS_영어발음암송학습웹앱_v1.2.docx');
 const FONT = '맑은 고딕';
 const DOC_TITLE = '영어 발음·암송 학습 웹 애플리케이션';
 
@@ -120,7 +120,7 @@ const LANDSCAPE_W = 16838 - 2 * 1134; // 14570
 
 function headerFooter() {
   return {
-    headers: { default: new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [run(`${DOC_TITLE} 소프트웨어 요구사항 명세서(SRS) v1.1`, { size: 16, color: '7F7F7F' })] })] }) },
+    headers: { default: new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [run(`${DOC_TITLE} 소프트웨어 요구사항 명세서(SRS) v1.2`, { size: 16, color: '7F7F7F' })] })] }) },
     footers: { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ children: ['- ', PageNumber.CURRENT, ' -'], font: FONT, size: 18 })] })] }) },
   };
 }
@@ -132,7 +132,7 @@ front.push(para(DOC_TITLE, { size: 40, bold: true, align: AlignmentType.CENTER, 
 front.push(para('소프트웨어 요구사항 명세서', { size: 48, bold: true, align: AlignmentType.CENTER, after: 120 }));
 front.push(para('(Software Requirements Specification, SRS)', { size: 24, align: AlignmentType.CENTER, after: 1600 }));
 front.push(table(['항목', '내용'], [
-  ['문서 버전', '1.1'],
+  ['문서 버전', '1.2'],
   ['작성일', '2026-12-07'],
   ['상위 문서', '시스템 요구사항 명세서(SSRS) v1.1'],
   ['문서 목적', 'SSRS 요구사항의 소프트웨어 수준 구체화, 정량적 합격 기준 정의 및 시험평가 기준 수립'],
@@ -144,6 +144,7 @@ front.push(para('개정 이력', { size: 28, bold: true, after: 120 }));
 front.push(table(['버전', '일자', '변경 내용', '작성'], [
   ['1.0', '2026-12-07', 'SSRS v1.1 기반 최초 작성(SRS 요구사항, 정량 기준, 설계 확정 사항, 추적 매트릭스, 시험 기준표 포함)', '개발팀'],
   ['1.1', '2026-12-07', '실행 구조 변경: Node.js 로컬 백엔드·SQLite → 서버 없는 PWA·IndexedDB/OPFS, 모바일(Android) 우선, API 키 사용자 기기 저장(DEC-001/002/006 재확정). 관련 요구사항 수정 및 SRS-AUD-014, SRS-REL-007 추가, 모바일 기준으로 정량 기준 조정', '개발팀'],
+  ['1.2', '2026-12-07', '콘텐츠 모델 개정: 콘텐츠 유형(암송/퀴즈), 단계 유형 9종, 단계 추가 순서·간편 순서 변경, 초안/완료 상태 도입(SRS-CNT-001/006~009/011~013 수정). 암송 콘텐츠 학습·편집 모드 선택, 학습 모드 콘텐츠 선택, 퀴즈 문항 유형 6종·자동 생성·직접 제작·풀이(SRS-CNT-014~019), 자동 저장(SRS-REL-008), 메인 테마 색(SRS-USA-006), 다크 모드(SRS-USA-007) 추가. 설정 화면 그룹에 화면 그룹 추가(SRS-SYS-010)', '개발팀'],
 ], [1000, 1500, 5638, 1500], { center: [0, 1, 3] }));
 front.push(gap());
 front.push(para('목차', { size: 28, bold: true, after: 120 }));
@@ -177,7 +178,11 @@ front.push(table(['용어', '정의'], [
   ['문장(Sentence)', '학습 및 음성 처리의 기본 단위 (SSRS 정의 준용)'],
   ['학습 콘텐츠(Content)', '원문에서 선택한 문장들을 특정 학습 방식으로 구성한 자료 (SSRS 정의 준용)'],
   ['학습 패키지(Package)', '원문 하나와 해당 원문 기반 학습 콘텐츠를 묶은 단위 (SSRS 정의 준용)'],
-  ['학습 단계(Step)', '콘텐츠를 구성하는 순차 학습 단위. 학습 방식·대상 문장·조건을 가짐'],
+  ['학습 단계(Step)', '암송 콘텐츠를 구성하는 순차 학습 단위. 단계 유형·대상 문장·조건을 가짐'],
+  ['암송 콘텐츠', '학습 단계를 추가한 순서대로 진행하는 학습 콘텐츠 유형(SRS-CNT-006~009)'],
+  ['퀴즈 콘텐츠', '자동 생성 또는 직접 제작한 문항(6종)으로 구성한 학습 콘텐츠 유형(SRS-CNT-016~019)'],
+  ['단계 유형', '원문 표시 여부·재생·대기·녹음·평가 순서를 미리 정한 단계 템플릿 9종(SRS-CNT-008)'],
+  ['초안 / 완료', '자동 저장되는 편집 중 콘텐츠(초안)와 "저장"으로 확정되어 학습 모드에 표시되는 콘텐츠(완료)'],
   ['TTS / STT', 'Text-to-Speech / Speech-to-Text (SSRS 정의 준용)'],
   ['발음 평가', '외부 발음 평가 API를 통해 정확도·유창성·완전성·운율 등을 산출하는 기능'],
   ['일치율', '원문과 사용자 입력(쓰기) 또는 STT 결과(말하기)를 단어 단위로 비교한 텍스트 일치도(%). SRS-WRT-006에 정의. 발음 정확도와 구별됨'],
@@ -279,7 +284,7 @@ front.push(table(['구성 요소', '기술', '책임', '관련 SRS 영역'], [
   ['Document Parser', 'PDF.js, Mammoth.js 등, ZIP/XML 파서', 'TXT/PDF/DOCX/HWPX 텍스트·구조 추출', 'DOC, EXT'],
   ['Text Processor', '자체 구현(약어 사전, 품사 태거)', '전처리, 문장·문단 분리, 제목·장절 인식', 'TXT'],
   ['Audio Engine', 'TTSProvider 어댑터, MP3 인코더', 'TTS 요청, 재생, MP3 생성·병합, 음성 캐시', 'AUD, VCE, MP3'],
-  ['Learning Engine', '자체 구현', '콘텐츠·단계 실행, 문제 출제, 텍스트 비교·일치율 산출', 'CNT, LRN, BLK, WRT'],
+  ['Learning Engine', '자체 구현', '콘텐츠·단계 실행, 퀴즈 자동 생성·채점, 텍스트 비교·일치율 산출', 'CNT, LRN, BLK, WRT'],
   ['Speech Engine', 'MediaRecorder, STT/Pronunciation 어댑터', '녹음, 음성 인식, 발음 평가 연동', 'SPK, ITF'],
   ['Data Manager', '자체 구현', '패키지·단어장·이력·통계 관리, 백업·복원, 내보내기·가져오기', 'PKG, WBK, WQZ, STA, REL'],
   ['Structured Storage', 'IndexedDB', '구조화 데이터 저장(Repository 계층으로 참조 무결성 보장)', 'DAT, REL'],
@@ -300,7 +305,7 @@ front.push(table(['No', '파라미터', '기본값', '설정 범위 / 기준', '
   ['P-09', '음량', '100%', '0~100%, 5% 단위', 'SRS-AUD-008'],
   ['P-10', '반복 횟수', '1회', '1~99회, 무한', 'SRS-AUD-009~011'],
   ['P-11', '문장 간 무음 간격', '재생 300ms / MP3 500ms', '0~3,000ms', 'SRS-AUD-003, SRS-MP3-003'],
-  ['P-12', '콘텐츠 규모', '패키지당 200개, 콘텐츠당 1,000문장, 50단계', '-', 'SRS-CNT-001/002/006'],
+  ['P-12', '콘텐츠 규모', '패키지당 200개, 콘텐츠당 1,000문장, 50단계, 퀴즈 500문항', '-', 'SRS-CNT-001/002/006/018'],
   ['P-13', '통과 기준 일치율', '80%', '0~100%', 'SRS-CNT-009'],
   ['P-14', '빈칸 개수', '설정값', '1~10개 또는 10~100%', 'SRS-BLK-003'],
   ['P-15', '최대 녹음 시간', '120초', '10~300초', 'SRS-SPK-002'],
@@ -309,7 +314,7 @@ front.push(table(['No', '파라미터', '기본값', '설정 범위 / 기준', '
   ['P-18', '자동 재시도', '3회(1·2·4초 백오프)', '-', 'SRS-ITF-005/011'],
   ['P-19', '캐시', '음성 1GB(LRU) / 사전 30일 / 음성 목록 24시간', '음성 200MB~5GB (할당량 50% 이하)', 'SRS-PRF-005'],
   ['P-20', '단어장 규모', '레이블 100개, 단어당 레이블 20개·문맥 20개', '-', 'SRS-WBK-004/005/008'],
-  ['P-21', '자동 저장', '1초 디바운스, 유실 구간 ≤ 5초', '-', 'SRS-TXT-014, SRS-REL-001'],
+  ['P-21', '자동 저장', '1초 디바운스, 최대 5초 간격, 백그라운드 전환 시 즉시', '-', 'SRS-TXT-014, SRS-REL-001/008'],
   ['P-22', '로그 보관', '최대 10,000건(순환)', '-', 'SRS-MNT-004'],
   ['P-23', '백업 알림 주기', '7일', '1~30일', 'SRS-REL-004'],
   ['P-24', 'API 사용량 경고/차단', '80% / 100%', '월 한도 사용자 설정', 'SRS-ITF-015'],
@@ -319,6 +324,9 @@ front.push(table(['No', '파라미터', '기본값', '설정 범위 / 기준', '
   ['P-28', '취약 문장 기준', '최근 5회 중 3회 또는 연속 2회 80% 미만', '연속 3회 90% 이상 해제', 'SRS-STA-005'],
   ['P-29', '저장소 사용량 경고', '할당량의 80%', '-', 'SRS-REL-007'],
   ['P-30', 'MP3 출력 규격', '모노, 24kHz 이상, 48kbps 이상(1분 약 0.36MB)', '-', 'SRS-MP3-001'],
+  ['P-31', '퀴즈 자동 생성', '문제 수 설정값, 난이도 중', '1~200문항, 하/중/상', 'SRS-CNT-017'],
+  ['P-32', '메인 테마 색', '인디고 #2F4FD0', '프리셋 8종 또는 사용자 지정(대비 4.5:1 자동 보정)', 'SRS-USA-006'],
+  ['P-33', '화면 모드', '시스템 설정 따름', '시스템 / 라이트 / 다크', 'SRS-USA-007'],
 ], [700, 2300, 2900, 1838, 1900], { center: [0], size: 17 }));
 front.push(h(2, '3.4 공통 알고리즘 정의'));
 front.push(table(['알고리즘', '정의 요약', '정의 SRS'], [
@@ -357,11 +365,12 @@ back.push(table(['엔터티', '구분', '설명', '주요 속성 (FK: 참조 속
   ['Audio', 'SSRS', '음성 정보', 'id, sentence_id(FK, 단일 문장), document_id(FK), provider, voice, locale, rate, format, cache_key(UNIQUE), opfs_path, size, duration_ms, sha256, created_at', 'MP3-005/006'],
   ['AudioSentence', '추가', '범위 MP3-문장 연결', 'audio_id(FK), sentence_id(FK), order_no', 'MP3-003/005'],
   ['Package', 'SSRS', '학습 패키지', 'id, document_id(FK,NN,UNIQUE), name(NN), description, category, tags, settings_json, created_at, updated_at', 'PKG-001~012'],
-  ['Content', 'SSRS', '학습 콘텐츠', 'id, package_id(FK,NN), name(NN), description, default_method, voice_settings_json, created_at, updated_at', 'CNT-001~013'],
+  ['Content', 'SSRS', '학습 콘텐츠', 'id, package_id(FK,NN), content_type(암송/퀴즈,NN), status(초안/완료,NN), draft_of(FK, 완료본 편집본일 때), name(NN), description, voice_settings_json, created_at, updated_at', 'CNT-001~019'],
   ['ContentSentence', '추가', '콘텐츠-문장 참조', 'content_id(FK), sentence_id(FK), order_no', 'CNT-002~005, DAT-005'],
-  ['ContentStep', 'SSRS', '학습 단계', 'id, content_id(FK,NN), order_no, name, method, settings_json(반복·속도·간격·단위·통과 기준·빈칸·원문 표시)', 'CNT-006~009'],
+  ['ContentStep', 'SSRS', '학습 단계', 'id, content_id(FK,NN), order_no, name, step_type(9종), target_mode(개별/범위), settings_json(반복·속도·간격·단위·통과 기준·빈칸·원문 표시·대기 배수·녹음·단서)', 'CNT-006~009'],
   ['StepSentence', '추가', '단계-문장 배치', 'step_id(FK), sentence_id(FK), order_no', 'CNT-007'],
-  ['Quiz', 'SSRS', '문제 정보', 'id, content_id(FK,NN), step_id(FK), sentence_id(FK), quiz_type, blanks_json(토큰 위치·정답), answer', 'BLK-009'],
+  ['Quiz', 'SSRS', '문제 정보', 'id, content_id(FK,NN), step_id(FK), order_no, quiz_type(6종), difficulty, source(자동/직접), sentence_ids_json, vocabulary_id(FK), payload_json(빈칸 위치·보기·섞인 순서), answer', 'BLK-009, CNT-016~018'],
+  ['QuizResult', '추가', '퀴즈 문항 결과', 'id, quiz_id(FK,NN), history_id(FK,NN), response, is_correct, response_ms, created_at', 'CNT-019'],
   ['Vocabulary', 'SSRS', '단어 정보', 'id, lemma(UNIQUE,NN), senses_json(품사·뜻·예문), phonetic, memo, mastery, next_review_at, created_at', 'WBK-001~004'],
   ['VocabularyContext', '추가', '단어 문맥 문장', 'id, vocabulary_id(FK,NN), sentence_id(FK, 삭제 시 NULL), sentence_snapshot(NN), created_at', 'WBK-004'],
   ['VocabularyLabel', 'SSRS', '단어 레이블', 'id, name(UNIQUE,NN), description, color', 'WBK-005~007'],
@@ -372,7 +381,7 @@ back.push(table(['엔터티', '구분', '설명', '주요 속성 (FK: 참조 속
   ['WordQuizResult', '추가', '단어 문제 결과', 'id, vocabulary_id, quiz_type, response, is_correct, response_ms, created_at', 'WQZ-011'],
   ['SentenceMastery', '추가', '문장 숙련도·복습', 'sentence_id(PK,FK), mastery(0~5), is_weak, next_review_at, recent_scores_json', 'STA-003/005/006'],
   ['ApiUsage', '추가', 'API 월간 사용량', 'provider, kind, year_month, amount, unit — 복합 PK', 'ITF-015'],
-  ['Setting', '추가', '설정', 'key(PK), value_json, updated_at (API 키는 Web Crypto로 암호화한 값만 저장)', 'SYS-010, SEC-001'],
+  ['Setting', '추가', '설정', 'key(PK), value_json, updated_at (화면: theme_color·color_mode 포함, API 키는 Web Crypto로 암호화한 값만 저장)', 'SYS-010, SEC-001, USA-006/007'],
   ['LogEntry', '추가', '로그', 'id, level, category, message, meta_json, created_at (최대 10,000건)', 'MNT-004'],
   ['FileMeta', '추가', '파일 메타데이터', 'id, opfs_path, size, mime, sha256, owner_type, owner_id, created_at', 'DAT-009'],
 ], [1700, 650, 1500, 4288, 1500], { size: 16, center: [1] }));
@@ -441,6 +450,8 @@ back.push(table(['오류 코드', '상황', '메시지 예시(문제 / 원인 / 
   ['E-API-401', 'API 인증 오류', '외부 서비스에 연결할 수 없습니다 / API 키 오류 / 설정에서 키를 확인하세요', 'ITF-005'],
   ['E-API-009', '사용량 초과', '사용 한도에 도달했습니다 / 월 한도 또는 공급자 할당량 초과 / 다음 달 초기화 또는 한도 변경', 'ITF-015, ERR-009'],
   ['E-SAV-001', '저장 실패', '저장하지 못했습니다 / 저장 공간(할당량) 부족 / 음성 캐시 정리 또는 백업 후 다시 시도하세요(입력은 임시 보관됨)', 'ERR-010'],
+  ['E-CNT-001', '콘텐츠 검증 실패', '콘텐츠를 저장할 수 없습니다 / 대상 문장 없는 단계 또는 문항 0개 / 강조된 단계·문항을 완성하세요(편집 내용은 초안에 보관됨)', 'CNT-011'],
+  ['E-QIZ-001', '퀴즈 대상 부족', '요청한 문제 수를 만들 수 없습니다 / 출제 가능 대상 부족(최대 n문항) / 대상 범위를 넓히거나 문제 수를 줄이세요', 'CNT-017'],
   ['E-PKG-001', '패키지 손상', '패키지를 가져올 수 없습니다 / 무결성 검사 실패 / 보고서를 확인하고 원본 파일을 다시 받으세요', 'PKG-013, ERR-011'],
   ['E-REF-001', '참조 문장 삭제', '일부 문장을 찾을 수 없습니다 / 원문에서 삭제됨 / 참조를 제거하거나 휴지통에서 복원하세요', 'ERR-012'],
   ['E-AUD-001', '음성 파일 누락', '음성 파일이 없습니다 / 파일 삭제 또는 이동 / 재생성을 선택하세요', 'ERR-013'],
