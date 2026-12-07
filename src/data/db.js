@@ -4,7 +4,7 @@
  */
 
 export const DB_NAME = 'recitation';
-export const DB_VERSION = 2;
+export const DB_VERSION = 3;
 
 /** 저장소 이름 상수. 데이터 사전(SRS 5장) 엔터티와 1:1. */
 export const STORES = Object.freeze({
@@ -19,6 +19,8 @@ export const STORES = Object.freeze({
   stepSentences: 'step_sentences',
   learningHistory: 'learning_history',
   fileMeta: 'file_meta',
+  writingAttempts: 'writing_attempts',
+  speechAttempts: 'speech_attempts',
 });
 
 /**
@@ -56,6 +58,15 @@ function upgrade(db, oldVersion) {
     lh.createIndex('target_id', 'target_id');
     lh.createIndex('started_at', 'started_at');
     db.createObjectStore(STORES.fileMeta, { keyPath: 'id' }).createIndex('owner_id', 'owner_id');
+  }
+  if (oldVersion < 3) {
+    // 쓰기·말하기 시도(SRS-WRT, SRS-SPK). sentence_ids는 묶음 시도를 문장별로 찾도록 multiEntry 인덱스.
+    for (const name of [STORES.writingAttempts, STORES.speechAttempts]) {
+      const a = db.createObjectStore(name, { keyPath: 'id' });
+      a.createIndex('history_id', 'history_id');
+      a.createIndex('sentence_ids', 'sentence_ids', { multiEntry: true });
+      a.createIndex('created_at', 'created_at');
+    }
   }
 }
 

@@ -1,0 +1,445 @@
+/**
+ * 평가형 단계 화면(학습 화면 안에서 쓰는 부품): ⑧ 쓰기 암송(SRS-WRT), ⑥⑦ 말하기 암송(SRS-SPK).
+ * 진행 규칙은 learning의 EvalSession이 정하고, 이 파일은 입력·녹음·인식·결과 표시만 맡는다.
+ *
+ * - 쓰기: 원문 숨김 + 입력란(자동 수정·완성·맞춤법 검사 끔, 붙여넣기 기본 차단, SRS-WRT-001), 음성 재생(횟수 기록, WRT-002).
+ * - 말하기: 녹음(레벨 미터·경과 시간·최대 시간·무음 자동 종료, SPK-002/003) + 음성 인식(STT, SPK-004).
+ *   Web Speech는 녹음과 동시에 인식한다(live). 실패 시 재녹음(E-STT-001), 마이크 오류 시 쓰기 암송 대체(ERR-007).
+ * - 결과: 일치율·오류 4종 개수, 원문/입력 2단 대조와 오류 항목 선택 시 양쪽 포커스(WRT-004/005),
+ *   말하기는 "발음 평가" 영역을 분리하고(SPK-010/011) 내 녹음·원문 음성 A/B 재생(SPK-012).
+ * 키보드: 쓰기 Ctrl+Enter 제출, 말하기 R 녹음 시작/종료.
+ */
+import { h, replaceChildren } from '../../core/dom.js';
+import { t } from '../../core/i18n.js';
+import { getSetting, saveFile, opfsAvailable } from '../../data/index.js';
+import { getTTSProvider, getSTTProvider, getPronunciationProvider, createRecorder } from '../../audio/index.js';
+import { EvalSession } from '../../learning/index.js';
+import { icon } from '../components/icons.js';
+import { toast } from '../components/feedback.js';
+
+/** 오류 유형 표시(색은 CSS에서 테마와 무관하게 고정, SRS-USA-006 ④). */
+const MARK = { miss: '−', extra: '+', spell: '~', order: '⇄' };
+
+/**
+ * 비교 결과를 원문/입력 2단 대조로 그린다(SRS-WRT-004/005).
+ * @param {import('../../learning/compare.js').CompareResult} res
+ * @param {'write'|'speak'} kind
+ */
+export function renderDiff(res, kind) {
+  const refOp = new Map();
+  const hypOp = new Map();
+  const errNo = new Map(); // op → 오류 번호(순서 오류 쌍은 같은 번호)
+  const items = [];
+  const pairNo = new Map();
+  for (const o of res.ops) {
+    if (o.r != null) refOp.set(o.r, o);
+    if (o.h != null) hypOp.set(o.h, o);
+    if (o.type === 'eq') continue;
+    if (o.type === 'order' && pairNo.has(o.pair)) { errNo.set(o, pairNo.get(o.pair)); continue; }
+    const k = items.length;
+    errNo.set(o, k);
+    if (o.type === 'order') pairNo.set(o.pair, k);
+    const word = o.r != null ? (res.ref[o.r].raw || res.ref[o.r].key) : res.hyp[o.h].raw;
+    items.push({ type: o.type, word: o.type === 'spell' ? `${word} → ${res.hyp[o.h].raw}` : word });
+  }
+  const label = (type) => t(type === 'spell' && kind === 'speak' ? 'eval.err.sub' : `eval.err.${type}`);
+  const word = (tok, op, show) => {
+    if (!op || op.type === 'eq') return tok.raw ? h('span', null, tok.raw) : null;
+    const k = errNo.get(op);
+    return h('span', { class: `w w-${op.type}`, 'data-e': k, tabindex: '-1' },
+      h('span', { 'aria-hidden': 'true' }, MARK[op.type]), show,
+      h('span', { class: 'visually-hidden' }, ` (${label(op.type)})`));
+  };
+  const join = (els) => els.filter(Boolean).flatMap((e, i) => (i ? [' ', e] : [e]));
+  const refEl = h('p', { class: 'diff-line', lang: 'en' }, join(res.ref.map((tok, i) => {
+    const op = refOp.get(i);
+    return word(tok, op && op.type !== 'extra' ? op : null, tok.raw || tok.key);
+  })));
+  const hypEl = h('p', { class: 'diff-line hyp', lang: 'en' }, res.hyp.length
+    ? join(res.hyp.map((tok, j) => word(tok, hypOp.get(j)?.type === 'miss' ? null : hypOp.get(j), tok.raw)))
+    : h('span', { class: 'muted' }, t('eval.emptyInput')));
+  const focus = (k) => {
+    const box = refEl.closest('.diff') || refEl.parentElement;
+    box?.querySelectorAll('.w.hl').forEach((x) => x.classList.remove('hl'));
+    const els = box ? [...box.querySelectorAll(`[data-e="${k}"]`)] : [];
+    els.forEach((x) => x.classList.add('hl'));
+    els[0]?.focus({ preventScroll: true });
+    els[0]?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+  };
+  const list = items.length ? h('ul', { class: 'err-list', 'aria-label': t('eval.errList') }, items.map((it, k) =>
+    h('li', null, h('button', { class: `err-item w-${it.type}`, onClick: () => focus(k) },
+      h('span', { 'aria-hidden': 'true' }, MARK[it.type]), ` ${label(it.type)} · `, h('span', { lang: 'en' }, it.word))))) : null;
+  return h('div', { class: 'diff' },
+    h('div', { class: 'diff-row' }, h('div', { class: 'diff-label' }, t('eval.reference')), refEl),
+    h('div', { class: 'diff-row' }, h('div', { class: 'diff-label' }, t(kind === 'speak' ? 'eval.recognized' : 'eval.yourInput')), hypEl),
+    list);
+}
+
+/** 오류 유형별 개수(표시용, 순서 오류는 쌍 수). */
+function opCounts(res) {
+  const c = { miss: 0, extra: 0, spell: 0, order: res.counts.O };
+  for (const o of res.ops) if (o.type in c && o.type !== 'order') c[o.type]++;
+  return c;
+}
+
+const mmss = (ms) => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+
+/**
+ * 평가형 단계를 붙인다.
+ * @param {{ host: HTMLElement, kind: 'write'|'speak', step: any, sentences: { id: string, text: string }[], unitIndex: number,
+ *           onActivity: () => void, onPeek: () => number, onUnit: (unit: number) => void,
+ *           onComplete: (attempts: any[], recordings: { fileId: string, sentenceIds: string[] }[]) => void,
+ *           onFallbackWrite: () => void, onState: () => void }} p
+ * @returns {{ session: EvalSession, progress: () => { pos: number, total: number }, dispose: () => void }}
+ */
+export function mountEval(p) {
+  const { host, kind, step } = p;
+  const settings = step.settings;
+  const session = new EvalSession({
+    kind, step, sentences: p.sentences, unitIndex: p.unitIndex,
+    compare: { strict: !!getSetting('learning.strictWriting'), ignoreFillers: getSetting('learning.ignoreFillers') !== false },
+  });
+  const recordings = [];
+  let disposed = false;
+  let peeking = false;
+  let peekCount = 0;
+  let playCount = 0;
+  let listenUsed = false;
+  let practiceBlanks = false;
+  let draft = '';
+  let tts = null;
+  /** @type {HTMLAudioElement | null} */
+  let audio = null;
+
+  // 말하기 상태
+  const recorder = kind === 'speak' ? createRecorder() : null;
+  /** @type {'ready'|'recording'|'recognizing'|'error'|'mic'} */
+  let rec = 'ready';
+  let recErr = '';
+  let elapsed = 0;
+  let level = null;
+  let sttSession = null;
+  let lastBlob = null;
+  let lastUrl = '';
+  let stopping = false;
+  const maxMs = Math.round(Number(getSetting('learning.maxRecordSec')) * 1000);
+
+  const stt = () => getSTTProvider(getSetting('learning.sttProvider'));
+
+  // ---------- 음성 ----------
+  const stopAudio = () => { tts?.cancel(); tts = null; if (audio) { audio.pause(); audio = null; } };
+  /** 문장들을 차례로 읽는다. */
+  async function speakTexts(texts) {
+    stopAudio();
+    const provider = getTTSProvider(getSetting('voice.provider'));
+    if (!provider) { toast(t('player.noEngine')); return; }
+    const opt = { locale: getSetting('voice.locale'), voiceId: getSetting('voice.voiceName') || undefined, rate: settings.rate, volume: getSetting('voice.volume') };
+    for (const text of texts) {
+      const handle = provider.speak(text, opt);
+      tts = handle;
+      try { await handle.done; } catch { /* 재생 오류: 다음 문장 */ }
+      if (tts !== handle) return; // 중단됨
+    }
+    tts = null;
+  }
+  const playTargets = () => { p.onActivity(); playCount++; speakTexts(session.targets.map((s) => s.text)); paint(); };
+  const playRecording = () => new Promise((resolve) => {
+    if (!lastUrl) return resolve();
+    stopAudio();
+    audio = new Audio(lastUrl);
+    audio.onended = () => resolve();
+    audio.onerror = () => resolve();
+    audio.play().catch(() => resolve());
+  });
+  /** A/B 비교 재생: 내 녹음 → 원문 음성(SRS-SPK-012). */
+  const playAB = async () => { p.onActivity(); await playRecording(); if (!disposed) speakTexts(session.targets.map((s) => s.text)); };
+
+  // ---------- 쓰기 ----------
+  function submitWriting(text) {
+    if (!text.trim()) { toast(t('eval.typeFirst')); return; }
+    p.onActivity();
+    stopAudio();
+    session.submit(text, { play_count: playCount });
+    draft = '';
+    playCount = 0;
+    afterSubmit();
+  }
+
+  // ---------- 말하기 ----------
+  async function startRecording() {
+    if (rec === 'recording' || rec === 'recognizing') return;
+    p.onActivity();
+    stopAudio();
+    const provider = stt();
+    if (!provider) { rec = 'error'; recErr = 'error.stt.unsupported'; paint(); return; }
+    elapsed = 0;
+    level = null;
+    try {
+      await recorder.start({
+        maxMs,
+        silenceMs: getSetting('learning.silenceStop') ? Number(getSetting('learning.silenceSec')) * 1000 : null,
+        onTick: ({ elapsedMs, db }) => { elapsed = elapsedMs; level = db; paintMeter(); },
+        onAutoStop: (why) => { toast(t(why === 'max' ? 'eval.autoStopMax' : 'eval.autoStopSilence')); stopRecording(); },
+      });
+    } catch (err) {
+      rec = 'mic';
+      recErr = err.key || 'error.mic.denied';
+      paint();
+      return;
+    }
+    if (disposed) { recorder.release(); return; }
+    sttSession = provider.mode === 'live' ? provider.listen({ locale: getSetting('voice.locale') }) : null;
+    rec = 'recording';
+    paint();
+  }
+
+  async function stopRecording() {
+    if (rec !== 'recording' || stopping) return;
+    stopping = true;
+    p.onActivity();
+    rec = 'recognizing';
+    paint();
+    const blob = await recorder.stop();
+    if (lastUrl) URL.revokeObjectURL(lastUrl);
+    lastBlob = blob;
+    lastUrl = blob ? URL.createObjectURL(blob) : '';
+    await recognize();
+    stopping = false;
+  }
+
+  /** 인식(녹음 유지 재시도는 file 방식 공급자만 가능, SRS-ITF-011). */
+  async function recognize() {
+    const provider = stt();
+    let result;
+    try {
+      if (sttSession) { const s = sttSession; sttSession = null; result = await s.stop(); }
+      else if (provider?.mode === 'file' && lastBlob) result = await provider.recognize(lastBlob, { locale: getSetting('voice.locale') });
+      else throw Object.assign(new Error('no stt'), { key: 'error.stt.failed' });
+    } catch (err) {
+      if (disposed) return;
+      rec = err.key?.startsWith('error.mic') ? 'mic' : 'error';
+      recErr = err.key || 'error.stt.failed';
+      paint();
+      return;
+    }
+    if (disposed) return;
+    if (!result.text.trim()) { rec = 'error'; recErr = 'error.stt.empty'; paint(); return; }
+    let fileId = null;
+    if (lastBlob && opfsAvailable()) {
+      try {
+        const meta = await saveFile('recordings', lastBlob, { ownerType: 'content_step', ownerId: step.id });
+        fileId = meta.id;
+        recordings.push({ fileId, sentenceIds: session.targets.map((s) => s.id) });
+      } catch { toast(t('error.save')); }
+    }
+    session.submit(result.text, { stt_confidence: result.confidence, recording_path: fileId, duration_ms: Math.round(elapsed) });
+    rec = 'ready';
+    afterSubmit();
+  }
+
+  /** 재녹음: 진행 중 녹음·인식을 버리고 다시 시작(SRS-SPK-003 ②). */
+  function rerecord() {
+    sttSession?.abort();
+    sttSession = null;
+    recorder.stop();
+    rec = 'ready';
+    stopping = false;
+    startRecording();
+  }
+
+  function afterSubmit() {
+    paint();
+    p.onState();
+    host.querySelector('.eval-result')?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+  }
+
+  function goNext() {
+    p.onActivity();
+    listenUsed = false;
+    peeking = false;
+    const done = session.next();
+    p.onUnit(session.state.unit);
+    if (done) { dispose(); p.onComplete(session.attempts, recordings); return; }
+    paint();
+    p.onState();
+  }
+
+  // ---------- 그리기 ----------
+  const meterEl = h('div', { class: 'meter', 'aria-hidden': 'true' });
+  const timeEl = h('div', { class: 'rec-time' });
+  const levelEl = h('div', { class: 'small muted' });
+  function paintMeter() {
+    timeEl.replaceChildren(mmss(elapsed), h('span', null, ' / ', mmss(maxMs)));
+    const bars = 16;
+    const on = level == null ? 0 : Math.round(Math.max(0, Math.min(1, (level + 60) / 50)) * bars);
+    if (meterEl.childElementCount !== bars) meterEl.replaceChildren(...Array.from({ length: bars }, () => h('span')));
+    [...meterEl.children].forEach((b, i) => b.classList.toggle('on', i < on));
+    levelEl.textContent = level == null ? t('eval.levelNone') : t('eval.level', { db: Math.round(level) })
+      + (getSetting('learning.silenceStop') ? ' · ' + t('eval.silenceHint', { sec: getSetting('learning.silenceSec') }) : '');
+  }
+
+  /** 원문 숨김 영역: 단서(첫 단어·빈칸), 원문 보기, 음성. */
+  function cueBox() {
+    const st = session.state;
+    const targets = session.targets;
+    const range = targets.length > 1 ? t('eval.sentRange', { a: p.sentences.indexOf(targets[0]) + 1, b: p.sentences.indexOf(targets.at(-1)) + 1 })
+      : t('eval.sentOne', { n: p.sentences.indexOf(targets[0]) + 1 });
+    let body;
+    if (peeking) body = h('p', { class: 'study-sentences', lang: 'en' }, targets.map((s) => s.text).join(' '));
+    else if (st.practice?.blanks) body = h('p', { class: 'study-sentences cue', lang: 'en' }, st.practice.cues.join(' '));
+    else if (settings.hints.firstWord) {
+      body = h('p', { class: 'study-sentences cue', lang: 'en' }, targets.map((s) => {
+        const words = s.text.trim().split(/\s+/);
+        return [h('strong', null, words[0]), ' ', h('span', { class: 'blank', 'aria-label': t('eval.restHidden') }, words.slice(1).map((w) => '_'.repeat(Math.min(w.length, 8))).join(' ')), ' '];
+      }));
+    } else body = h('p', { class: 'muted', style: 'margin: 0' }, t(kind === 'speak' ? 'eval.speakPrompt' : 'eval.writePrompt'));
+    const listenOnce = kind === 'speak' && settings.hints.listenOnce;
+    return h('section', { class: 'study-text eval-cue', 'aria-label': t('study.text') },
+      h('div', { class: 'small muted' }, range, ' · ', st.practice ? t('eval.practiceMode') : t(kind === 'speak' ? 'eval.speakHint' : 'eval.writeHint')),
+      body,
+      h('div', { class: 'cue-actions' },
+        kind === 'write' ? h('button', { class: 'btn', onClick: playTargets }, icon('play', 18), t('eval.listen'), playCount ? ` (${playCount})` : '') : null,
+        listenOnce ? h('button', { class: 'btn', disabled: listenUsed, onClick: () => { listenUsed = true; playTargets(); } }, icon('play', 18), t(listenUsed ? 'eval.listenUsed' : 'eval.listenOnce')) : null,
+        h('button', { class: 'btn', 'aria-pressed': String(peeking), onClick: () => { p.onActivity(); peeking = !peeking; if (peeking) peekCount = p.onPeek(); paint(); } },
+          icon('eye', 18), t(peeking ? 'study.hide' : 'study.peek'), peekCount ? ` (${peekCount})` : '')));
+  }
+
+  function writeInput() {
+    const ta = h('textarea', {
+      class: 'input write-input', id: 'eval-write', rows: 5, lang: 'en', autocomplete: 'off', autocorrect: 'off', autocapitalize: 'off',
+      spellcheck: 'false', 'data-gramm': 'false', 'aria-label': t('eval.inputLabel'), placeholder: t('eval.inputPlaceholder'),
+      onInput: (e) => { draft = e.target.value; p.onActivity(); },
+      onPaste: (e) => { if (!getSetting('learning.allowPaste')) { e.preventDefault(); toast(t('eval.pasteBlocked')); } },
+      onDrop: (e) => { if (!getSetting('learning.allowPaste')) e.preventDefault(); },
+      onKeydown: (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submitWriting(ta.value); } },
+    });
+    ta.value = draft;
+    return h('section', { class: 'eval-input' }, ta,
+      h('div', { class: 'row', style: 'gap: 8px' },
+        h('span', { class: 'small muted', style: 'flex: 1' }, t('eval.submitKey')),
+        h('button', { class: 'btn primary', onClick: () => submitWriting(ta.value) }, t('eval.submit'))));
+  }
+
+  function speakInput() {
+    const provider = stt();
+    if (rec === 'mic') {
+      return h('section', { class: 'eval-alert', role: 'alert' },
+        h('strong', null, t(recErr)),
+        h('p', { class: 'small', style: 'margin: 0' }, t('eval.micHelp')),
+        h('div', { class: 'row', style: 'gap: 8px; flex-wrap: wrap' },
+          h('button', { class: 'btn', onClick: () => { rec = 'ready'; startRecording(); } }, t('eval.tryAgain')),
+          h('button', { class: 'btn primary', onClick: () => { dispose(); p.onFallbackWrite(); } }, t('eval.toWriting'))));
+    }
+    if (rec === 'error') {
+      const canRetry = provider?.mode === 'file' && lastBlob && recErr !== 'error.stt.empty';
+      return h('section', { class: 'eval-alert', role: 'alert' },
+        h('strong', null, t(recErr)),
+        recErr === 'error.stt.unsupported' ? null : h('p', { class: 'small', style: 'margin: 0' }, t('eval.sttHelp')),
+        h('div', { class: 'row', style: 'gap: 8px; flex-wrap: wrap' },
+          lastUrl ? h('button', { class: 'btn', onClick: () => playRecording() }, icon('play', 18), t('eval.myRecording')) : null,
+          canRetry ? h('button', { class: 'btn', onClick: () => { rec = 'recognizing'; paint(); recognize(); } }, t('eval.retryStt')) : null,
+          recErr === 'error.stt.unsupported' ? h('button', { class: 'btn primary', onClick: () => { dispose(); p.onFallbackWrite(); } }, t('eval.toWriting'))
+            : h('button', { class: 'btn primary', onClick: () => { rec = 'ready'; startRecording(); } }, t('eval.rerecord'))));
+    }
+    if (rec === 'recognizing') {
+      return h('section', { class: 'rec-panel', 'aria-live': 'polite' }, h('div', { class: 'spinner', 'aria-hidden': 'true' }), h('strong', null, t('eval.recognizing')));
+    }
+    const recording = rec === 'recording';
+    if (recording) paintMeter();
+    return h('section', { class: 'rec-panel', 'aria-label': t('eval.recState') },
+      recording ? [timeEl, meterEl, levelEl] : h('p', { class: 'muted', style: 'margin: 0; text-align: center' }, t('eval.recReady', { max: mmss(maxMs) })),
+      h('div', { class: 'rec-buttons' },
+        recording ? h('button', { class: 'btn ghost', onClick: rerecord }, icon('replay', 20), t('eval.rerecord')) : h('span'),
+        h('button', {
+          class: 'rec-btn' + (recording ? ' on' : ''), 'aria-keyshortcuts': 'R',
+          'aria-label': t(recording ? 'eval.stopRec' : 'eval.startRec'), onClick: () => (recording ? stopRecording() : startRecording()),
+        }, h('span', { class: 'rec-icon', 'aria-hidden': 'true' })),
+        h('span')),
+      h('p', { class: 'small muted', style: 'margin: 0; text-align: center' },
+        t(recording ? 'eval.recHintStop' : 'eval.recHintStart'), provider?.external ? h('span', { class: 'block' }, t('stt.externalNote')) : null));
+  }
+
+  function resultBox() {
+    const st = session.state;
+    const res = st.last;
+    const c = opCounts(res);
+    const practice = !!st.practice;
+    const pass = settings.passRate;
+    const passed = !practice && res.rate >= pass;
+    const perfect = res.rate === 100 && !session.hasErrors;
+    const head = practice ? (session.hasErrors ? t('eval.practiceAgain') : t('eval.practiceClear'))
+      : passed ? t('eval.passed', { pass }) : t('eval.failed', { pass });
+    const actions = [];
+    if (practice) {
+      if (session.hasErrors) actions.push(h('button', { class: 'btn', onClick: () => { p.onActivity(); session.practiceErrors({ blanks: practiceBlanks }); paint(); } }, t('eval.practice')));
+      actions.push(h('button', { class: 'btn primary', onClick: () => { p.onActivity(); session.endPractice(); paint(); } }, t('eval.endPractice')));
+    } else {
+      if (!perfect) actions.push(h('button', { class: 'btn', onClick: () => { p.onActivity(); session.practiceErrors({ blanks: practiceBlanks }); paint(); } }, t('eval.practice')));
+      if (passed) actions.push(h('button', { class: 'btn primary', onClick: goNext }, t(session.state.unit + 1 < session.state.units || st.repeats === 0 || st.repeat + 1 < st.repeats ? 'eval.next' : 'eval.finishStep'), ' ›'));
+      else actions.push(h('button', { class: 'btn primary', onClick: () => { p.onActivity(); session.retry(); paint(); } }, t(kind === 'speak' ? 'eval.recordAgain' : 'eval.writeAgain')));
+    }
+    const pron = getPronunciationProvider();
+    return h('div', { class: 'eval-result' },
+      h('section', { class: 'card result-card', 'aria-labelledby': 'res-rate' },
+        h('div', { class: 'row', style: 'align-items: flex-end' },
+          h('div', { style: 'flex: 1' },
+            h('h2', { id: 'res-rate', class: 'result-label' }, t('eval.rate'),
+              h('span', { class: 'help', tabindex: '0', role: 'note', title: t('eval.rateHelp'), 'aria-label': t('eval.rateHelp') }, '?')),
+            h('div', { class: 'rate' + (passed || (practice && !session.hasErrors) ? ' ok' : '') }, String(res.rate), h('span', null, '%'))),
+          h('div', { class: 'small muted', style: 'text-align: right' },
+            t('eval.wordStat', { n: res.counts.N, ok: res.ops.filter((o) => o.type === 'eq').length }), h('br'),
+            h('strong', { class: passed ? 'ok-ink' : '' }, head))),
+        h('ul', { class: 'err-counts' },
+          ['miss', 'extra', 'spell', 'order'].map((k) => h('li', { class: `w-${k}` },
+            h('b', { 'aria-hidden': 'true' }, MARK[k]), ` ${t(k === 'spell' && kind === 'speak' ? 'eval.err.sub' : `eval.err.${k}`)} ${c[k]}`))),
+        renderDiff(res, kind),
+        kind === 'write' ? null : h('div', { class: 'row', style: 'gap: 8px; flex-wrap: wrap' },
+          h('button', { class: 'btn', disabled: !lastUrl, onClick: () => { p.onActivity(); playRecording(); } }, icon('play', 18), t('eval.myRecording')),
+          h('button', { class: 'btn', onClick: () => { p.onActivity(); speakTexts(session.targets.map((s) => s.text)); } }, icon('play', 18), t('eval.original')),
+          h('button', { class: 'btn', disabled: !lastUrl, onClick: playAB }, t('eval.ab')))),
+      kind === 'speak' ? h('section', { class: 'card result-card', 'aria-labelledby': 'res-pron' },
+        h('h2', { id: 'res-pron', class: 'result-label' }, t('eval.pron')),
+        pron ? null : h('p', { class: 'small muted', style: 'margin: 0' }, t('eval.pronOff'))) : null,
+      h('div', { class: 'eval-actions' },
+        !practice && !perfect || (practice && session.hasErrors) ? h('label', { class: 'toggle small' }, t('eval.blanks'),
+          h('input', { type: 'checkbox', checked: practiceBlanks, onChange: (e) => { practiceBlanks = e.target.checked; } })) : null,
+        h('div', { class: 'row', style: 'gap: 8px' }, actions)));
+  }
+
+  function paint() {
+    if (disposed) return;
+    const st = session.state;
+    const parts = [cueBox()];
+    if (st.phase === 'input') parts.push(kind === 'write' ? writeInput() : speakInput());
+    else if (st.phase === 'result') parts.push(resultBox());
+    replaceChildren(host, parts);
+  }
+
+  const onKey = (e) => {
+    if (document.querySelector('.sheet-scrim, .panel-scrim')) return;
+    const tag = /** @type {HTMLElement} */ (e.target).tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (kind === 'speak' && (e.key === 'r' || e.key === 'R') && session.state.phase === 'input' && (rec === 'ready' || rec === 'recording')) {
+      e.preventDefault();
+      if (rec === 'recording') stopRecording(); else startRecording();
+    }
+  };
+  document.addEventListener('keydown', onKey);
+
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    document.removeEventListener('keydown', onKey);
+    stopAudio();
+    sttSession?.abort();
+    recorder?.release();
+    if (lastUrl) URL.revokeObjectURL(lastUrl);
+  }
+
+  paint();
+  return {
+    session,
+    progress: () => ({ pos: Math.min(p.sentences.length, (session.state.phase === 'done' ? p.sentences.length : session.unitList[session.state.unit].at(-1) + 1)), total: p.sentences.length }),
+    dispose,
+  };
+}

@@ -1,4 +1,5 @@
-// 브라우저 스모크 시험: 서버 기동 → 문서 등록 → 뷰어 → 설정(다크 모드) → 새로고침 후 유지 확인.
+// 브라우저 스모크 시험: 서버 기동 → 문서 등록 → 뷰어 → 설정(다크 모드) → 새로고침 후 유지 확인
+// → 암송 콘텐츠 편집·학습(S2) → 쓰기·말하기 암송 평가(S3, 가짜 마이크·가짜 음성 인식).
 // 사용: node tools/smoke.mjs [스크린샷 폴더]
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
@@ -20,7 +21,8 @@ const TEXT = `Four score and seven years ago our fathers brought forth on this c
 
 Now we are engaged in a great civil war, testing whether that nation, or any nation so conceived and so dedicated, can long endure. We are met on a great battle-field of that war. We have come to dedicate a portion of that field, as a final resting place for those who here gave their lives that that nation might live.`;
 
-const browser = await chromium.launch();
+// 가짜 마이크(Chromium 내장 가짜 장치, 권한 자동 허용)
+const browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
 try {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   page.on('pageerror', (e) => errors.push(String(e)));
@@ -35,6 +37,22 @@ try {
       speak(u) { window.__spoken.push(u.text); setTimeout(() => u.onend && u.onend(), 30); },
       cancel() {},
     } });
+    // 가짜 음성 인식: 녹음 종료(stop) 시 window.__sttText를 확정 결과로 돌려준다.
+    window.__sttText = '';
+    window.SpeechRecognition = window.webkitSpeechRecognition = class {
+      start() { window.__sttListening = true; }
+      stop() {
+        window.__sttListening = false;
+        setTimeout(() => {
+          if (window.__sttText) this.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: window.__sttText, confidence: 0.92 }], { isFinal: true })] });
+          this.onend?.();
+        }, 50);
+      }
+      abort() { window.__sttListening = false; }
+    };
+    // 마이크 권한 거부 흉내(window.__denyMic = true)
+    const gum = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = (c) => (window.__denyMic ? Promise.reject(new DOMException('denied', 'NotAllowedError')) : gum(c));
   });
 
   await page.goto(base);
@@ -170,8 +188,102 @@ try {
   await page.getByText('Gettysburg 전체').waitFor();
   await page.getByText('3/3 완료').waitFor();
 
+  // ---------- 스프린트 3: 쓰기 암송(⑧) 오답 → 틀린 부분 다시 → 통과, 말하기 암송(⑥) 녹음 → 인식 → 통과 ----------
+  const S1 = 'Four score and seven years ago our fathers brought forth on this continent, a new nation, conceived in Liberty, and dedicated to the proposition that all men are created equal.';
+  const S2 = 'Now we are engaged in a great civil war, testing whether that nation, or any nation so conceived and so dedicated, can long endure.';
+  await page.goto(base);
+  await page.getByText('The Gettysburg Address').click();
+  await page.locator('.reader .s').nth(0).click();
+  await dialog.getByRole('button', { name: '범위 선택' }).click();
+  await page.locator('.reader .s').nth(1).click();
+  await page.locator('.selbar').getByRole('button', { name: '암송 콘텐츠' }).click();
+  await dialog.getByRole('button', { name: /^편집 모드/ }).click();
+  await page.getByRole('link', { name: /Gettysburg 전체/ }).click();
+  await page.locator('#ed-name').waitFor();
+  const contentId = await page.evaluate(() => location.hash.split('/')[2]);
+  for (const name of [/^⑧ 쓰기 암송/, /^⑥ 범위 암송 말하기/]) {
+    await page.getByRole('button', { name: '단계 추가' }).click();
+    await dialog.getByRole('button', { name }).click();
+  }
+  if ((await page.locator('.step').count()) !== 5) fail('평가 단계 추가 실패');
+  await page.locator('.savebar').getByRole('button', { name: '저장' }).click();
+  await page.getByText('완료', { exact: true }).waitFor();
+
+  await page.goto(base + `#/study/${contentId}/4`);
+  await page.getByRole('heading', { name: /^4단계 · 쓰기 암송/ }).waitFor();
+  const ta = page.locator('#eval-write');
+  if ((await ta.getAttribute('spellcheck')) !== 'false' || (await ta.getAttribute('autocomplete')) !== 'off') fail('WRT-001: 입력란 자동 수정 해제 안 됨');
+  if ((await page.locator('.eval-cue').textContent()).includes('Four score')) fail('WRT-001: 원문 노출');
+  await page.getByRole('button', { name: '음성 듣기' }).click();
+  await ta.fill('Four score and years ago our father brought forth a nation conceived in Liberty and dedicated to all men are created equal');
+  await page.getByRole('button', { name: '제출' }).click();
+  await page.getByText(/미달\(기준 80%\)/).waitFor();
+  const rate1 = await page.locator('.rate').textContent();
+  if (!/^[0-7][0-9]?(\.\d)?%$/.test(rate1)) fail('일치율 표시 이상: ' + rate1);
+  await page.locator('.err-item').first().click();
+  if ((await page.locator('.diff .w.hl').count()) < 1) fail('WRT-005: 오류 위치 포커스 안 됨');
+  await page.screenshot({ path: `${OUT}/13-write-result.png`, fullPage: true });
+  // 틀린 부분 다시(빈칸) → 다 맞힘 → 연습 끝내기 → 다시 쓰기로 통과
+  await page.getByLabel('틀린 단어를 빈칸으로 보여주기').check();
+  await page.getByRole('button', { name: '틀린 부분 다시' }).click();
+  const cue = await page.locator('.eval-cue .cue').textContent();
+  if (!cue.includes('_____') || !cue.includes('Four score and')) fail('WRT-007: 빈칸 단서 이상: ' + cue);
+  await ta.fill(S1);
+  await page.getByRole('button', { name: '제출' }).click();
+  await page.getByText('틀린 부분을 모두 맞혔어요').waitFor();
+  await page.getByRole('button', { name: '연습 끝내기' }).click();
+  await ta.fill(S1.toLowerCase().replace(/[,.]/g, ''));
+  await page.getByRole('button', { name: '제출' }).click();
+  await page.getByText(/통과\(기준 80%\)/).waitFor();
+  await page.getByRole('button', { name: '다음 ›', exact: true }).click();
+  await ta.fill(S2);
+  await page.getByRole('button', { name: '제출' }).click();
+  await page.getByRole('button', { name: '단계 완료 ›', exact: true }).click();
+
+  // 5단계 ⑥ 범위 암송 말하기(자동 진행)
+  await page.getByRole('heading', { name: /^5단계 · 범위 암송 말하기/ }).waitFor({ timeout: 6000 });
+  await page.evaluate((txt) => { window.__sttText = txt; }, 'um four score and 7 years ago our fathers brought forth on this continent a new nation conceived in liberty and dedicated to the proposition that all men are created equal now we are engaged in a great civil war testing whether that nation or any nation so conceived and so dedicated can long endure');
+  await page.getByRole('button', { name: '녹음 시작' }).click();
+  await page.locator('.rec-time').waitFor();
+  await page.waitForTimeout(1200);
+  await page.screenshot({ path: `${OUT}/14-speak-recording.png` });
+  await page.getByRole('button', { name: '녹음 종료 후 제출' }).click();
+  await page.getByText(/통과\(기준 80%\)/).waitFor({ timeout: 6000 });
+  if ((await page.locator('.rate').textContent()) !== '100%') fail('SPK-005: 동치 규칙 적용 후 100% 아님: ' + await page.locator('.rate').textContent());
+  await page.getByText('발음 평가 미사용', { exact: false }).waitFor();
+  if (await page.getByRole('button', { name: '내 녹음' }).isDisabled()) fail('SPK-012: 녹음 재생 불가');
+  await page.screenshot({ path: `${OUT}/15-speak-result.png`, fullPage: true });
+  await page.getByRole('button', { name: '단계 완료 ›', exact: true }).click();
+  await page.getByText('콘텐츠의 모든 단계를 마쳤어요').waitFor();
+  const counts = await page.evaluate(() => new Promise((resolve) => {
+    const req = indexedDB.open('recitation');
+    req.onsuccess = () => {
+      const tx = req.result.transaction(['writing_attempts', 'speech_attempts', 'learning_history']);
+      const out = {};
+      let n = 0;
+      for (const s of ['writing_attempts', 'speech_attempts']) tx.objectStore(s).count().onsuccess = (e) => { out[s] = e.target.result; if (++n === 3) resolve(out); };
+      tx.objectStore('learning_history').getAll().onsuccess = (e) => { out.scores = e.target.result.filter((r) => r.score != null).map((r) => r.score); if (++n === 3) resolve(out); };
+    };
+  }));
+  if (counts.writing_attempts !== 4 || counts.speech_attempts !== 1 || counts.scores.length !== 3) fail('시도·이력 저장 이상: ' + JSON.stringify(counts));
+
+  // 마이크 거부 → 구분 안내(E-MIC-001) → 쓰기 암송 대체(ERR-007)
+  await page.evaluate(() => { window.__denyMic = true; });
+  await page.getByRole('button', { name: '현재 단계 다시' }).click();
+  await page.getByRole('button', { name: '녹음 시작' }).click();
+  await page.getByText('E-MIC-001').waitFor();
+  await page.screenshot({ path: `${OUT}/16-mic-denied.png` });
+  await page.getByRole('button', { name: '쓰기 암송으로 대신 학습' }).click();
+  await page.locator('#eval-write').waitFor();
+  await page.getByText('쓰기 암송으로 대신하고 있어요').waitFor();
+
   if (errors.length) fail('콘솔 오류: ' + errors.join('\n'));
   console.log('SMOKE OK', { spoken: spoken.length });
+} catch (err) {
+  // 실패 시점 화면을 남긴다
+  await browser.contexts()[0]?.pages()[0]?.screenshot({ path: `${OUT}/fail.png`, fullPage: true }).catch(() => {});
+  console.error('콘솔 오류:', errors.join('\n'));
+  throw err;
 } finally {
   await browser.close();
   server.kill();

@@ -16,6 +16,13 @@ export const DEFAULTS = Object.freeze({
   'voice.gapMs': 300,
   'viewer.autoScroll': true,
   'learning.autoNextStep': true, // 단계 완료 시 다음 단계 자동 진행(SRS-LRN-007)
+  'learning.strictWriting': false, // 쓰기 비교 엄격 모드: 대소문자·문장부호 비교(SRS-WRT-003)
+  'learning.allowPaste': false, // 쓰기 입력란 붙여넣기 허용(SRS-WRT-001)
+  'learning.ignoreFillers': true, // 말하기 간투어 무시(SRS-SPK-007)
+  'learning.maxRecordSec': 120, // 최대 녹음 시간 10~300초(P-15)
+  'learning.silenceStop': true, // 무음 자동 종료(SRS-SPK-003, P-16)
+  'learning.silenceSec': 3, // 무음 지속 기준(초)
+  'learning.sttProvider': 'webspeech', // 음성 인식 공급자(SRS-ITF-006)
 });
 
 /** 그룹 이름 목록(기본값 복원 단위). */

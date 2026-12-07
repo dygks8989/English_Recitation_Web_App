@@ -5,8 +5,8 @@
  * - showText: 원문 표시 기본값(조건 showText로 바꿀 수 있다)
  * - wait: 문장(또는 묶음) 재생 후 따라 읽기 대기를 두는지(대기 = 실제 음성 길이 × waitFactor)
  * - autoAdvance: 대기 후 다음 문장으로 자동 진행하는지(false면 사용자가 "다음 문장"을 누른다)
- * - evaluate: 평가 방식(null | 'speak' | 'write' | 'blank'). 평가형은 S3·S4에서 실행기를 붙인다.
- * - runnable: 이번 스프린트에서 학습 실행 가능 여부
+ * - evaluate: 평가 방식(null | 'speak' | 'write' | 'blank'). 평가형(speak·write)은 EvalSession과 학습 화면 studyEval이 실행한다.
+ * - runnable: 학습 실행 가능 여부(⑨ 빈칸 채우기는 S4)
  * - fields: 편집 화면에 보이는 조건 항목
  */
 
@@ -43,9 +43,9 @@ export const STEP_TYPES = Object.freeze([
   { id: 'see_repeat', no: 3, group: 'follow', showText: true, wait: true, autoAdvance: true, evaluate: null, runnable: true, fields: FOLLOW, defaults: {} },
   { id: 'listen_repeat', no: 4, group: 'follow', showText: false, wait: true, autoAdvance: false, evaluate: null, runnable: true, fields: FOLLOW, defaults: { showText: false } },
   { id: 'chain_speak', no: 5, group: 'follow', showText: false, wait: true, autoAdvance: true, evaluate: null, runnable: true, fields: FOLLOW, defaults: { showText: false } },
-  { id: 'range_recite', no: 6, group: 'recite', showText: false, wait: false, autoAdvance: true, evaluate: 'speak', runnable: false, fields: SPEAK, defaults: { unit: 'bundle', showText: false, record: true } },
-  { id: 'first_word', no: 7, group: 'recite', showText: false, wait: false, autoAdvance: true, evaluate: 'speak', runnable: false, fields: SPEAK, defaults: { showText: false, record: true, hints: { firstWord: true, listenOnce: false } } },
-  { id: 'write_recite', no: 8, group: 'recite', showText: false, wait: false, autoAdvance: true, evaluate: 'write', runnable: false, fields: ['repeat', 'rate', 'unit', 'passRate', 'showText', 'hints'], defaults: { showText: false } },
+  { id: 'range_recite', no: 6, group: 'recite', showText: false, wait: false, autoAdvance: true, evaluate: 'speak', runnable: true, fields: SPEAK, defaults: { unit: 'bundle', showText: false, record: true } },
+  { id: 'first_word', no: 7, group: 'recite', showText: false, wait: false, autoAdvance: true, evaluate: 'speak', runnable: true, fields: SPEAK, defaults: { showText: false, record: true, hints: { firstWord: true, listenOnce: false } } },
+  { id: 'write_recite', no: 8, group: 'recite', showText: false, wait: false, autoAdvance: true, evaluate: 'write', runnable: true, fields: ['repeat', 'rate', 'unit', 'passRate', 'showText', 'hints'], defaults: { showText: false } },
   { id: 'fill_blank', no: 9, group: 'recite', showText: true, wait: false, autoAdvance: true, evaluate: 'blank', runnable: false, fields: ['repeat', 'unit', 'passRate', 'blanks', 'showText'], defaults: {} },
 ]);
 

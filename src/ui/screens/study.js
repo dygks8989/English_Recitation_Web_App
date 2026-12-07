@@ -3,8 +3,9 @@
  * - 단계 순서대로 진행하고, 단계 완료 시 이력을 기록한 뒤 다음 단계로 자동 진행한다(설정 learning.autoNextStep).
  * - 원문 숨김 단계는 원문 텍스트를 DOM에 넣지 않는다. "원문 보기"는 현재 문장만 잠깐 보이고 횟수를 기록한다(SRS-LRN-003).
  * - 진행 위치(단계·문장)는 자동 저장되어 다음 진입 시 "이어하기"로 재개한다(SRS-LRN-008/010).
+ * - 평가형 단계(⑥⑦⑧)는 studyEval.js의 mountEval이 맡고, 완료 시 시도(attempt)를 이력과 함께 저장한다.
  * 경로: #/study/:id/:from — from = resume | restart | 단계 번호(1부터)
- * 키보드: Space 재생/일시정지, ←/→ 이전·다음 문장, R 다시 듣기.
+ * 키보드: Space 재생/일시정지, ←/→ 이전·다음 문장, R 다시 듣기(평가형 단계의 키는 studyEval.js).
  */
 import { h, replaceChildren } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
@@ -16,6 +17,7 @@ import { loadComposition, getStepType, StepRunner, ActivityClock, buildHistoryRe
 import { icon } from '../components/icons.js';
 import { toast } from '../components/feedback.js';
 import { stepName } from '../components/steps.js';
+import { mountEval } from './studyEval.js';
 
 const AUTO_NEXT_DELAY_MS = 1500;
 
@@ -50,7 +52,7 @@ export async function renderStudy(main, contentId, from) {
   /** 위치 저장. 문장 이동은 자동 저장(디바운스)하고, 단계 이동·완료는 바로 저장한다(SRS-LRN-008). */
   const savePosition = (immediate = false) => {
     position.change({
-      step_id: steps[stepIndex].id, step_index: stepIndex, unit_index: runner.state.unit,
+      step_id: steps[stepIndex].id, step_index: stepIndex, unit_index: evalCtl ? evalCtl.session.state.unit : runner.state.unit,
       done_step_ids: [...doneIds], round,
     });
     if (immediate) position.flush();
@@ -67,6 +69,17 @@ export async function renderStudy(main, contentId, from) {
   const recordUrls = new Map();
   let recordOn = false;
   let autoTimer = null;
+  /** @type {ReturnType<typeof mountEval> | null} 평가형 단계 제어기 */
+  let evalCtl = null;
+  let evalDone = false;
+  /** @type {Set<string>} 마이크 문제로 쓰기 암송으로 대체한 단계(이번 학습 동안, SRS-ERR-007) */
+  const writeFallback = new Set();
+  /** 단계의 평가 방식(쓰기 대체 반영). */
+  const evalKind = (s) => {
+    const ev = getStepType(s.step_type).evaluate;
+    return ev === 'speak' && writeFallback.has(s.id) ? 'write' : ev === 'speak' || ev === 'write' ? ev : null;
+  };
+  const evalHost = h('div', { class: 'eval' });
 
   // ---------- 재생기·녹음기 ----------
   const recorder = createRecorder();
@@ -127,6 +140,9 @@ export async function renderStudy(main, contentId, from) {
     if (i < 0 || i >= steps.length) return;
     clearTimeout(autoTimer);
     runner.dispose();
+    evalCtl?.dispose();
+    evalCtl = null;
+    evalDone = false;
     recordUrls.forEach((u) => URL.revokeObjectURL(u));
     recordUrls.clear();
     stepIndex = i;
@@ -138,7 +154,19 @@ export async function renderStudy(main, contentId, from) {
     const s = steps[i];
     recordOn = !!s.settings.record && recorder.supported;
     const type = getStepType(s.step_type);
-    if (type.runnable && stepSentences(s).length) {
+    const ev = evalKind(s);
+    if (ev && stepSentences(s).length) {
+      runner.load({ ...s, step_type: 'see_listen' }, [], 0);
+      evalCtl = mountEval({
+        host: evalHost, kind: ev, step: s, sentences: stepSentences(s), unitIndex: unit,
+        onActivity: () => userInput(),
+        onPeek: () => ++peekCount,
+        onUnit: () => savePosition(),
+        onState: () => { paint(); savePosition(); },
+        onComplete: (attempts, recs) => { recordings = recs; evalDone = true; completeStep(attempts); },
+        onFallbackWrite: () => { const u = evalCtl?.session.state.unit || 0; writeFallback.add(s.id); evalCtl = null; goStep(i, u); },
+      });
+    } else if (type.runnable && stepSentences(s).length) {
       // 녹음 여부는 학습 화면의 토글(recordOn)이 정하므로 실행기에는 항상 녹음 시도로 넘긴다.
       runner.load({ ...s, settings: { ...s.settings, record: true } }, stepSentences(s), unit);
       if (autoStart) runner.start();
@@ -150,22 +178,25 @@ export async function renderStudy(main, contentId, from) {
     paint();
   }
 
-  async function completeStep() {
+  /** @param {any[]} [attempts] 평가형 단계의 시도 */
+  async function completeStep(attempts = []) {
     const s = steps[stepIndex];
     clock.mark();
     doneIds.add(s.id);
     try {
-      await addHistory(buildHistoryRecords({
+      const records = buildHistoryRecords({
         content, step: s, sentences: stepSentences(s), startedAt: stepStartedAt, endedAt: now(),
-        activeSeconds: clock.activeSeconds, round, peekCount, recordings,
-      }));
+        activeSeconds: clock.activeSeconds, round, peekCount, recordings, attempts,
+      });
+      if (writeFallback.has(s.id)) records.forEach((r) => { r.result_json.substitute = 'write'; });
+      await addHistory(records, attempts);
     } catch { toast(t('error.save')); }
     savePosition(true);
     paintStrip();
     paint();
     if (getSetting('learning.autoNextStep') && stepIndex < steps.length - 1) {
       const at = stepIndex;
-      autoTimer = setTimeout(() => { if (stepIndex === at && runner.state.phase === 'done') goStep(at + 1); }, AUTO_NEXT_DELAY_MS);
+      autoTimer = setTimeout(() => { if (stepIndex === at && (runner.state.phase === 'done' || evalDone)) goStep(at + 1); }, AUTO_NEXT_DELAY_MS);
     }
   }
 
@@ -179,6 +210,18 @@ export async function renderStudy(main, contentId, from) {
     stepStrip.querySelector('.now')?.scrollIntoView?.({ inline: 'center', block: 'nearest' });
   }
 
+  /** 단계 완료 안내. */
+  function doneBox(last) {
+    return h('div', { class: 'done-box' },
+      h('strong', null, last ? t('study.allDone') : t('study.stepDone')),
+      h('span', { class: 'small muted' }, last ? t('study.allDoneBody') : getSetting('learning.autoNextStep') ? t('study.autoNext') : ''),
+      h('div', { class: 'row', style: 'gap: 8px; flex-wrap: wrap; justify-content: center' },
+        h('button', { class: 'btn', onClick: () => goStep(stepIndex) }, t('study.againStep')),
+        last
+          ? [h('a', { class: 'btn', href: `#/study/${contentId}/restart` }, t('study.againAll')), h('a', { class: 'btn primary', href: listHref }, t('study.toList'))]
+          : h('button', { class: 'btn primary', onClick: () => goStep(stepIndex + 1) }, t('study.nextStep'), ' ›')));
+  }
+
   let peekSentence = -1;
   function paint() {
     const s = steps[stepIndex];
@@ -188,7 +231,26 @@ export async function renderStudy(main, contentId, from) {
     if (peeking && st.sentence !== peekSentence) peeking = false; // 원문 보기는 해당 문장 동안만
 
     titleEl.replaceChildren(t('study.title', { n: stepIndex + 1, name: stepName(s) }), h('span', { class: 'sub' }, t('study.sub', { name: content.name, total: steps.length })));
-    const runnable = type.runnable && sents.length > 0;
+    const evalMode = !!evalKind(s) && sents.length > 0;
+    const runnable = type.runnable && sents.length > 0 && !evalMode;
+    const last = stepIndex === steps.length - 1;
+    evalHost.hidden = !evalCtl || evalDone;
+    textBox.hidden = evalMode;
+    if (evalMode) {
+      // 평가형 단계: 진행 표시만 여기서, 본문은 evalHost(studyEval.js)가 그린다.
+      const pr = evalCtl ? evalCtl.progress() : { pos: sents.length, total: sents.length };
+      const es = evalCtl?.session.state;
+      progressFill.style.width = `${Math.round((pr.pos / pr.total) * 100)}%`;
+      progressText.textContent = t('study.sentencePos', { m: pr.pos, total: pr.total })
+        + (es && es.repeats !== 1 ? ' · ' + (es.repeats === 0 ? t('study.repeatInf', { r: es.repeat + 1 }) : t('study.repeatPos', { r: es.repeat + 1, total: es.repeats })) : '');
+      statusBox.replaceChildren(evalDone ? doneBox(last) : '');
+      if (evalKind(s) !== type.evaluate && !evalDone) statusBox.replaceChildren(h('p', { class: 'note' }, t('eval.substituted')));
+      replaceChildren(extras);
+      controls.hidden = true;
+      prevStepBtn.disabled = stepIndex === 0;
+      nextStepBtn.disabled = last;
+      return;
+    }
 
     // 진행 표시(단계 n/N은 제목, 문장 m/M과 반복 회차)
     const m = sents.length;
@@ -224,7 +286,6 @@ export async function renderStudy(main, contentId, from) {
     }
 
     // 상태(재생·대기·완료)
-    const last = stepIndex === steps.length - 1;
     if (!runnable) statusBox.replaceChildren();
     else if (st.phase === 'waiting') {
       statusBox.replaceChildren(h('div', { class: 'wait' },
@@ -234,14 +295,7 @@ export async function renderStudy(main, contentId, from) {
           h('span', { class: 'small muted' }, t('study.waitFormula', { voice: (st.voiceMs / 1000).toFixed(1), factor: s.settings.waitFactor.toFixed(1) }))),
         st.recording ? h('span', { class: 'rec' }, t('study.recording')) : null));
     } else if (st.phase === 'done') {
-      statusBox.replaceChildren(h('div', { class: 'done-box' },
-        h('strong', null, last ? t('study.allDone') : t('study.stepDone')),
-        h('span', { class: 'small muted' }, last ? t('study.allDoneBody') : getSetting('learning.autoNextStep') ? t('study.autoNext') : ''),
-        h('div', { class: 'row', style: 'gap: 8px; flex-wrap: wrap; justify-content: center' },
-          h('button', { class: 'btn', onClick: () => goStep(stepIndex) }, t('study.againStep')),
-          last
-            ? [h('a', { class: 'btn', href: `#/study/${contentId}/restart` }, t('study.againAll')), h('a', { class: 'btn primary', href: listHref }, t('study.toList'))]
-            : h('button', { class: 'btn primary', onClick: () => goStep(stepIndex + 1) }, t('study.nextStep'), ' ›'))));
+      statusBox.replaceChildren(doneBox(last));
     } else {
       const msg = { playing: 'study.listening', ready: 'study.ready', paused: 'study.paused', idle: 'study.idle' }[st.phase];
       statusBox.replaceChildren(h('p', { class: 'muted', style: 'margin: 0; text-align: center' }, t(msg)));
@@ -287,7 +341,7 @@ export async function renderStudy(main, contentId, from) {
         titleEl),
       h('div', { class: 'progress' }, h('div', { class: 'track' }, progressFill), progressText)),
     stepStrip,
-    h('main', { class: 'study-main' }, textBox, statusBox, extras),
+    h('main', { class: 'study-main' }, textBox, evalHost, statusBox, extras),
     h('div', { class: 'study-foot' }, controls, h('div', { class: 'study-stepnav' }, prevStepBtn, nextStepBtn))));
   goStep(stepIndex, startUnit, true);
 
@@ -295,6 +349,7 @@ export async function renderStudy(main, contentId, from) {
     clearTimeout(autoTimer);
     document.removeEventListener('keydown', onKey);
     runner.dispose();
+    evalCtl?.dispose();
     recordUrls.forEach((u) => URL.revokeObjectURL(u));
     position.dispose();
   };

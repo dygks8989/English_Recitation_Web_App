@@ -217,10 +217,27 @@ export async function saveProgress(contentId, progress) {
  * 학습 이력 기록(SRS-STA-001, SRS-DAT-010). 이력 수정 함수는 두지 않는다.
  * @param {any[]} records
  */
-export async function addHistory(records) {
+export async function addHistory(records, attempts = []) {
   if (!records.length) return;
-  await transaction([STORES.learningHistory], 'readwrite', (tx) => {
+  await transaction([STORES.learningHistory, STORES.writingAttempts, STORES.speechAttempts], 'readwrite', (tx) => {
     for (const r of records) tx.objectStore(STORES.learningHistory).put(r);
+    // 시도는 이력과 같은 트랜잭션으로 저장해 history_id 참조가 항상 유효하다(SRS-DAT-004).
+    for (const { kind, ...a } of attempts) {
+      if (!a.history_id) continue;
+      tx.objectStore(kind === 'write' ? STORES.writingAttempts : STORES.speechAttempts).put(a);
+    }
+  });
+}
+
+/**
+ * 이력에 연결된 시도(쓰기·말하기).
+ * @param {string} historyId
+ */
+export async function listAttempts(historyId) {
+  return transaction([STORES.writingAttempts, STORES.speechAttempts], 'readonly', async (tx) => {
+    const w = await promisify(tx.objectStore(STORES.writingAttempts).index('history_id').getAll(historyId));
+    const s = await promisify(tx.objectStore(STORES.speechAttempts).index('history_id').getAll(historyId));
+    return [...w.map((a) => ({ kind: 'write', ...a })), ...s.map((a) => ({ kind: 'speak', ...a }))];
   });
 }
 

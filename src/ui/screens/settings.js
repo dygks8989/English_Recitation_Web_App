@@ -5,7 +5,7 @@
 import { h } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { getSetting, setSetting, resetGroup } from '../../data/index.js';
-import { getTTSProvider } from '../../audio/index.js';
+import { getTTSProvider, listSTTProviders } from '../../audio/index.js';
 import { THEME_PRESETS, computeTheme } from '../theme.js';
 import { appBar } from '../components/shell.js';
 import { icon } from '../components/icons.js';
@@ -92,9 +92,33 @@ export async function renderSettings(main) {
       h('input', { type: 'checkbox', checked: getSetting('viewer.autoScroll'), onChange: (e) => setSetting('viewer.autoScroll', e.target.checked) })));
 
   // ---------- 학습 ----------
+  const toggle = (key, labelKey, hint) => h('label', { class: 'toggle' },
+    h('span', null, t(labelKey), hint ? h('span', { class: 'block small muted' }, hint) : null),
+    h('input', { type: 'checkbox', checked: getSetting(key), onChange: (e) => setSetting(key, e.target.checked) }));
+  const maxRec = Number(getSetting('learning.maxRecordSec'));
+  const maxOut = h('output', { for: 'set-maxrec' }, t('settings.seconds', { n: maxRec }));
+  const sttList = listSTTProviders();
+  const sttOk = sttList.filter((x) => x.isAvailable());
   const learning = group('settings.learning', 'learning', rerender,
-    h('label', { class: 'toggle' }, t('settings.autoNextStep'),
-      h('input', { type: 'checkbox', checked: getSetting('learning.autoNextStep'), onChange: (e) => setSetting('learning.autoNextStep', e.target.checked) })));
+    toggle('learning.autoNextStep', 'settings.autoNextStep'),
+    h('h3', { class: 'settings-sub' }, t('settings.writing')),
+    toggle('learning.strictWriting', 'settings.strictWriting', t('settings.strictWritingHint')),
+    toggle('learning.allowPaste', 'settings.allowPaste'),
+    h('h3', { class: 'settings-sub' }, t('settings.speaking')),
+    h('div', { class: 'field' }, h('span', { class: 'label' }, t('settings.stt')),
+      sttOk.length
+        ? segmented(t('settings.stt'), sttList.map((x) => ({ value: x.id, label: t(x.labelKey) })), getSetting('learning.sttProvider'), (v) => set('learning.sttProvider', v))
+        : h('p', { class: 'note' }, t('settings.sttNone')),
+      sttOk.some((x) => x.external) ? h('span', { class: 'small muted' }, t('stt.externalNote')) : null),
+    toggle('learning.ignoreFillers', 'settings.ignoreFillers'),
+    h('div', { class: 'field' }, h('label', { for: 'set-maxrec', class: 'row' }, t('settings.maxRecord'), h('span', { class: 'spacer' }), maxOut),
+      h('input', { id: 'set-maxrec', type: 'range', min: 10, max: 300, step: 10, value: maxRec, style: 'accent-color: var(--accent)',
+        onInput: (e) => { maxOut.textContent = t('settings.seconds', { n: e.target.value }); },
+        onChange: (e) => setSetting('learning.maxRecordSec', Number(e.target.value)) })),
+    toggle('learning.silenceStop', 'settings.silenceStop'),
+    h('div', { class: 'field' }, h('label', { for: 'set-silence' }, t('settings.silenceSec')),
+      h('select', { id: 'set-silence', class: 'select', disabled: !getSetting('learning.silenceStop'), onChange: (e) => setSetting('learning.silenceSec', Number(e.target.value)) },
+        [2, 3, 4, 5, 7, 10].map((n) => h('option', { value: n, selected: n === Number(getSetting('learning.silenceSec')) }, t('settings.seconds', { n }))))));
 
   main.replaceChildren(
     appBar({ title: t('settings.title'), root: true, actions: [h('span', { class: 'status-dot', style: 'padding-right: 8px' }, t('settings.autosave'))] }),

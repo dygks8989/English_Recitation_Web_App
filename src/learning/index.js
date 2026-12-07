@@ -9,7 +9,12 @@ export {
 } from './compose.js';
 export {
   loadComposition, loadEditable, createContent, saveDraft, commitComposition, deleteContent, duplicateContent,
-  listContents, saveProgress, addHistory, listHistory,
+  listContents, saveProgress, addHistory, listHistory, listAttempts,
 } from './store.js';
 export { StepRunner, WAIT_TICK_MS } from './runner.js';
 export { ActivityClock, buildHistoryRecords, IDLE_LIMIT_MS } from './history.js';
+export {
+  compareTexts, matchRate, tokenize, align, charDistance, isSpellingError, sameKey, errorSentences, errorRefIndexes,
+  blankedSentence, diffJson, CONTRACTIONS, UK_US, FILLERS,
+} from './compare.js';
+export { EvalSession } from './evaluate.js';

@@ -41,7 +41,9 @@ export class ActivityClock {
  * - 대상 텍스트·콘텐츠명 스냅샷을 함께 저장해 이후 수정·삭제와 무관하게 조회 결과가 같다(SRS-DAT-010).
  * @param {{ content: { id: string, name: string }, step: { id: string, step_type: string, settings: any },
  *           sentences: { id: string, text: string }[], startedAt: string, endedAt: string, activeSeconds: number,
- *           round: number, peekCount: number, recordings: { fileId: string, sentenceIds: string[] }[] }} p
+ *           round: number, peekCount: number, recordings: { fileId: string, sentenceIds: string[] }[], attempts?: any[] }} p
+ *   attempts: 평가형 단계의 시도(EvalSession.attempts). 주면 각 레코드의 score = 해당 대상의 마지막 통과 시도 일치율이고,
+ *   시도의 history_id를 이 레코드 ID로 채운다(SRS-LRN-007, SRS-STA-004).
  * @returns {any[]}
  */
 export function buildHistoryRecords(p) {
@@ -49,10 +51,24 @@ export function buildHistoryRecords(p) {
     content_id: p.content.id, step_id: p.step.id, method: p.step.step_type, content_name_snapshot: p.content.name,
     started_at: p.startedAt, ended_at: p.endedAt, score: null,
   };
+  const attempts = p.attempts || [];
   const result = (ids) => ({
     round: p.round, repeat: p.step.settings.repeat, peek_count: p.peekCount,
     recordings: p.recordings.filter((r) => r.sentenceIds.some((s) => ids.includes(s))).map((r) => r.fileId),
+    ...(attempts.length ? { attempts: attempts.filter((a) => ids.includes(a.sentence_ids[0])).length } : {}),
   });
+  const records = buildRecords(p, base, result);
+  // 시도 연결: 시도의 첫 문장을 대상에 포함하는 레코드
+  for (const r of records) {
+    const mine = attempts.filter((a) => r.target_ids.includes(a.sentence_ids[0]));
+    mine.forEach((a) => { a.history_id = r.id; });
+    const scored = mine.filter((a) => a.passed);
+    if (scored.length) r.score = scored.at(-1).match_rate;
+  }
+  return records;
+}
+
+function buildRecords(p, base, result) {
   if (p.step.settings.unit === 'bundle' || p.sentences.length <= 1) {
     const ids = p.sentences.map((s) => s.id);
     return [{
