@@ -9,7 +9,7 @@ const {
 } = require('docx');
 
 const SRC = __dirname;
-const OUT = path.join(SRC, '..', 'SRS_영어발음암송학습웹앱_v1.2.docx');
+const OUT = path.join(SRC, '..', 'SRS_영어발음암송학습웹앱_v1.3.docx');
 const FONT = '맑은 고딕';
 const DOC_TITLE = '영어 발음·암송 학습 웹 애플리케이션';
 
@@ -120,7 +120,7 @@ const LANDSCAPE_W = 16838 - 2 * 1134; // 14570
 
 function headerFooter() {
   return {
-    headers: { default: new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [run(`${DOC_TITLE} 소프트웨어 요구사항 명세서(SRS) v1.2`, { size: 16, color: '7F7F7F' })] })] }) },
+    headers: { default: new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [run(`${DOC_TITLE} 소프트웨어 요구사항 명세서(SRS) v1.3`, { size: 16, color: '7F7F7F' })] })] }) },
     footers: { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ children: ['- ', PageNumber.CURRENT, ' -'], font: FONT, size: 18 })] })] }) },
   };
 }
@@ -132,7 +132,7 @@ front.push(para(DOC_TITLE, { size: 40, bold: true, align: AlignmentType.CENTER, 
 front.push(para('소프트웨어 요구사항 명세서', { size: 48, bold: true, align: AlignmentType.CENTER, after: 120 }));
 front.push(para('(Software Requirements Specification, SRS)', { size: 24, align: AlignmentType.CENTER, after: 1600 }));
 front.push(table(['항목', '내용'], [
-  ['문서 버전', '1.2'],
+  ['문서 버전', '1.3'],
   ['작성일', '2026-12-07'],
   ['상위 문서', '시스템 요구사항 명세서(SSRS) v1.1'],
   ['문서 목적', 'SSRS 요구사항의 소프트웨어 수준 구체화, 정량적 합격 기준 정의 및 시험평가 기준 수립'],
@@ -145,6 +145,7 @@ front.push(table(['버전', '일자', '변경 내용', '작성'], [
   ['1.0', '2026-12-07', 'SSRS v1.1 기반 최초 작성(SRS 요구사항, 정량 기준, 설계 확정 사항, 추적 매트릭스, 시험 기준표 포함)', '개발팀'],
   ['1.1', '2026-12-07', '실행 구조 변경: Node.js 로컬 백엔드·SQLite → 서버 없는 PWA·IndexedDB/OPFS, 모바일(Android) 우선, API 키 사용자 기기 저장(DEC-001/002/006 재확정). 관련 요구사항 수정 및 SRS-AUD-014, SRS-REL-007 추가, 모바일 기준으로 정량 기준 조정', '개발팀'],
   ['1.2', '2026-12-07', '콘텐츠 모델 개정: 콘텐츠 유형(암송/퀴즈), 단계 유형 9종, 단계 추가 순서·간편 순서 변경, 초안/완료 상태 도입(SRS-CNT-001/006~009/011~013 수정). 암송 콘텐츠 학습·편집 모드 선택, 학습 모드 콘텐츠 선택, 퀴즈 문항 유형 6종·자동 생성·직접 제작·풀이(SRS-CNT-014~019), 자동 저장(SRS-REL-008), 메인 테마 색(SRS-USA-006), 다크 모드(SRS-USA-007) 추가. 설정 화면 그룹에 화면 그룹 추가(SRS-SYS-010)', '개발팀'],
+  ['1.3', '2026-12-07', '퀴즈 문항 유형에 다음 문장 잇기(쓰기·말하기 응답) 추가(SRS-CNT-016~018). 빈칸 형태(한 단어·연속 구간·분산·혼합) 정의 및 분산 복수 빈칸 직접 지정(SRS-BLK-002~004). 드래그로 숙어·구 검색, 숙어 표시 및 비숙어 직역 표시(SRS-DIC-008)', '개발팀'],
 ], [1000, 1500, 5638, 1500], { center: [0, 1, 3] }));
 front.push(gap());
 front.push(para('목차', { size: 28, bold: true, after: 120 }));
@@ -180,7 +181,7 @@ front.push(table(['용어', '정의'], [
   ['학습 패키지(Package)', '원문 하나와 해당 원문 기반 학습 콘텐츠를 묶은 단위 (SSRS 정의 준용)'],
   ['학습 단계(Step)', '암송 콘텐츠를 구성하는 순차 학습 단위. 단계 유형·대상 문장·조건을 가짐'],
   ['암송 콘텐츠', '학습 단계를 추가한 순서대로 진행하는 학습 콘텐츠 유형(SRS-CNT-006~009)'],
-  ['퀴즈 콘텐츠', '자동 생성 또는 직접 제작한 문항(6종)으로 구성한 학습 콘텐츠 유형(SRS-CNT-016~019)'],
+  ['퀴즈 콘텐츠', '자동 생성 또는 직접 제작한 문항(7종)으로 구성한 학습 콘텐츠 유형(SRS-CNT-016~019)'],
   ['단계 유형', '원문 표시 여부·재생·대기·녹음·평가 순서를 미리 정한 단계 템플릿 9종(SRS-CNT-008)'],
   ['초안 / 완료', '자동 저장되는 편집 중 콘텐츠(초안)와 "저장"으로 확정되어 학습 모드에 표시되는 콘텐츠(완료)'],
   ['TTS / STT', 'Text-to-Speech / Speech-to-Text (SSRS 정의 준용)'],
@@ -369,9 +370,9 @@ back.push(table(['엔터티', '구분', '설명', '주요 속성 (FK: 참조 속
   ['ContentSentence', '추가', '콘텐츠-문장 참조', 'content_id(FK), sentence_id(FK), order_no', 'CNT-002~005, DAT-005'],
   ['ContentStep', 'SSRS', '학습 단계', 'id, content_id(FK,NN), order_no, name, step_type(9종), target_mode(개별/범위), settings_json(반복·속도·간격·단위·통과 기준·빈칸·원문 표시·대기 배수·녹음·단서)', 'CNT-006~009'],
   ['StepSentence', '추가', '단계-문장 배치', 'step_id(FK), sentence_id(FK), order_no', 'CNT-007'],
-  ['Quiz', 'SSRS', '문제 정보', 'id, content_id(FK,NN), step_id(FK), order_no, quiz_type(6종), difficulty, source(자동/직접), sentence_ids_json, vocabulary_id(FK), payload_json(빈칸 위치·보기·섞인 순서), answer', 'BLK-009, CNT-016~018'],
+  ['Quiz', 'SSRS', '문제 정보', 'id, content_id(FK,NN), step_id(FK), order_no, quiz_type(7종), answer_mode(쓰기/말하기), difficulty, source(자동/직접), sentence_ids_json, vocabulary_id(FK), payload_json(빈칸 위치·보기·섞인 순서), answer', 'BLK-009, CNT-016~018'],
   ['QuizResult', '추가', '퀴즈 문항 결과', 'id, quiz_id(FK,NN), history_id(FK,NN), response, is_correct, response_ms, created_at', 'CNT-019'],
-  ['Vocabulary', 'SSRS', '단어 정보', 'id, lemma(UNIQUE,NN), senses_json(품사·뜻·예문), phonetic, memo, mastery, next_review_at, created_at', 'WBK-001~004'],
+  ['Vocabulary', 'SSRS', '단어 정보', 'id, lemma(UNIQUE,NN, 숙어는 원형 구), entry_kind(단어/숙어/구), senses_json(품사·뜻·예문), phonetic, memo, mastery, next_review_at, created_at', 'WBK-001~004, DIC-008'],
   ['VocabularyContext', '추가', '단어 문맥 문장', 'id, vocabulary_id(FK,NN), sentence_id(FK, 삭제 시 NULL), sentence_snapshot(NN), created_at', 'WBK-004'],
   ['VocabularyLabel', 'SSRS', '단어 레이블', 'id, name(UNIQUE,NN), description, color', 'WBK-005~007'],
   ['VocabularyLabelMap', 'SSRS', '단어-레이블 연결', 'vocabulary_id(FK), label_id(FK) — 복합 PK', 'WBK-008'],
@@ -427,7 +428,7 @@ back.push(table(['ID', '데이터셋', '구성 및 정답 기준', '사용 SRS']
   ['DS-04', '쓰기 비교 시험 데이터', '오류 유형(누락·추가·철자·순서)별 20건, 일치율 산출 50건(수기 계산 정답 포함), 1,000단어 성능용 1건', 'WRT-003~006'],
   ['DS-05', '말하기 비교 시험 데이터', '원문-STT 결과 텍스트 쌍 30건(누락·추가·순서·동치 규칙 포함), 30초 녹음 표본 20건', 'SPK-004~009'],
   ['DS-06', '빈칸·품사 시험 데이터', '빈칸 판정 100건, 난이도 규칙 점검 문장 50개, 품사 정답 레이블 500토큰', 'BLK-001~006'],
-  ['DS-07', '단어 시험 데이터', '원형 복원 50건, 단어 정답 판정 100건, 빈도 상위 1,000단어 목록', 'DIC, WQZ'],
+  ['DS-07', '단어 시험 데이터', '원형 복원 50건, 숙어·구동사 30건(활용형 10건 포함) 및 비숙어 구 10건, 단어 정답 판정 100건, 빈도 상위 1,000단어 목록', 'DIC, WQZ'],
   ['DS-08', '성능 시험 데이터', '텍스트 PDF 100·200페이지, 10,000문장 문서, 패키지 1,000개·단어 5,000개·1년치 이력이 적재된 앱 저장소, 500MB 규모 백업 대상 데이터', 'PRF, VWR, PKG, WBK, STA, REL'],
   ['DS-09', '학습 알고리즘 시나리오', '숙련도 20건, 복습일 20건, 취약 문장 분류·해제 10건(기대 결과 포함)', 'STA-003/005/006'],
   ['DS-10', '보안 시험 표본', '압축 폭탄, 경로 조작 ZIP, XXE 포함 XML, 스크립트 삽입 PDF·텍스트(XSS), 경로 조작 API 요청 20종', 'SEC-005~007'],
