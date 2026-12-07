@@ -9,10 +9,10 @@ import {
 const comp = () => newComposition({ packageId: 'p1', type: 'recitation', name: '암송' });
 const ids = (n) => Array.from({ length: n }, (_, i) => `s${i}`);
 
-test('CNT-008: 단계 유형 9종, ①~⑧ 실행 가능(⑨는 S4)', () => {
+test('CNT-008: 단계 유형 9종, 모두 실행 가능', () => {
   assert.equal(STEP_TYPES.length, 9);
   assert.deepEqual(STEP_TYPES.map((x) => x.no), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
-  assert.deepEqual(STEP_TYPES.filter((x) => x.runnable).map((x) => x.no), [1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.deepEqual(STEP_TYPES.filter((x) => x.runnable).map((x) => x.no), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
   assert.equal(defaultSettings('listen_only').showText, false);
   assert.equal(defaultSettings('see_listen').unit, 'bundle');
   assert.equal(defaultSettings('first_word').hints.firstWord, true);

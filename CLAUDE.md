@@ -28,7 +28,8 @@
 - DB 스키마 변경: `src/data/db.js`의 `DB_VERSION`을 올리고 `upgrade()`에 새 버전 분기를 추가한다(기존 분기 수정 금지).
 - 편집 화면의 저장은 `AutoSaver`(1초 디바운스, 최대 5초, 이탈·백그라운드 시 즉시)를 쓴다. 미저장 이탈 확인은 `core/router.js`의 `setLeaveGuard`.
 - 콘텐츠 초안/완료: 완료본 편집은 편집본(`draft_of`)에 자동 저장하고 "저장" 때 완료본 ID로 덮어쓴다(단계는 `source_step_id`로 원래 ID 유지 → 진도·이력 연결 보존). 쓰기는 `learning/store.js`의 한 트랜잭션으로만.
-- 단계 유형의 흐름(원문 표시·대기·자동 진행·평가)은 `learning/stepTypes.js` 데이터로 정의한다. 실행 로직은 ①~⑤ `StepRunner`(시계·음성 주입), 평가형 ⑥⑦⑧ `EvalSession`(+화면 `ui/screens/studyEval.js`). 텍스트 비교·일치율은 `learning/compare.js` 하나로 쓰기·말하기·퀴즈가 공유한다.
+- 단계 유형의 흐름(원문 표시·대기·자동 진행·평가)은 `learning/stepTypes.js` 데이터로 정의한다. 실행 로직은 ①~⑤ `StepRunner`(시계·음성 주입), 평가형 ⑥⑦⑧⑨ `EvalSession`(+화면 `ui/screens/studyEval.js`). 텍스트 비교·일치율은 `learning/compare.js` 하나로 쓰기·말하기·퀴즈가 공유한다.
+- 빈칸은 `learning/blanks.js`(토큰 위치 [s,e], 시드 난수 → 같은 시드 = 같은 문제), 품사는 `pos.js`, 퀴즈 생성·채점은 `quiz.js`. 퀴즈 문항과 ⑨ 단계 빈칸 문제는 같은 `quizzes` 저장소(⑨는 step_id, ID = `단계ID:문장ID`), 결과는 `quiz_results`. 편집본 문항은 `source_quiz_id`로 원래 ID를 유지한다.
 - 음성 인식은 `STTProvider`(live: Web Speech / file: 클라우드) 어댑터로만 쓴다. 평가 시도는 단계 완료 시 이력과 한 트랜잭션(`addHistory(records, attempts)`)으로 저장한다.
 - 공개 함수에는 JSDoc을 단다. 주요 알고리즘에는 처리 로직 주석을 단다(SRS-MNT-002).
 

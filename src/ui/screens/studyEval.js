@@ -1,5 +1,5 @@
 /**
- * 평가형 단계 화면(학습 화면 안에서 쓰는 부품): ⑧ 쓰기 암송(SRS-WRT), ⑥⑦ 말하기 암송(SRS-SPK).
+ * 평가형 단계 화면(학습 화면 안에서 쓰는 부품): ⑧ 쓰기 암송(SRS-WRT), ⑥⑦ 말하기 암송(SRS-SPK), ⑨ 빈칸 채우기(SRS-BLK).
  * 진행 규칙은 learning의 EvalSession이 정하고, 이 파일은 입력·녹음·인식·결과 표시만 맡는다.
  *
  * - 쓰기: 원문 숨김 + 입력란(자동 수정·완성·맞춤법 검사 끔, 붙여넣기 기본 차단, SRS-WRT-001), 음성 재생(횟수 기록, WRT-002).
@@ -7,6 +7,8 @@
  *   Web Speech는 녹음과 동시에 인식한다(live). 실패 시 재녹음(E-STT-001), 마이크 오류 시 쓰기 암송 대체(ERR-007).
  * - 결과: 일치율·오류 4종 개수, 원문/입력 2단 대조와 오류 항목 선택 시 양쪽 포커스(WRT-004/005),
  *   말하기는 "발음 평가" 영역을 분리하고(SPK-010/011) 내 녹음·원문 음성 A/B 재생(SPK-012).
+ * - 빈칸: 문장 안 입력란(Enter·Tab 다음 빈칸, 마지막 Enter 제출), 힌트 3단계(첫 글자 → 글자 수·첫·끝 글자 → 문장 음성, BLK-007),
+ *   결과는 빈칸별 정답/오답 색·아이콘, 문장별 정답률, 정답과 원문·원문 음성(BLK-006/008).
  * 키보드: 쓰기 Ctrl+Enter 제출, 말하기 R 녹음 시작/종료.
  */
 import { h, replaceChildren } from '../../core/dom.js';
@@ -16,6 +18,7 @@ import { getTTSProvider, getSTTProvider, getPronunciationProvider, createRecorde
 import { EvalSession } from '../../learning/index.js';
 import { icon } from '../components/icons.js';
 import { toast } from '../components/feedback.js';
+import { blankSentence } from '../components/blankSentence.js';
 
 /** 오류 유형 표시(색은 CSS에서 테마와 무관하게 고정, SRS-USA-006 ④). */
 const MARK = { miss: '−', extra: '+', spell: '~', order: '⇄' };
@@ -86,7 +89,8 @@ const mmss = (ms) => { const s = Math.floor(ms / 1000); return `${Math.floor(s /
 
 /**
  * 평가형 단계를 붙인다.
- * @param {{ host: HTMLElement, kind: 'write'|'speak', step: any, sentences: { id: string, text: string }[], unitIndex: number,
+ * @param {{ host: HTMLElement, kind: 'write'|'speak'|'blank', step: any, sentences: { id: string, text: string }[], unitIndex: number,
+ *           blanks?: { quizId: string, blanks: any[], tokens: any[], answers: string[] }[],
  *           onActivity: () => void, onPeek: () => number, onUnit: (unit: number) => void,
  *           onComplete: (attempts: any[], recordings: { fileId: string, sentenceIds: string[] }[]) => void,
  *           onFallbackWrite: () => void, onState: () => void }} p
@@ -96,7 +100,7 @@ export function mountEval(p) {
   const { host, kind, step } = p;
   const settings = step.settings;
   const session = new EvalSession({
-    kind, step, sentences: p.sentences, unitIndex: p.unitIndex,
+    kind, step, sentences: p.sentences, unitIndex: p.unitIndex, blanks: p.blanks,
     compare: { strict: !!getSetting('learning.strictWriting'), ignoreFillers: getSetting('learning.ignoreFillers') !== false },
   });
   const recordings = [];
@@ -264,6 +268,60 @@ export function mountEval(p) {
     p.onState();
   }
 
+  // ---------- 빈칸(⑨) ----------
+  /** @type {ReturnType<typeof blankSentence>[]} */
+  let blankViews = [];
+  let blankHintLog = [];
+  let hintMsg = '';
+  let lastFocus = 0;
+  function blankBox(result) {
+    const idxs = session.targetIdxs;
+    const res = result ? session.state.last : null;
+    blankViews = idxs.map((i, k) => {
+      const b = p.blanks[i];
+      const v = blankSentence({
+        text: p.sentences[i].text, tokens: b.tokens, blanks: b.blanks, answers: b.answers, hideLength: settings.blanks.hideLength,
+        values: res ? res.sentences[k].inputs : undefined, idPrefix: `bl${k}`,
+        onInput: () => p.onActivity(),
+        onLast: () => { if (k + 1 < idxs.length) blankViews[k + 1].focus(0); else submitBlank(); },
+      });
+      if (res) v.showResult(res.sentences[k].ok);
+      return v;
+    });
+    // 문장 경계를 넘는 다음 빈칸 이동(Enter)은 onLast가, 포커스 위치는 힌트 대상 계산에 쓴다.
+    blankViews.forEach((v, k) => v.inputs.forEach((x, j) => x.addEventListener('focus', () => { lastFocus = k * 100 + j; })));
+    return blankViews.map((v, k) => h('div', { class: 'blank-item' },
+      v.el,
+      res ? h('div', { class: 'small muted' }, t('blank.sentenceRate', { rate: res.sentences[k].rate, ok: res.sentences[k].correct, total: res.sentences[k].total })) : null,
+      res ? h('p', { class: 'blank-original', lang: 'en' }, h('span', { class: 'small muted', lang: 'ko' }, t('blank.original'), ' '), p.sentences[idxs[k]].text) : null));
+  }
+  function requestHint() {
+    p.onActivity();
+    const k = Math.floor(lastFocus / 100);
+    let j = lastFocus % 100;
+    const v = blankViews[k];
+    if (!v) return;
+    if (v.hints[j] >= 2) { const free = v.hints.findIndex((n, x) => n < 2 && !v.inputs[x].value.trim()); if (free >= 0) j = free; }
+    const msg = v.hint(j);
+    if (msg) { blankHintLog.push({ sentence: k, blank: j, level: v.hints[j] }); hintMsg = msg; }
+    else { hintMsg = t('blank.hintMax'); }
+    hintEl.textContent = hintMsg;
+    v.focus(j);
+  }
+  const hintEl = h('p', { class: 'hint-box', role: 'status' });
+  function submitBlank() {
+    if (session.state.phase !== 'input') return;
+    p.onActivity();
+    stopAudio();
+    const inputs = blankViews.map((v) => v.values());
+    if (inputs.flat().every((x) => !x.trim())) { toast(t('blank.typeFirst')); return; }
+    session.submit(/** @type {any} */ (inputs), { hints: blankHintLog, play_count: playCount });
+    blankHintLog = [];
+    hintMsg = '';
+    playCount = 0;
+    afterSubmit();
+  }
+
   // ---------- 그리기 ----------
   const meterEl = h('div', { class: 'meter', 'aria-hidden': 'true' });
   const timeEl = h('div', { class: 'rec-time' });
@@ -280,6 +338,7 @@ export function mountEval(p) {
 
   /** 원문 숨김 영역: 단서(첫 단어·빈칸), 원문 보기, 음성. */
   function cueBox() {
+    if (kind === 'blank') return blankCue();
     const st = session.state;
     const targets = session.targets;
     const range = targets.length > 1 ? t('eval.sentRange', { a: p.sentences.indexOf(targets[0]) + 1, b: p.sentences.indexOf(targets.at(-1)) + 1 })
@@ -302,6 +361,23 @@ export function mountEval(p) {
         listenOnce ? h('button', { class: 'btn', disabled: listenUsed, onClick: () => { listenUsed = true; playTargets(); } }, icon('play', 18), t(listenUsed ? 'eval.listenUsed' : 'eval.listenOnce')) : null,
         h('button', { class: 'btn', 'aria-pressed': String(peeking), onClick: () => { p.onActivity(); peeking = !peeking; if (peeking) peekCount = p.onPeek(); paint(); } },
           icon('eye', 18), t(peeking ? 'study.hide' : 'study.peek'), peekCount ? ` (${peekCount})` : '')));
+  }
+
+  function blankCue() {
+    const st = session.state;
+    const targets = session.targets;
+    const range = targets.length > 1 ? t('eval.sentRange', { a: p.sentences.indexOf(targets[0]) + 1, b: p.sentences.indexOf(targets.at(-1)) + 1 })
+      : t('eval.sentOne', { n: p.sentences.indexOf(targets[0]) + 1 });
+    const input = st.phase === 'input';
+    hintEl.textContent = hintMsg;
+    return h('section', { class: 'study-text eval-cue', 'aria-label': t('study.text') },
+      h('div', { class: 'small muted' }, range, ' · ', t('blank.hintKeys')),
+      blankBox(!input),
+      input ? hintEl : null,
+      h('div', { class: 'cue-actions' },
+        input ? h('button', { class: 'btn', onClick: requestHint }, t('blank.hint')) : null,
+        h('button', { class: 'btn', onClick: () => { if (input) blankHintLog.push({ level: 3 }); playTargets(); } }, icon('play', 18), t(input ? 'blank.listenHint' : 'eval.original'), playCount ? ` (${playCount})` : ''),
+        input ? h('button', { class: 'btn primary', onClick: submitBlank }, t('blank.check')) : null));
   }
 
   function writeInput() {
@@ -406,13 +482,34 @@ export function mountEval(p) {
         h('div', { class: 'row', style: 'gap: 8px' }, actions)));
   }
 
+  function blankResultBox() {
+    const st = session.state;
+    const res = st.last;
+    const pass = settings.passRate;
+    const passed = res.rate >= pass;
+    const last = !(session.state.unit + 1 < session.state.units || st.repeats === 0 || st.repeat + 1 < st.repeats);
+    return h('div', { class: 'eval-result' },
+      h('section', { class: 'card result-card', 'aria-labelledby': 'res-rate' },
+        h('div', { class: 'row', style: 'align-items: flex-end' },
+          h('div', { style: 'flex: 1' },
+            h('h2', { id: 'res-rate', class: 'result-label' }, t('blank.rate')),
+            h('div', { class: 'rate' + (passed ? ' ok' : '') }, String(res.rate), h('span', null, '%'))),
+          h('div', { class: 'small muted', style: 'text-align: right' },
+            t('blank.stat', { ok: res.correct, total: res.total }), h('br'),
+            h('strong', { class: passed ? 'ok-ink' : '' }, t(passed ? 'eval.passed' : 'eval.failed', { pass }))))),
+      h('div', { class: 'eval-actions' }, h('div', { class: 'row', style: 'gap: 8px' },
+        h('button', { class: 'btn' + (passed ? '' : ' primary'), onClick: () => { p.onActivity(); session.retry(); paint(); blankViews[0]?.focus(0); } }, t('blank.again')),
+        passed ? h('button', { class: 'btn primary', onClick: goNext }, t(last ? 'eval.finishStep' : 'eval.next'), ' ›') : null)));
+  }
+
   function paint() {
     if (disposed) return;
     const st = session.state;
     const parts = [cueBox()];
-    if (st.phase === 'input') parts.push(kind === 'write' ? writeInput() : speakInput());
-    else if (st.phase === 'result') parts.push(resultBox());
+    if (st.phase === 'input') { if (kind !== 'blank') parts.push(kind === 'write' ? writeInput() : speakInput()); }
+    else if (st.phase === 'result') parts.push(kind === 'blank' ? blankResultBox() : resultBox());
     replaceChildren(host, parts);
+    if (kind === 'blank' && st.phase === 'input' && !host.contains(document.activeElement)) blankViews[0]?.focus(0);
   }
 
   const onKey = (e) => {

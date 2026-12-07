@@ -11,13 +11,16 @@ import {
   CONTENT_LIMITS, newComposition, draftFrom, duplicateComposition, validateComposition, contentSentenceIds, cleanStep,
 } from './compose.js';
 
-const CHILD_STORES = [STORES.contents, STORES.contentSentences, STORES.contentSteps, STORES.stepSentences];
+const CHILD_STORES = [STORES.contents, STORES.contentSentences, STORES.contentSteps, STORES.stepSentences, STORES.quizzes];
+const READ_STORES = [STORES.contents, STORES.contentSteps, STORES.stepSentences, STORES.quizzes];
 
 /** [id] ~ [id, []] 범위 = 복합키 첫 요소가 id인 모든 레코드(배열은 숫자보다 크다). */
 const childRange = (id) => IDBKeyRange.bound([id], [id, []]);
 
-/** 콘텐츠의 하위 레코드(문장 연결·단계·단계 문장)를 모두 지운다. */
+/** 콘텐츠의 하위 레코드(문장 연결·단계·단계 문장·문항)를 모두 지운다. */
 async function deleteChildren(tx, contentId) {
+  const quizzes = await promisify(tx.objectStore(STORES.quizzes).index('content_id').getAllKeys(contentId));
+  for (const id of quizzes) tx.objectStore(STORES.quizzes).delete(id);
   const steps = await promisify(tx.objectStore(STORES.contentSteps).index('content_id').getAllKeys(contentId));
   for (const sid of steps) {
     tx.objectStore(STORES.stepSentences).delete(childRange(sid));
@@ -41,11 +44,28 @@ async function writeComposition(tx, comp, docOrder) {
     tx.objectStore(STORES.contentSentences).put({ content_id: comp.content.id, sentence_id: sid, order_no: i });
   });
   comp.steps.forEach((s, i) => {
-    const { sentence_ids: ids, settings, ...rest } = s;
+    const { sentence_ids: ids, settings, blank_items: _b, ...rest } = s;
     tx.objectStore(STORES.contentSteps).put({ ...rest, content_id: comp.content.id, order_no: i, settings_json: settings });
     ids.forEach((sid, k) => tx.objectStore(STORES.stepSentences).put({ step_id: s.id, sentence_id: sid, order_no: k }));
+    // ⑨ 빈칸 문제(BLK-009): 문장별 1건, ID = 단계 ID:문장 ID(편집 후에도 결과 연결이 유지된다)
+    ids.forEach((sid, k) => {
+      const b = s.blank_items?.[sid];
+      if (!b) return;
+      tx.objectStore(STORES.quizzes).put({
+        id: blankItemId(s.id, sid), content_id: comp.content.id, step_id: s.id, order_no: k, quiz_type: 'blank', answer_mode: null,
+        difficulty: s.settings.blanks.difficulty, source: b.manual ? 'manual' : 'auto', sentence_ids_json: [sid],
+        vocabulary_id: null, payload_json: { blanks: b.blanks, gen: b.gen }, answer: b.answer || '',
+      });
+    });
+  });
+  (comp.quizzes || []).forEach((q, i) => {
+    const { sentence_ids: ids, payload, ...rest } = q;
+    tx.objectStore(STORES.quizzes).put({ ...rest, content_id: comp.content.id, step_id: null, order_no: i, sentence_ids_json: ids, payload_json: payload, vocabulary_id: null });
   });
 }
+
+/** ⑨ 단계 빈칸 문제의 문항 ID. */
+export const blankItemId = (stepId, sentenceId) => `${stepId}:${sentenceId}`;
 
 /** 패키지의 최상위 콘텐츠 수(편집본 제외). */
 async function countTop(tx, packageId) {
@@ -59,7 +79,7 @@ async function countTop(tx, packageId) {
  * @returns {Promise<{ content: any, steps: any[] } | null>}
  */
 export async function loadComposition(contentId) {
-  return transaction([STORES.contents, STORES.contentSteps, STORES.stepSentences], 'readonly', (tx) => readComposition(tx, contentId));
+  return transaction(READ_STORES, 'readonly', (tx) => readComposition(tx, contentId));
 }
 
 async function readComposition(tx, contentId) {
@@ -73,7 +93,17 @@ async function readComposition(tx, contentId) {
     const { settings_json: settings, order_no: _o, content_id: _c, ...rest } = r;
     steps.push(cleanStep({ ...rest, settings, sentence_ids: links.sort((a, b) => a.order_no - b.order_no).map((l) => l.sentence_id) }));
   }
-  return { content, steps };
+  const qrows = await promisify(tx.objectStore(STORES.quizzes).index('content_id').getAll(contentId));
+  const quizzes = [];
+  for (const q of qrows.sort((a, b) => a.order_no - b.order_no)) {
+    const { sentence_ids_json: ids, payload_json: payload, order_no: _o, content_id: _c, step_id: stepId, vocabulary_id: _v, ...rest } = q;
+    const step = stepId && steps.find((x) => x.id === stepId);
+    if (step) {
+      step.blank_items ||= {};
+      step.blank_items[ids[0]] = { blanks: payload.blanks, manual: q.source === 'manual', gen: payload.gen, answer: q.answer };
+    } else if (!stepId) quizzes.push({ ...rest, sentence_ids: ids, payload });
+  }
+  return { content, steps, quizzes };
 }
 
 /**
@@ -82,7 +112,7 @@ async function readComposition(tx, contentId) {
  * @param {string} contentId
  */
 export async function loadEditable(contentId) {
-  return transaction([STORES.contents, STORES.contentSteps, STORES.stepSentences], 'readonly', async (tx) => {
+  return transaction(READ_STORES, 'readonly', async (tx) => {
     const comp = await readComposition(tx, contentId);
     if (!comp || comp.content.status !== 'done') return comp;
     const [draft] = await promisify(tx.objectStore(STORES.contents).index('draft_of').getAll(contentId));
@@ -129,13 +159,14 @@ export async function commitComposition(comp, docOrder) {
     const t = now();
     if (!target) {
       // 새 콘텐츠의 첫 저장(또는 완료본이 사라진 편집본): 그대로 완료로 바꾼다.
-      const done = { content: { ...comp.content, status: 'done', draft_of: null, updated_at: t }, steps: comp.steps };
+      const done = { content: { ...comp.content, status: 'done', draft_of: null, updated_at: t }, steps: comp.steps, quizzes: comp.quizzes };
       await writeComposition(tx, done, docOrder);
       return done.content.id;
     }
     const done = {
       content: { ...comp.content, id: target.id, status: 'done', draft_of: null, created_at: target.created_at, progress: target.progress ?? null, updated_at: t },
       steps: comp.steps.map((s) => ({ ...s, id: s.source_step_id || s.id, source_step_id: null })),
+      quizzes: (comp.quizzes || []).map((q) => ({ ...q, id: q.source_quiz_id || q.id, source_quiz_id: null })),
     };
     await deleteChildren(tx, comp.content.id);
     os.delete(comp.content.id);
@@ -178,20 +209,22 @@ export async function duplicateContent(contentId, suffix, docOrder) {
 /**
  * 패키지의 콘텐츠 목록(편집본은 완료본 항목의 draft로 붙인다).
  * @param {string} packageId
- * @returns {Promise<{ content: any, draft: any | null, stepIds: string[], sentenceCount: number }[]>}
+ * @returns {Promise<{ content: any, draft: any | null, stepIds: string[], sentenceCount: number, quizCount: number }[]>}
  */
 export async function listContents(packageId) {
-  return transaction([STORES.contents, STORES.contentSteps, STORES.contentSentences], 'readonly', async (tx) => {
+  return transaction([STORES.contents, STORES.contentSteps, STORES.contentSentences, STORES.quizzes], 'readonly', async (tx) => {
     const all = await promisify(tx.objectStore(STORES.contents).index('package_id').getAll(packageId));
     const out = [];
     for (const c of all.filter((x) => !x.draft_of)) {
       const steps = await promisify(tx.objectStore(STORES.contentSteps).index('content_id').getAll(c.id));
       const sentenceCount = await promisify(tx.objectStore(STORES.contentSentences).count(childRange(c.id)));
+      const quizCount = c.content_type === 'quiz' ? (await promisify(tx.objectStore(STORES.quizzes).index('content_id').getAll(c.id))).filter((q) => !q.step_id).length : 0;
       out.push({
         content: c,
         draft: all.find((x) => x.draft_of === c.id) || null,
         stepIds: steps.sort((a, b) => a.order_no - b.order_no).map((s) => s.id),
         sentenceCount,
+        quizCount,
       });
     }
     return out.sort((a, b) => b.content.updated_at.localeCompare(a.content.updated_at));
@@ -213,18 +246,21 @@ export async function saveProgress(contentId, progress) {
   });
 }
 
+const ATTEMPT_STORE = { write: STORES.writingAttempts, speak: STORES.speechAttempts, blank: STORES.quizResults, quiz: STORES.quizResults };
+
 /**
  * 학습 이력 기록(SRS-STA-001, SRS-DAT-010). 이력 수정 함수는 두지 않는다.
  * @param {any[]} records
+ * @param {any[]} [attempts] kind: write(쓰기 시도) | speak(말하기 시도) | blank·quiz(문항 결과 quiz_results, SRS-CNT-019)
  */
 export async function addHistory(records, attempts = []) {
   if (!records.length) return;
-  await transaction([STORES.learningHistory, STORES.writingAttempts, STORES.speechAttempts], 'readwrite', (tx) => {
+  await transaction([STORES.learningHistory, STORES.writingAttempts, STORES.speechAttempts, STORES.quizResults], 'readwrite', (tx) => {
     for (const r of records) tx.objectStore(STORES.learningHistory).put(r);
     // 시도는 이력과 같은 트랜잭션으로 저장해 history_id 참조가 항상 유효하다(SRS-DAT-004).
     for (const { kind, ...a } of attempts) {
       if (!a.history_id) continue;
-      tx.objectStore(kind === 'write' ? STORES.writingAttempts : STORES.speechAttempts).put(a);
+      tx.objectStore(ATTEMPT_STORE[kind] || STORES.speechAttempts).put(a);
     }
   });
 }
@@ -234,10 +270,11 @@ export async function addHistory(records, attempts = []) {
  * @param {string} historyId
  */
 export async function listAttempts(historyId) {
-  return transaction([STORES.writingAttempts, STORES.speechAttempts], 'readonly', async (tx) => {
+  return transaction([STORES.writingAttempts, STORES.speechAttempts, STORES.quizResults], 'readonly', async (tx) => {
     const w = await promisify(tx.objectStore(STORES.writingAttempts).index('history_id').getAll(historyId));
     const s = await promisify(tx.objectStore(STORES.speechAttempts).index('history_id').getAll(historyId));
-    return [...w.map((a) => ({ kind: 'write', ...a })), ...s.map((a) => ({ kind: 'speak', ...a }))];
+    const q = await promisify(tx.objectStore(STORES.quizResults).index('history_id').getAll(historyId));
+    return [...w.map((a) => ({ kind: 'write', ...a })), ...s.map((a) => ({ kind: 'speak', ...a })), ...q.map((a) => ({ kind: a.step_id ? 'blank' : 'quiz', ...a }))];
   });
 }
 

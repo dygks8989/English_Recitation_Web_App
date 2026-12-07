@@ -1,13 +1,16 @@
 /**
  * 암송 콘텐츠 구성(SRS-CNT-002~011)의 순수 함수. 저장 없이 메모리의 "구성(composition)"을 다룬다.
  *
- * 구성 = { content, steps }
+ * 구성 = { content, steps, quizzes }
  * - content: contents 레코드(id, package_id, content_type, status, draft_of, name, description, ...)
  * - steps: [{ id, name, step_type, target_mode, settings, sentence_ids, source_step_id }] — 배열 순서가 곧 단계 번호
  *   source_step_id: 완료본을 편집본으로 복사할 때 원래 단계 ID(저장 시 원래 ID를 유지해 진도·이력 연결을 지킨다)
+ *   blank_items: ⑨ 빈칸 채우기 단계의 문장별 빈칸 문제 { [sentenceId]: { blanks, manual, gen } }(BLK-009)
+ * - quizzes: 퀴즈 콘텐츠 문항(quiz.js). 배열 순서가 곧 문항 번호. source_quiz_id는 source_step_id와 같은 역할.
  */
 import { newId, now } from '../data/index.js';
 import { normalizeSettings, defaultSettings } from './stepTypes.js';
+import { QUIZ_LIMITS } from './quiz.js';
 
 /** 규모 제한(파라미터 P-12, SRS-CNT-001/002/006/007/010). */
 export const CONTENT_LIMITS = Object.freeze({
@@ -30,6 +33,7 @@ export function newComposition(p) {
       name: p.name.slice(0, CONTENT_LIMITS.name), description: '', voice_settings_json: {}, created_at: t, updated_at: t, progress: null,
     },
     steps: [],
+    quizzes: [],
   };
 }
 
@@ -40,7 +44,9 @@ export function newComposition(p) {
  * @param {'individual'|'range'} [targetMode]
  */
 export function newStep(typeId, sentenceIds = [], targetMode = 'individual') {
-  return { id: newId(), name: '', step_type: typeId, target_mode: targetMode, settings: defaultSettings(typeId), sentence_ids: [...sentenceIds], source_step_id: null };
+  const settings = defaultSettings(typeId);
+  settings.blanks.seed = Math.floor(Math.random() * 2 ** 31); // 단계마다 다른 빈칸(⑨)
+  return { id: newId(), name: '', step_type: typeId, target_mode: targetMode, settings, sentence_ids: [...sentenceIds], source_step_id: null };
 }
 
 /**
@@ -119,7 +125,7 @@ export function rangeIds(docSentenceIds, from, to) {
  * @returns {string[]}
  */
 export function contentSentenceIds(comp, docOrder) {
-  const set = new Set(comp.steps.flatMap((s) => s.sentence_ids));
+  const set = new Set([...comp.steps.flatMap((s) => s.sentence_ids), ...(comp.quizzes || []).flatMap((q) => q.sentence_ids)]);
   return [...set].sort((a, b) => (docOrder.get(a) ?? Infinity) - (docOrder.get(b) ?? Infinity));
 }
 
@@ -135,7 +141,10 @@ export function validateComposition(comp) {
   if (name.length > CONTENT_LIMITS.name) problems.push({ key: 'editor.err.nameLong' });
   if ((comp.content.description || '').length > CONTENT_LIMITS.description) problems.push({ key: 'editor.err.descLong' });
   if (comp.content.content_type === 'quiz') {
-    problems.push({ key: 'editor.err.noQuiz' }); // 퀴즈 문항 편집은 S4에서 추가
+    const qs = comp.quizzes || [];
+    if (qs.length === 0) problems.push({ key: 'editor.err.noQuiz' });
+    if (qs.length > QUIZ_LIMITS.perContent) problems.push({ key: 'editor.err.tooManyQuiz', params: { max: QUIZ_LIMITS.perContent } });
+    for (const q of qs) if (!q.sentence_ids.length || (q.quiz_type === 'blank' && !q.payload.blanks?.length)) problems.push({ key: 'editor.err.emptyQuiz', quizId: q.id });
     return problems;
   }
   if (comp.steps.length === 0) problems.push({ key: 'editor.err.noStep' });
@@ -164,6 +173,7 @@ export function draftFrom(comp) {
   return {
     content: { ...structuredClone(comp.content), id: newId(), status: 'draft', draft_of: comp.content.id, progress: null, updated_at: t },
     steps: comp.steps.map((s) => ({ ...structuredClone(s), id: newId(), source_step_id: s.id })),
+    quizzes: (comp.quizzes || []).map((q) => ({ ...structuredClone(q), id: newId(), source_quiz_id: q.id })),
   };
 }
 
@@ -178,6 +188,7 @@ export function duplicateComposition(comp, suffix) {
   return {
     content: { ...structuredClone(comp.content), id: newId(), draft_of: null, name: base + suffix, progress: null, created_at: t, updated_at: t },
     steps: comp.steps.map((s) => ({ ...structuredClone(s), id: newId(), source_step_id: null })),
+    quizzes: (comp.quizzes || []).map((q) => ({ ...structuredClone(q), id: newId(), source_quiz_id: null })),
   };
 }
 
@@ -203,4 +214,17 @@ export function formatRanges(indexes) {
     i = j;
   }
   return out.join(', ');
+}
+
+/**
+ * 문항 추가(CNT-017/018): 목록 끝에 붙인다. 콘텐츠당 500문항 제한.
+ * @param {any} comp
+ * @param {any[]} items
+ * @returns {number} 추가한 수(제한으로 일부만 추가될 수 있다)
+ */
+export function addQuizItems(comp, items) {
+  const room = Math.max(0, QUIZ_LIMITS.perContent - comp.quizzes.length);
+  const add = items.slice(0, room);
+  comp.quizzes.push(...add);
+  return add.length;
 }

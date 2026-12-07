@@ -3,7 +3,7 @@
  * - 단계 순서대로 진행하고, 단계 완료 시 이력을 기록한 뒤 다음 단계로 자동 진행한다(설정 learning.autoNextStep).
  * - 원문 숨김 단계는 원문 텍스트를 DOM에 넣지 않는다. "원문 보기"는 현재 문장만 잠깐 보이고 횟수를 기록한다(SRS-LRN-003).
  * - 진행 위치(단계·문장)는 자동 저장되어 다음 진입 시 "이어하기"로 재개한다(SRS-LRN-008/010).
- * - 평가형 단계(⑥⑦⑧)는 studyEval.js의 mountEval이 맡고, 완료 시 시도(attempt)를 이력과 함께 저장한다.
+ * - 평가형 단계(⑥⑦⑧⑨)는 studyEval.js의 mountEval이 맡고, 완료 시 시도(attempt)를 이력과 함께 저장한다.
  * 경로: #/study/:id/:from — from = resume | restart | 단계 번호(1부터)
  * 키보드: Space 재생/일시정지, ←/→ 이전·다음 문장, R 다시 듣기(평가형 단계의 키는 studyEval.js).
  */
@@ -13,7 +13,9 @@ import { navigate } from '../../core/router.js';
 import { AutoSaver, getSetting, saveFile, opfsAvailable, now } from '../../data/index.js';
 import { getTTSProvider, createRecorder } from '../../audio/index.js';
 import { loadPackageText } from '../../document/index.js';
-import { loadComposition, getStepType, StepRunner, ActivityClock, buildHistoryRecords, addHistory, saveProgress } from '../../learning/index.js';
+import {
+  loadComposition, getStepType, StepRunner, ActivityClock, buildHistoryRecords, addHistory, saveProgress, stepBlanksFor, blankItemId,
+} from '../../learning/index.js';
 import { icon } from '../components/icons.js';
 import { toast } from '../components/feedback.js';
 import { stepName } from '../components/steps.js';
@@ -77,7 +79,7 @@ export async function renderStudy(main, contentId, from) {
   /** 단계의 평가 방식(쓰기 대체 반영). */
   const evalKind = (s) => {
     const ev = getStepType(s.step_type).evaluate;
-    return ev === 'speak' && writeFallback.has(s.id) ? 'write' : ev === 'speak' || ev === 'write' ? ev : null;
+    return ev === 'speak' && writeFallback.has(s.id) ? 'write' : ev;
   };
   const evalHost = h('div', { class: 'eval' });
 
@@ -159,6 +161,7 @@ export async function renderStudy(main, contentId, from) {
       runner.load({ ...s, step_type: 'see_listen' }, [], 0);
       evalCtl = mountEval({
         host: evalHost, kind: ev, step: s, sentences: stepSentences(s), unitIndex: unit,
+        blanks: ev === 'blank' ? stepSentences(s).map((x) => ({ quizId: blankItemId(s.id, x.id), ...stepBlanksFor(s, x) })) : undefined,
         onActivity: () => userInput(),
         onPeek: () => ++peekCount,
         onUnit: () => savePosition(),

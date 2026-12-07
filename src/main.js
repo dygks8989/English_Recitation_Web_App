@@ -16,6 +16,7 @@ import { renderContentList } from './ui/screens/contentList.js';
 import { renderLearnList } from './ui/screens/learnList.js';
 import { renderEditor } from './ui/screens/editor.js';
 import { renderStudy } from './ui/screens/study.js';
+import { renderQuizPlay } from './ui/screens/quizPlay.js';
 
 const TOKENS_KEY = 'recitation.themeTokens';
 
@@ -57,6 +58,7 @@ async function main() {
     { pattern: '/pkg/:id/learn', render: (p) => { shell.setTab(null); return renderLearnList(el, p.id); } },
     { pattern: '/content/:id/edit', render: (p) => { shell.setTab(null); return renderEditor(el, p.id); } },
     { pattern: '/study/:id/:from', render: (p) => { shell.setTab(null); return renderStudy(el, p.id, p.from); } },
+    { pattern: '/quiz/:id/:from', render: (p) => { shell.setTab(null); return renderQuizPlay(el, p.id, p.from); } },
     { pattern: '/settings', render: () => { shell.setTab('settings'); return renderSettings(el); } },
     { pattern: '/words', render: () => { shell.setTab('words'); renderPlaceholder(el, 'nav.words', 'placeholder.words'); } },
     { pattern: '/review', render: () => { shell.setTab('review'); renderPlaceholder(el, 'nav.review', 'placeholder.review'); } },

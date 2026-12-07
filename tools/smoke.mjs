@@ -1,5 +1,6 @@
 // 브라우저 스모크 시험: 서버 기동 → 문서 등록 → 뷰어 → 설정(다크 모드) → 새로고침 후 유지 확인
-// → 암송 콘텐츠 편집·학습(S2) → 쓰기·말하기 암송 평가(S3, 가짜 마이크·가짜 음성 인식).
+// → 암송 콘텐츠 편집·학습(S2) → 쓰기·말하기 암송 평가(S3, 가짜 마이크·가짜 음성 인식)
+// → 빈칸 채우기 단계(⑨)·퀴즈 자동 생성 → 풀이 → 결과(S4).
 // 사용: node tools/smoke.mjs [스크린샷 폴더]
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
@@ -276,6 +277,153 @@ try {
   await page.getByRole('button', { name: '쓰기 암송으로 대신 학습' }).click();
   await page.locator('#eval-write').waitFor();
   await page.getByText('쓰기 암송으로 대신하고 있어요').waitFor();
+
+  // ---------- 스프린트 4: ⑨ 빈칸 채우기 단계 ----------
+  const idb = (fn, arg) => page.evaluate(([src, a]) => new Promise((resolve) => {
+    const req = indexedDB.open('recitation');
+    req.onsuccess = () => resolve(new Function('db', 'arg', `return (${src})(db, arg)`)(req.result, a));
+  }), [fn.toString(), arg]);
+  const quizRows = (cid) => idb((db, id) => new Promise((res) => {
+    db.transaction('quizzes').objectStore('quizzes').index('content_id').getAll(id).onsuccess = (e) => res(e.target.result.sort((a, b) => a.order_no - b.order_no));
+  }), cid);
+  await page.goto(base + `#/content/${contentId}/edit`);
+  await page.locator('#ed-name').waitFor();
+  await page.getByRole('button', { name: '단계 추가' }).click();
+  await dialog.getByRole('button', { name: /^⑨ 빈칸 채우기/ }).click();
+  // 뷰어 선택(문장 1–2)이 미리 채워져 패널이 바로 열리지 않는다 → 단계를 눌러 열고 대상을 문장 1만 남긴다
+  await page.locator('.step-body').last().click();
+  await page.locator('.panel').waitFor();
+  await page.locator('.panel').getByRole('radio', { name: '개별 지정' }).click();
+  await page.locator('.panel .pick input[type=checkbox]').nth(1).uncheck();
+  await page.locator('.blank-list li').nth(1).waitFor({ state: 'detached' });
+  await page.locator('.blank-list .pw.on').first().waitFor();
+  const autoCount = await page.locator('.blank-list li').first().locator('.pw.on').count();
+  if (autoCount < 1) fail('BLK-001: 자동 빈칸 없음');
+  // 직접 지정: "Liberty," 탭(이미 빈칸이면 해제 후 다시) → 직접 지정 표시
+  const lib = page.locator('.blank-list li').first().getByRole('button', { name: 'Liberty,' });
+  if ((await lib.getAttribute('aria-pressed')) === 'true') await lib.click(); // 해제
+  await lib.click(); // 지정
+  await page.getByText('직접 지정', { exact: false }).first().waitFor();
+  await page.screenshot({ path: `${OUT}/17-blank-editor.png`, fullPage: true });
+  await page.locator('.panel').getByRole('button', { name: '완료' }).click();
+  await page.locator('.savebar').getByRole('button', { name: '저장' }).click();
+  await page.getByText('완료', { exact: true }).waitFor();
+  const blankRows = (await quizRows(contentId)).filter((r) => r.step_id);
+  if (blankRows.length !== 1 || blankRows[0].source !== 'manual' || !blankRows[0].answer.includes('Liberty')) fail('BLK-009: 빈칸 문제 저장 이상: ' + JSON.stringify(blankRows));
+  const answers = blankRows[0].answer.split(' / ');
+
+  await page.goto(base + `#/study/${contentId}/6`);
+  await page.getByRole('heading', { name: /^6단계 · 빈칸 채우기/ }).waitFor();
+  const inputs = page.locator('.blank-input');
+  if ((await inputs.count()) !== answers.length) fail('빈칸 입력란 수 이상');
+  if ((await inputs.first().getAttribute('spellcheck')) !== 'false' || (await inputs.first().getAttribute('autocorrect')) !== 'off') fail('BLK-005: 입력란 속성');
+  await page.getByRole('button', { name: '힌트', exact: true }).click();
+  await page.locator('.hint-box').getByText('으)로 시작해요').waitFor();
+  // 1차: 모두 틀림 → 미달 → 다시 풀기 → 모두 맞힘(대소문자 무시, Enter로 이동·제출)
+  for (let i = 0; i < answers.length; i++) await inputs.nth(i).fill('zzz');
+  await page.getByRole('button', { name: '정답 확인' }).click();
+  await page.getByText(/미달\(기준 80%\)/).waitFor();
+  if ((await page.locator('.blank-wrap.bad').count()) !== answers.length) fail('BLK-006: 오답 표시');
+  await page.screenshot({ path: `${OUT}/18-blank-result.png`, fullPage: true });
+  await page.getByRole('button', { name: '다시 풀기' }).click();
+  for (let i = 0; i < answers.length; i++) { await inputs.nth(i).fill(answers[i].toUpperCase()); }
+  await inputs.nth(answers.length - 1).press('Enter');
+  await page.getByText(/통과\(기준 80%\)/).waitFor();
+  if ((await page.locator('.rate').textContent()) !== '100%') fail('BLK-006: 대소문자 무시 판정');
+  await page.getByRole('button', { name: '단계 완료 ›', exact: true }).click();
+  await page.getByText('콘텐츠의 모든 단계를 마쳤어요').waitFor();
+  const blankResults = await idb((db) => new Promise((res) => { db.transaction('quiz_results').objectStore('quiz_results').getAll().onsuccess = (e) => res(e.target.result); }));
+  if (blankResults.length !== 2 || !blankResults.every((r) => r.history_id && r.quiz_id === blankRows[0].id) || !blankResults.some((r) => r.hints.length)) fail('BLK 시도 저장 이상: ' + JSON.stringify(blankResults));
+
+  // ---------- 스프린트 4: 퀴즈 콘텐츠 자동 생성 → 저장 → 풀이 → 결과 ----------
+  await page.goto(base + `#/pkg/${pkgId}/edit`);
+  await page.getByRole('button', { name: '새 콘텐츠' }).click();
+  await dialog.getByRole('button', { name: /^퀴즈/ }).click();
+  await page.locator('#ed-name').fill('Gettysburg 퀴즈');
+  const quizId = await page.evaluate(() => location.hash.split('/')[2]);
+  await page.locator('.savebar').getByRole('button', { name: '저장' }).click();
+  await page.getByText('퀴즈 문항을 1개 이상 추가하세요.').waitFor();
+  await page.getByRole('button', { name: '자동 생성' }).click();
+  // 대상 부족 안내(E-QIZ-001): 문장 순서(상 = 8문장)는 4문장 문서에서 불가
+  await page.getByRole('button', { name: '빈칸 채우기', exact: false }).first().click(); // 기본 선택 해제
+  await page.getByRole('button', { name: '문장 순서 맞추기' }).click();
+  await page.getByRole('radio', { name: '상' }).click();
+  await page.getByRole('button', { name: /문항 생성$/ }).click();
+  await page.getByText('E-QIZ-001').waitFor();
+  await page.getByRole('button', { name: /문장 순서 맞추기/ }).click();
+  for (const name of ['빈칸 채우기', '받아쓰기', '단어 배열']) await page.getByRole('button', { name, exact: true }).click();
+  await page.getByRole('radio', { name: '중' }).click();
+  await page.locator('#qg-count').fill('4');
+  await page.locator('#qg-count').dispatchEvent('change');
+  await page.getByText(/배분: 빈칸 채우기 2 · 받아쓰기 1 · 단어 배열 1/).waitFor();
+  await page.getByRole('button', { name: '4문항 생성' }).click();
+  await page.locator('.gen-item').nth(3).waitFor();
+  await page.screenshot({ path: `${OUT}/19-quiz-gen.png`, fullPage: true });
+  await page.getByRole('button', { name: '1번 문항 재생성' }).click();
+  await page.getByRole('button', { name: '문항 4개 추가' }).click();
+  if ((await page.locator('.step').count()) !== 4) fail('CNT-017: 문항 추가 수');
+  // 직접 추가: 다음 문장 잇기(쓰기)
+  await page.getByRole('button', { name: '직접 추가' }).click();
+  await dialog.getByRole('button', { name: /다음 문장 잇기/ }).click();
+  await page.locator('.panel').getByRole('button', { name: '추가', exact: true }).click();
+  if ((await page.locator('.step').count()) !== 5) fail('CNT-018: 직접 제작 추가');
+  // 순서 변경(▲) 후 저장
+  await page.locator('.step').nth(4).getByRole('button', { name: '위로 이동' }).click();
+  await page.screenshot({ path: `${OUT}/20-quiz-editor.png`, fullPage: true });
+  await page.locator('.savebar').getByRole('button', { name: '저장' }).click();
+  await page.getByText('완료', { exact: true }).first().waitFor();
+  const items = (await quizRows(quizId)).filter((r) => !r.step_id);
+  if (items.length !== 5 || items[3].quiz_type !== 'next_sentence') fail('퀴즈 저장 순서 이상: ' + items.map((x) => x.quiz_type));
+
+  await page.goto(base + `#/pkg/${pkgId}/learn`);
+  await page.getByRole('tab', { name: /퀴즈/ }).click();
+  await page.getByText('문항 5개', { exact: false }).first().waitFor();
+  await page.getByRole('link', { name: '처음부터' }).click();
+  await page.getByText('문항 1 / 5').waitFor();
+  const sentenceTexts = await idb((db) => new Promise((res) => { db.transaction('sentences').objectStore('sentences').getAll().onsuccess = (e) => res(e.target.result); }));
+  const words = (t) => t.split(/\s+/).map((w) => w.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, '')).filter(Boolean);
+  for (let i = 0; i < items.length; i++) {
+    const q = items[i];
+    const wrong = i === 0; // 1번은 일부러 틀린다 → 오답만 다시 풀기
+    if (q.quiz_type === 'blank') {
+      const ans = q.answer.split(' / ');
+      for (let k = 0; k < ans.length; k++) await page.locator('.blank-input').nth(k).fill(wrong ? 'nope' : ans[k]);
+      await page.getByRole('button', { name: '정답 확인' }).click();
+    } else if (q.quiz_type === 'word_order') {
+      const ws = words(q.answer);
+      for (let k = 0; k < ws.length; k++) await page.locator('.chip-pool .order-chip', { hasText: new RegExp(`^${ws[k]}$`) }).first().click();
+      if (wrong) { await page.getByRole('button', { name: '처음 상태로' }).click(); for (const w of [...ws].reverse()) await page.locator('.chip-pool .order-chip', { hasText: new RegExp(`^${w}$`) }).first().click(); }
+      await page.getByRole('button', { name: '정답 확인' }).click();
+    } else {
+      if (q.quiz_type === 'dictation') { await page.getByRole('button', { name: /문장 듣기/ }).click(); }
+      await page.locator('#quiz-text').fill(wrong ? 'no idea' : q.answer);
+      await page.getByRole('button', { name: '정답 확인' }).click();
+    }
+    await page.getByText(wrong ? '오답이에요' : '정답이에요').waitFor();
+    if (i === 0) await page.screenshot({ path: `${OUT}/21-quiz-wrong.png`, fullPage: true });
+    await page.locator('.quiz-feedback').getByRole('button', { name: i < items.length - 1 ? /다음 문항/ : /결과 보기/ }).click();
+  }
+  await page.getByText('5문항 중 4문항 정답').waitFor();
+  if ((await page.locator('.rate').textContent()) !== '80%') fail('CNT-019: 정답률');
+  await page.screenshot({ path: `${OUT}/22-quiz-result.png`, fullPage: true });
+  await page.getByRole('button', { name: '오답만 다시 풀기(1)' }).click();
+  await page.getByText('문항 1 / 1').waitFor();
+  const q0 = items[0];
+  if (q0.quiz_type === 'blank') { const ans = q0.answer.split(' / '); for (let k = 0; k < ans.length; k++) await page.locator('.blank-input').nth(k).fill(ans[k]); }
+  else if (q0.quiz_type === 'word_order') { for (const w of words(q0.answer)) await page.locator('.chip-pool .order-chip', { hasText: new RegExp(`^${w}$`) }).first().click(); }
+  else await page.locator('#quiz-text').fill(q0.answer);
+  await page.getByRole('button', { name: '정답 확인' }).click();
+  await page.locator('.quiz-feedback').getByRole('button', { name: /결과 보기/ }).click();
+  await page.getByText('모든 문항을 맞혔어요!').waitFor();
+  const qh = await idb((db) => new Promise((res) => {
+    const tx = db.transaction(['learning_history', 'quiz_results']);
+    tx.objectStore('learning_history').getAll().onsuccess = (e) => {
+      const hs = e.target.result.filter((r) => r.method === 'quiz');
+      tx.objectStore('quiz_results').getAll().onsuccess = (e2) => res({ hs: hs.map((x) => [x.score, x.result_json.total]), results: e2.target.result.filter((r) => !r.step_id).length });
+    };
+  }));
+  if (JSON.stringify(qh.hs.sort()) !== JSON.stringify([[100, 1], [80, 5]]) || qh.results !== 6) fail('CNT-019: 퀴즈 이력 이상: ' + JSON.stringify(qh));
+  void sentenceTexts;
 
   if (errors.length) fail('콘솔 오류: ' + errors.join('\n'));
   console.log('SMOKE OK', { spoken: spoken.length });

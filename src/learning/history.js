@@ -84,3 +84,32 @@ function buildRecords(p, base, result) {
     active_seconds: per + (i < p.activeSeconds - per * n ? 1 : 0), result_json: result([s.id]),
   }));
 }
+
+/**
+ * 퀴즈 풀이 완료 시 이력 1건과 문항 결과를 만든다(SRS-CNT-019, SRS-STA-001).
+ * 정답률 = 정답 문항 / 출제 문항 × 100(반올림). 답하지 않은 문항은 오답으로 센다.
+ * @param {{ content: { id: string, name: string }, items: any[], results: Map<string, { response: any, correct: boolean, rate: number | null, ms: number, hints?: any[] }>,
+ *           startedAt: string, endedAt: string, activeSeconds: number, round: number, retryWrong: boolean }} p
+ * @returns {{ record: any, attempts: any[], rate: number, correct: number, wrongIds: string[] }}
+ */
+export function buildQuizHistory(p) {
+  const id = newId();
+  const correct = p.items.filter((q) => p.results.get(q.id)?.correct).length;
+  const rate = p.items.length ? Math.round((correct / p.items.length) * 100) : 0;
+  const wrongIds = p.items.filter((q) => !p.results.get(q.id)?.correct).map((q) => q.id);
+  const record = {
+    id, content_id: p.content.id, step_id: null, method: 'quiz', content_name_snapshot: p.content.name,
+    target_type: 'quiz', target_id: p.content.id, target_ids: [...new Set(p.items.flatMap((q) => q.sentence_ids))],
+    target_snapshot: p.items.map((q) => q.answer).join('\n'), started_at: p.startedAt, ended_at: p.endedAt, active_seconds: p.activeSeconds,
+    score: rate,
+    result_json: { round: p.round, total: p.items.length, correct, wrong_ids: wrongIds, unanswered: p.items.filter((q) => !p.results.has(q.id)).length, retry_wrong: p.retryWrong },
+  };
+  const attempts = p.items.filter((q) => p.results.has(q.id)).map((q) => {
+    const r = p.results.get(q.id);
+    return {
+      kind: 'quiz', id: newId(), quiz_id: q.id, history_id: id, content_id: p.content.id, quiz_type: q.quiz_type, sentence_ids: q.sentence_ids,
+      response: r.response, is_correct: r.correct, match_rate: r.rate, response_ms: r.ms, hints: r.hints || [], created_at: p.endedAt,
+    };
+  });
+  return { record, attempts, rate, correct, wrongIds };
+}

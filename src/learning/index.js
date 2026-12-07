@@ -5,16 +5,25 @@
 export { STEP_TYPES, SETTING_FIELDS, BASE_SETTINGS, getStepType, defaultSettings, normalizeSettings } from './stepTypes.js';
 export {
   CONTENT_LIMITS, CONTENT_TYPES, newComposition, newStep, addStep, moveItem, duplicateStep, splitStep, rangeIds,
-  contentSentenceIds, validateComposition, hasDuplicateName, draftFrom, duplicateComposition, formatRanges,
+  contentSentenceIds, validateComposition, hasDuplicateName, draftFrom, duplicateComposition, formatRanges, addQuizItems,
 } from './compose.js';
 export {
   loadComposition, loadEditable, createContent, saveDraft, commitComposition, deleteContent, duplicateContent,
-  listContents, saveProgress, addHistory, listHistory, listAttempts,
+  listContents, saveProgress, addHistory, listHistory, listAttempts, blankItemId,
 } from './store.js';
 export { StepRunner, WAIT_TICK_MS } from './runner.js';
-export { ActivityClock, buildHistoryRecords, IDLE_LIMIT_MS } from './history.js';
+export { ActivityClock, buildHistoryRecords, buildQuizHistory, IDLE_LIMIT_MS } from './history.js';
 export {
   compareTexts, matchRate, tokenize, align, charDistance, isSpellingError, sameKey, errorSentences, errorRefIndexes,
   blankedSentence, diffJson, CONTRACTIONS, UK_US, FILLERS,
 } from './compare.js';
 export { EvalSession } from './evaluate.js';
+export {
+  BLANK_LIMITS, BLANK_FORMS, blankTokens, blankAnswer, generateBlanks, blankCandidates, blankTarget, toggleBlank, addSpan,
+  blankCorrect, gradeBlanks, blankHint, seededRandom, shuffled, hashString, syncStepBlanks, stepBlanksFor, autoBlanksFor,
+} from './blanks.js';
+export { tagWords, STOPWORDS } from './pos.js';
+export {
+  QUIZ_TYPES, QUIZ_LIMITS, QUIZ_RULES, QUIZ_PASS_RATE, quizCandidates, allocate, buildQuizItem, generateQuiz, regenerateQuizItem,
+  gradeQuizItem, quizAnswer, nextSentenceClue, manualQuizItem, sentenceWords, shuffleOrder,
+} from './quiz.js';

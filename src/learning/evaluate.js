@@ -1,6 +1,6 @@
 /**
- * 평가형 단계 진행(⑥ 범위 암송 말하기, ⑦ 첫 단어 단서 암송, ⑧ 쓰기 암송).
- * SRS-LRN-005~007, SRS-WRT-003~007, SRS-SPK-005~009/013.
+ * 평가형 단계 진행(⑥ 범위 암송 말하기, ⑦ 첫 단어 단서 암송, ⑧ 쓰기 암송, ⑨ 빈칸 채우기).
+ * SRS-LRN-005~007, SRS-WRT-003~007, SRS-SPK-005~009/013, SRS-BLK-005~008.
  *
  * 처리 로직:
  * 1. 대상 문장을 학습 단위로 나눈다(문장별 = 문장 1개씩, 묶음 = 전체 1단위).
@@ -11,6 +11,8 @@
  *    빈칸으로 바꾼 문장을 단서로 보여 준다. 연습은 오류가 없어지거나 사용자가 끝낼 때까지 반복하며,
  *    통과 판정에는 쓰지 않는다(끝나면 단위 입력으로 돌아간다).
  * 4. 모든 제출은 시도(attempt)로 모아 단계 완료 시 이력과 함께 저장한다.
+ * 5. 빈칸(kind 'blank'): 입력은 대상 문장별 빈칸 입력 배열. 빈칸마다 정답 비교(BLK-006)하고,
+ *    단위 정답률 = 맞힌 빈칸 수 / 전체 빈칸 수 × 100(소수 첫째 자리)을 통과 기준과 비교한다. "틀린 부분 다시"는 없다.
  *
  * @typedef {'input'|'result'|'done'} EvalPhase
  * @typedef {{ phase: EvalPhase, unit: number, units: number, repeat: number, repeats: number,
@@ -18,19 +20,23 @@
  *             last: import('./compare.js').CompareResult | null, passed: boolean }} EvalState
  */
 import { compareTexts, errorSentences, blankedSentence, diffJson } from './compare.js';
+import { gradeBlanks } from './blanks.js';
 import { newId, now } from '../data/index.js';
 
 export class EvalSession {
   /**
-   * @param {{ kind: 'write'|'speak', step: { id: string, content_id?: string, settings: any },
+   * @param {{ kind: 'write'|'speak'|'blank', step: { id: string, content_id?: string, settings: any },
    *           sentences: { id: string, text: string }[], unitIndex?: number,
+   *           blanks?: { quizId: string, answers: string[] }[],
    *           compare?: { strict?: boolean, ignoreFillers?: boolean } }} p
+   *   blanks: kind 'blank'일 때 sentences와 같은 순서의 문장별 빈칸 정답
    */
   constructor(p) {
     this.kind = p.kind;
     this.step = p.step;
     this.settings = p.step.settings;
     this.sentences = p.sentences;
+    this.blanks = p.blanks || [];
     this.compareOpt = { ...p.compare, speech: p.kind === 'speak' };
     this.unitList = this.settings.unit === 'bundle' ? [p.sentences.map((_, i) => i)] : p.sentences.map((_, i) => [i]);
     /** @type {any[]} */
@@ -61,6 +67,7 @@ export class EvalSession {
    */
   submit(text, extra = {}) {
     if (this.state.phase !== 'input') throw new Error('not accepting input');
+    if (this.kind === 'blank') return this.submitBlanks(/** @type {any} */ (text), extra);
     const targets = this.targets;
     const res = compareTexts(targets.map((s) => s.text), text, this.compareOpt);
     const practice = !!this.state.practice;
@@ -79,6 +86,31 @@ export class EvalSession {
     return attempt;
   }
 
+  /**
+   * 빈칸 제출(BLK-006).
+   * @param {string[][]} inputs 대상 문장별 빈칸 입력
+   * @param {Record<string, any>} [extra] hints 등
+   */
+  submitBlanks(inputs, extra = {}) {
+    const idxs = this.targetIdxs;
+    const per = idxs.map((i, k) => ({ ...gradeBlanks(this.blanks[i]?.answers || [], inputs[k] || [], !!this.compareOpt.strict), inputs: inputs[k] || [] }));
+    const total = per.reduce((n, x) => n + x.total, 0);
+    const correct = per.reduce((n, x) => n + x.correct, 0);
+    const rate = total ? Math.round((correct / total) * 1000) / 10 : 100;
+    const passed = rate >= this.settings.passRate;
+    const res = { kind: 'blank', rate, correct, total, sentences: per };
+    const attempt = {
+      id: newId(), kind: 'blank', quiz_id: this.blanks[idxs[0]]?.quizId ?? null, content_id: this.step.content_id, step_id: this.step.id, history_id: null,
+      sentence_id: this.sentences[idxs[0]]?.id, sentence_ids: idxs.map((i) => this.sentences[i].id),
+      response: inputs, is_correct: rate === 100, match_rate: rate, passed, practice: false, round_repeat: this.state.repeat,
+      created_at: now(), ...extra,
+    };
+    this.attempts.push(attempt);
+    this.unitResult = /** @type {any} */ (res);
+    this.set({ phase: 'result', last: /** @type {any} */ (res), passed });
+    return attempt;
+  }
+
   /** 같은 문제를 다시(재입력·재녹음). */
   retry() {
     if (this.state.phase === 'done') return;
@@ -86,7 +118,11 @@ export class EvalSession {
   }
 
   /** 직전 결과에 오류가 남아 있는지. */
-  get hasErrors() { return !!this.state.last && errorSentences(this.state.last).length > 0; }
+  get hasErrors() {
+    const last = this.state.last;
+    if (!last) return false;
+    return this.kind === 'blank' ? last.rate < 100 : errorSentences(last).length > 0;
+  }
 
   /**
    * 틀린 부분 다시(SRS-WRT-007, SRS-SPK-013): 직전 결과의 오류 문장만 출제한다.
@@ -95,7 +131,7 @@ export class EvalSession {
    */
   practiceErrors(opt = {}) {
     const res = this.state.last;
-    if (!res || this.state.phase !== 'result') return false;
+    if (!res || this.state.phase !== 'result' || this.kind === 'blank') return false;
     const sents = errorSentences(res);
     if (!sents.length) return false;
     const base = this.targetIdxs;

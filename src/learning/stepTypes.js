@@ -5,8 +5,8 @@
  * - showText: 원문 표시 기본값(조건 showText로 바꿀 수 있다)
  * - wait: 문장(또는 묶음) 재생 후 따라 읽기 대기를 두는지(대기 = 실제 음성 길이 × waitFactor)
  * - autoAdvance: 대기 후 다음 문장으로 자동 진행하는지(false면 사용자가 "다음 문장"을 누른다)
- * - evaluate: 평가 방식(null | 'speak' | 'write' | 'blank'). 평가형(speak·write)은 EvalSession과 학습 화면 studyEval이 실행한다.
- * - runnable: 학습 실행 가능 여부(⑨ 빈칸 채우기는 S4)
+ * - evaluate: 평가 방식(null | 'speak' | 'write' | 'blank'). 평가형(speak·write·blank)은 EvalSession과 학습 화면 studyEval이 실행한다.
+ * - runnable: 학습 실행 가능 여부
  * - fields: 편집 화면에 보이는 조건 항목
  */
 
@@ -17,7 +17,9 @@ export const BASE_SETTINGS = Object.freeze({
   gapMs: 300,
   unit: 'sentence', // sentence(문장별) | bundle(묶음)
   passRate: 80,
-  blanks: { count: 3, difficulty: 'mid' }, // difficulty: low | mid | high
+  // 빈칸(SRS-BLK-003/004/005): mode count(고정 1~10)|ratio(10~100%), form single|span|scatter|mixed, spanLen 2~5,
+  // difficulty low|mid|high, hideLength 길이 숨김, seed 자동 생성 시드("재생성" 시 바뀜)
+  blanks: { mode: 'count', count: 3, ratio: 30, form: 'scatter', spanLen: 2, difficulty: 'mid', hideLength: false, seed: 1 },
   showText: true,
   waitFactor: 1.5,
   record: false,
@@ -46,7 +48,7 @@ export const STEP_TYPES = Object.freeze([
   { id: 'range_recite', no: 6, group: 'recite', showText: false, wait: false, autoAdvance: true, evaluate: 'speak', runnable: true, fields: SPEAK, defaults: { unit: 'bundle', showText: false, record: true } },
   { id: 'first_word', no: 7, group: 'recite', showText: false, wait: false, autoAdvance: true, evaluate: 'speak', runnable: true, fields: SPEAK, defaults: { showText: false, record: true, hints: { firstWord: true, listenOnce: false } } },
   { id: 'write_recite', no: 8, group: 'recite', showText: false, wait: false, autoAdvance: true, evaluate: 'write', runnable: true, fields: ['repeat', 'rate', 'unit', 'passRate', 'showText', 'hints'], defaults: { showText: false } },
-  { id: 'fill_blank', no: 9, group: 'recite', showText: true, wait: false, autoAdvance: true, evaluate: 'blank', runnable: false, fields: ['repeat', 'unit', 'passRate', 'blanks', 'showText'], defaults: {} },
+  { id: 'fill_blank', no: 9, group: 'recite', showText: true, wait: false, autoAdvance: true, evaluate: 'blank', runnable: true, fields: ['repeat', 'unit', 'passRate', 'blanks', 'showText'], defaults: {} },
 ]);
 
 const BY_ID = new Map(STEP_TYPES.map((x) => [x.id, x]));
@@ -91,8 +93,14 @@ export function normalizeSettings(typeId, s = {}) {
     unit: s.unit === 'bundle' || s.unit === 'sentence' ? s.unit : d.unit,
     passRate: Math.round(clamp(s.passRate, 0, 100, d.passRate)),
     blanks: {
+      mode: s.blanks?.mode === 'ratio' ? 'ratio' : 'count',
       count: Math.round(clamp(s.blanks?.count, 1, 10, d.blanks.count)),
+      ratio: Math.round(clamp(s.blanks?.ratio, 10, 100, d.blanks.ratio) / 10) * 10,
+      form: ['single', 'span', 'scatter', 'mixed'].includes(s.blanks?.form) ? s.blanks.form : d.blanks.form,
+      spanLen: Math.round(clamp(s.blanks?.spanLen, 2, 5, d.blanks.spanLen)),
       difficulty: blankDiff.includes(s.blanks?.difficulty) ? s.blanks.difficulty : d.blanks.difficulty,
+      hideLength: typeof s.blanks?.hideLength === 'boolean' ? s.blanks.hideLength : d.blanks.hideLength,
+      seed: Number.isInteger(s.blanks?.seed) ? s.blanks.seed >>> 0 : d.blanks.seed,
     },
     showText: typeof s.showText === 'boolean' ? s.showText : d.showText,
     waitFactor: Math.round(clamp(s.waitFactor, 1.0, 3.0, d.waitFactor) * 10) / 10,

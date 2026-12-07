@@ -1,6 +1,6 @@
 /**
  * 학습 모드 콘텐츠 선택(SRS-CNT-015): 완료 콘텐츠만 암송/퀴즈 탭으로 보여 준다.
- * 콘텐츠를 고르면 단계 목록과 "이어하기"(진행 기록이 있을 때)·"처음부터"를 표시한다(SRS-LRN-010).
+ * 콘텐츠를 고르면 단계(또는 문항 구성) 목록과 "이어하기"(진행 기록이 있을 때)·"처음부터"를 표시한다(SRS-LRN-010).
  */
 import { h } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
@@ -10,6 +10,13 @@ import { appBar } from '../components/shell.js';
 import { icon } from '../components/icons.js';
 import { stepName, targetLabel } from '../components/steps.js';
 import { fmtDate } from './contentList.js';
+
+/** 문항 구성 요약. 예: "빈칸 채우기 4 · 받아쓰기 3" */
+const quizMix = (qs) => {
+  const m = new Map();
+  for (const q of qs) m.set(q.quiz_type, (m.get(q.quiz_type) || 0) + 1);
+  return [...m].map(([k, n]) => `${t(`quiz.type.${k}`)} ${n}`).join(' · ');
+};
 
 /** 마지막 탭 기억(화면 간). */
 let lastTab = 'recitation';
@@ -41,14 +48,16 @@ export async function renderLearnList(main, packageId) {
     const doneIds = new Set(p?.done_step_ids || []);
     const doneCount = steps.filter((s) => doneIds.has(s.id)).length;
     const isOpen = open === c.id;
+    const quizzes = comp?.quizzes || [];
     const meta = c.content_type === 'quiz'
-      ? t('learn.metaQuiz', { date: p ? fmtDate(p.updated_at) : t('learn.never') })
+      ? t('learn.metaQuiz', { count: quizzes.length, date: p ? fmtDate(p.updated_at) : t('learn.never') })
       : t('learn.meta', { steps: steps.length, sentences: x.sentenceCount, date: p ? fmtDate(p.updated_at) : t('learn.never') });
     const resumeAt = p ? Math.min(p.step_index, steps.length - 1) + 1 : 0;
     return h('article', { class: 'card learn-card' + (isOpen ? ' open' : '') },
       h('button', { class: 'learn-head', 'aria-expanded': String(isOpen), onClick: () => { open = isOpen ? null : c.id; paint(); } },
         h('span', { class: 'learn-title' }, h('span', { class: 'content-name' }, c.name), h('span', { class: 'muted small' }, meta)),
-        c.content_type === 'recitation' ? h('span', { class: 'chip' + (doneCount ? '' : ' plain') }, t('learn.progress', { done: doneCount, total: steps.length })) : null),
+        c.content_type === 'recitation' ? h('span', { class: 'chip' + (doneCount ? '' : ' plain') }, t('learn.progress', { done: doneCount, total: steps.length }))
+          : p?.last_score != null ? h('span', { class: 'chip' }, t('learn.lastScore', { rate: p.last_score })) : null),
       isOpen && c.content_type === 'recitation' ? [
         h('ol', { class: 'learn-steps' }, steps.map((s, i) => h('li', { class: doneIds.has(s.id) ? 'done' : '' },
           h('a', { href: `#/study/${c.id}/${i + 1}` },
@@ -59,7 +68,12 @@ export async function renderLearnList(main, packageId) {
           p ? h('a', { class: 'btn primary', style: 'flex: 1', href: `#/study/${c.id}/resume` }, t('learn.resume', { n: resumeAt })) : null,
           h('a', { class: 'btn' + (p ? '' : ' primary'), style: 'flex: 1', href: `#/study/${c.id}/restart` }, t('learn.restart'))),
       ] : null,
-      isOpen && c.content_type === 'quiz' ? h('p', { class: 'note' }, t('learn.quizSoon')) : null);
+      isOpen && c.content_type === 'quiz' ? [
+        h('p', { class: 'small muted', style: 'margin: 0' }, quizMix(quizzes)),
+        h('div', { class: 'row', style: 'gap: 8px' },
+          p && !p.done && p.quiz_index > 0 ? h('a', { class: 'btn primary', style: 'flex: 1', href: `#/quiz/${c.id}/resume` }, t('learn.resumeQuiz', { n: p.quiz_index + 1 })) : null,
+          h('a', { class: 'btn' + (p && !p.done && p.quiz_index > 0 ? '' : ' primary'), style: 'flex: 1', href: `#/quiz/${c.id}/restart` }, t('learn.restart'))),
+      ] : null);
   }
 
   function paint() {

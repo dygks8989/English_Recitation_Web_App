@@ -69,7 +69,7 @@ export async function renderContentList(main, packageId) {
         h('span', { class: 'row', style: 'gap: 6px; flex-wrap: wrap' },
           h('span', { class: 'chip' }, t(`content.type.${c.content_type}`)),
           h('span', { class: 'chip ' + (status === 'done' ? 'ok' : 'warn') }, t(`content.status.${status}`))),
-        h('span', { class: 'muted small' }, t(c.content_type === 'quiz' ? 'content.metaQuiz' : 'content.meta', { steps: it.stepIds.length, sentences: it.sentenceCount, date: fmtDate((it.draft || c).updated_at) }))),
+        h('span', { class: 'muted small' }, t(c.content_type === 'quiz' ? 'content.metaQuiz' : 'content.meta', { steps: it.stepIds.length, count: it.quizCount, sentences: it.sentenceCount, date: fmtDate((it.draft || c).updated_at) }))),
       h('button', { class: 'icon-btn', 'aria-label': t('content.menu', { name: c.name }), onClick: () => menu(it) }, icon('more', 22)));
   };
 

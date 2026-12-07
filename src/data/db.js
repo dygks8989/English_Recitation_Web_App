@@ -4,7 +4,7 @@
  */
 
 export const DB_NAME = 'recitation';
-export const DB_VERSION = 3;
+export const DB_VERSION = 4;
 
 /** 저장소 이름 상수. 데이터 사전(SRS 5장) 엔터티와 1:1. */
 export const STORES = Object.freeze({
@@ -21,6 +21,8 @@ export const STORES = Object.freeze({
   fileMeta: 'file_meta',
   writingAttempts: 'writing_attempts',
   speechAttempts: 'speech_attempts',
+  quizzes: 'quizzes',
+  quizResults: 'quiz_results',
 });
 
 /**
@@ -67,6 +69,16 @@ function upgrade(db, oldVersion) {
       a.createIndex('sentence_ids', 'sentence_ids', { multiEntry: true });
       a.createIndex('created_at', 'created_at');
     }
+  }
+  if (oldVersion < 4) {
+    // 퀴즈 문항(SRS-CNT-016~018)과 ⑨ 단계의 빈칸 문제(SRS-BLK-009), 문항 결과(SRS-CNT-019).
+    const q = db.createObjectStore(STORES.quizzes, { keyPath: 'id' });
+    q.createIndex('content_id', 'content_id');
+    q.createIndex('step_id', 'step_id');
+    const r = db.createObjectStore(STORES.quizResults, { keyPath: 'id' });
+    r.createIndex('quiz_id', 'quiz_id');
+    r.createIndex('history_id', 'history_id');
+    r.createIndex('created_at', 'created_at');
   }
 }
 
