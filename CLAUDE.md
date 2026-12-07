@@ -1,47 +1,50 @@
 # CLAUDE.md
 
-영어 발음·암송 학습 웹앱. 현재 단계: **SRS v1.2 확정, UI 시안 작성 중(애자일), 구현 미착수.**
+영어 발음·암송 학습 웹앱(PWA). 애자일 스프린트로 구현 중.
+**작업 시작 전 `handoff.md`를 먼저 읽는다.** 현재 상태와 바로 할 다음 작업이 그곳에 있다.
 
-## CLAUDE.md 유지 규칙 (매 작업 필수)
-- 파일을 변경하는 작업을 마칠 때마다, 커밋 전에 이 파일을 검토하고 갱신한다. 대상: 결정 사항, 구조, 명령, 주의점이 바뀐 경우.
-- 갱신할 때는 최적화도 함께 한다. 낡은 내용은 삭제하고, 중복은 합치며, 코드나 문서에서 바로 알 수 있는 내용은 쓰지 않는다. 분량은 약 100줄 이내로 유지한다.
-- 작업 기록은 쓰지 않는다(그건 git log의 역할). 다음 작업자가 알아야 할 현재 사실과 규칙만 남긴다.
-- 변경이 없으면 갱신하지 않는다. 갱신한 경우 사용자 보고에 한 줄로 알린다.
+## 유지 규칙 (매 작업 필수)
+- **handoff.md**: 작업을 마칠 때마다 커밋 전에 갱신한다. 현재 상태, 다음 작업(바로 착수할 수 있게 구체적으로), 알려진 제약을 쓰고 끝난 항목은 지운다.
+- **CLAUDE.md**: 결정·구조·명령·주의점이 바뀐 경우에만 갱신하고, 갱신했다면 사용자 보고에 한 줄로 알린다. 갱신할 때 낡은 내용은 지우고 중복은 합친다. 코드에서 바로 알 수 있는 내용은 쓰지 않고, 약 100줄 이내로 유지한다.
+- 작업 기록은 쓰지 않는다(git log의 역할).
 
 ## 확정된 결정 (변경 시 사용자 확인 필수)
-- **구조**: 서버 없는 정적 PWA(HTML/CSS/Vanilla JS). 백엔드·SQLite·DB 서버 없음. HTTPS 정적 호스팅(예: GitHub Pages).
+- **구조**: 서버 없는 정적 PWA(HTML/CSS/Vanilla JS, ES 모듈, 빌드 도구 없음). HTTPS 정적 호스팅(예: GitHub Pages).
 - **저장**: IndexedDB(구조화 데이터) + OPFS(음성·녹음·원본 파일). 참조 무결성은 Repository 계층에서 보장(FK 없음).
-- **플랫폼**: Android Chrome 우선, PC Chrome/Edge 지원(SSRS SYS-002/004 요구), iOS 미지원.
-- **API 키**: 사용자가 설정에 본인 키 입력 → Web Crypto(non-extractable AES-GCM)로 암호화해 기기에만 저장. 소스·백업·로그에 절대 포함 금지.
-- **음성**: 클라우드 TTS/STT/발음평가(CORS 지원, 기본 예: Azure AI Speech) + 브라우저 내장 Web Speech를 대체 수단으로 사용. 공급자 어댑터 인터페이스(TTSProvider 등)로 추상화.
-- **기타**: HWPX만 지원(HWP 미지원), OCR 미적용(이미지 PDF는 감지·안내만), 자동 백업 불가 → 백업 알림 + 1탭 백업(다운로드/공유).
-- **콘텐츠 모델**: 콘텐츠 유형 = 암송(단계 유형 9종을 추가 순서대로 진행) / 퀴즈(문항 6종, 자동 생성·직접 제작). 편집은 초안으로 자동 저장, "저장" 시 완료 → 학습 모드에만 노출. 진입은 "암송 콘텐츠" 버튼 → 학습/편집 모드 선택(SRS-CNT-006~019).
-- **화면**: 메인 테마 색(프리셋 8 + 사용자 지정), 다크 모드(시스템/라이트/다크), 자동 저장(SRS-USA-006/007, SRS-REL-008).
-- 근거와 전체 목록: SRS 3.1절(DEC-001~012).
+- **플랫폼**: Android Chrome 우선, PC Chrome/Edge 지원, iOS 미지원.
+- **API 키**: 사용자가 본인 키 입력 → Web Crypto(non-extractable AES-GCM)로 암호화해 기기에만 저장. 소스·백업·로그에 포함 금지.
+- **음성**: 클라우드 TTS/STT/발음 평가(CORS 지원, 예: Azure AI Speech) + 브라우저 Web Speech 대체. 공급자 어댑터(TTSProvider 등)로 추상화.
+- **기타**: HWPX만 지원, OCR 미적용(이미지 PDF는 안내만), 자동 백업 불가 → 백업 알림 + 1탭 백업.
+- **콘텐츠 모델**: 암송 콘텐츠(단계 유형 9종을 추가 순서대로 진행) / 퀴즈 콘텐츠(문항 7종, 자동 생성·직접 제작). 편집은 초안으로 자동 저장, "저장" 시 완료되고 완료본만 학습 모드에 노출. 진입: "암송 콘텐츠" 버튼 → 학습/편집 모드 선택.
+- **화면**: 메인 테마 색(프리셋 8 + 사용자 지정, 대비 자동 보정), 다크 모드(시스템/라이트/다크), 자동 저장.
+- 근거와 전체 목록: SRS 3.1절(DEC-001~012), 4장.
 
-## 문서 구조
-- 상위 요구사항 원문: `docs/ssrs/SSRS_v1.1.txt` (사용자 제공 원문 그대로, 수정 금지). SSRS 대조가 필요할 때만 읽는다(해당 ID를 grep). 추적 검증용 ID·명칭 목록은 `docs/srs_src/ssrs_ids.txt`에 있다.
-- `docs/SRS_영어발음암송학습웹앱_v1.2.docx`: 생성 산출물이다. **직접 편집 금지.**
-- `docs/srs_src/reqs_1~4.txt`: SRS 요구사항 원본(DSL)
-  - `## 4.x 제목 (SRS-XXX)`: 절 헤더
-  - `@ 우선순위`: 이후 요구사항의 기본 우선순위
-  - 요구사항 한 줄: `ID | 명칭 | 상세 | 합격기준(①②…) | 검증(T/A/I/D) | 상위 SSRS ID(쉼표) | [우선순위]`
-  - 본문에 `|` 사용 금지
-- `docs/srs_src/build_srs.js`: 1~3장, 5장 이후 표, 부록이 코드 안에 직접 들어 있다. 요구사항 DSL을 읽어 docx를 생성하고, 생성할 때 다음을 검증한다.
-  - ID 중복 여부
-  - 상위 SSRS ID의 존재 여부
-  - SSRS 전 항목 추적 여부(누락 시 빌드 실패)
-
-- UI 시안: claude.ai 디자인 캔버스 https://claude.ai/artifact/E45aToYNUuV65nnXkkDNeg (저장소 밖. 화면 추가·변경 시 이 캔버스를 갱신)
+## 코드 구조와 규칙
+- `index.html`(첫 화면 전 테마 적용 인라인 스크립트), `sw.js`, `manifest.webmanifest`, `styles/app.css`(토큰·컴포넌트), `src/main.js`(진입점).
+- `src/` 모듈(SRS-SYS-009): `document`(원문·구조화), `audio`(TTS·재생), `learning`(S2에서 신설), `data`(IndexedDB·자동 저장·설정), `core`(dom·router·i18n), `ui`(theme·components·screens).
+  - 다른 모듈은 반드시 그 모듈의 `index.js`로만 import한다. ui는 각 모듈의 index만 사용한다.
+- UI 문자열은 전부 `src/i18n/ko.json`에 두고 `t('키')`로 쓴다(SRS-SYS-007). 도메인 오류는 `{ key, params }`로 던지고 화면이 번역한다. `tests/core.test.js`가 누락 키를 잡는다.
+- DOM은 `core/dom.js`의 `h()`로 만든다. innerHTML 금지(원문 XSS 방지).
+- DB 스키마 변경: `src/data/db.js`의 `DB_VERSION`을 올리고 `upgrade()`에 새 버전 분기를 추가한다(기존 분기 수정 금지).
+- 편집 화면의 저장은 `AutoSaver`(1초 디바운스, 최대 5초, 이탈·백그라운드 시 즉시)를 쓴다.
+- 공개 함수에는 JSDoc을 단다. 주요 알고리즘에는 처리 로직 주석을 단다(SRS-MNT-002).
 
 ## 명령
-- SRS 재생성: `node docs/srs_src/build_srs.js` (`docx` npm 패키지 사용)
-- 렌더 확인: LibreOffice로 PDF 변환 → `pdftoppm`으로 이미지 변환 후 육안 확인
+- 개발 서버: `npm start` (http://localhost:5173, 의존성 없음)
+- 단위 시험: `npm test` (node:test)
+- 스모크 시험: `npm run smoke -- <스크린샷 폴더>` (전역 Playwright·Chromium 사용, 가짜 음성 엔진 주입)
+- SRS 재생성: `node docs/srs_src/build_srs.js` (`docx` npm 패키지). 렌더 확인은 LibreOffice → PDF → `pdftoppm`.
+
+## 문서
+- SSRS 원문: `docs/ssrs/SSRS_v1.1.txt`(수정 금지, 필요한 ID만 grep). 추적용 ID 목록: `docs/srs_src/ssrs_ids.txt`.
+- SRS: `docs/SRS_영어발음암송학습웹앱_v1.3.docx`는 생성 산출물이므로 직접 편집 금지. 원본은 `docs/srs_src/reqs_1~4.txt`(DSL)와 `build_srs.js`(1~3장·5장 이후 표·부록).
+  - DSL 한 줄: `ID | 명칭 | 상세 | 합격기준(①②…) | 검증(T/A/I/D) | 상위 SSRS ID(쉼표) | [우선순위]`. 절 헤더는 `## 4.x 제목 (SRS-XXX)`, `@ 우선순위`는 기본 우선순위. 본문에 `|` 사용 금지.
+  - 빌드 시 ID 중복, 상위 ID 존재, SSRS 전 항목 추적을 검증한다(실패 시 빌드 중단).
+- UI 시안: claude.ai 디자인 캔버스 https://claude.ai/artifact/E45aToYNUuV65nnXkkDNeg (저장소 밖. 화면을 추가·변경하면 함께 갱신).
 
 ## 작업 규칙
-- 요구사항을 바꾸면 DSL과 build_srs.js의 관련 표를 모두 수정한다. 관련 표: 3.1 DEC, 3.3 파라미터, 5장 데이터 사전, 부록 A/B. 이어서 재생성하고, 개정 이력 행을 추가하며, 필요하면 버전을 올린다(파일명·헤더·표지).
-- 모든 SRS 요구사항은 정량적 합격 기준을 가져야 한다. 시험 ID는 `TC-`와 SRS ID 접미사의 1:1 조합이다.
-- SSRS 요구사항을 빠뜨리거나 약화하는 변경은 금지한다. 플랫폼 제약 때문에 불가피하면 대체 충족 방식을 SRS에 명시한다.
-- 성능 기준은 기준 Android 기기(Android 13, RAM 6GB, Snapdragon 7 Gen 1급)를 기준으로 정한다.
-- 문서와 커뮤니케이션은 한국어로 한다.
-- 개발 브랜치: `ccr-b454a061-g3qr8n`
+- 요구사항을 바꾸면 DSL과 build_srs.js의 관련 표(3.1 DEC, 3.3 파라미터, 5장 데이터 사전, 부록 A/B)를 함께 고치고 재생성한다. 개정 이력 행을 추가하고, 필요하면 버전을 올린다(파일명·헤더·표지).
+- 모든 SRS 요구사항은 정량적 합격 기준을 가진다. 시험 ID는 `TC-` + SRS ID 접미사.
+- SSRS 요구사항을 빠뜨리거나 약화하지 않는다. 플랫폼 제약 때문에 불가피하면 대체 충족 방식을 SRS에 명시한다.
+- 성능 기준은 기준 Android 기기(Android 13, RAM 6GB, Snapdragon 7 Gen 1급)로 판단한다.
+- 문서와 커뮤니케이션은 한국어로 한다. 개발 브랜치: `ccr-b454a061-g3qr8n`.

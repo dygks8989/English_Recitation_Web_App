@@ -1,0 +1,65 @@
+/**
+ * 앱 진입점: 설정 로드 → 테마 적용 → 음성 엔진 등록 → 라우팅 → 서비스 워커 등록.
+ */
+import { t } from './core/i18n.js';
+import { startRouter } from './core/router.js';
+import { loadSettings, getSetting, onSettingChange, installLifecycleFlush, flushAll } from './data/index.js';
+import { initAudio } from './audio/index.js';
+import { applyTheme, computeTheme } from './ui/theme.js';
+import { createShell } from './ui/components/shell.js';
+import { renderLibrary } from './ui/screens/library.js';
+import { renderRegister } from './ui/screens/register.js';
+import { renderViewer } from './ui/screens/viewer.js';
+import { renderSettings } from './ui/screens/settings.js';
+import { renderPlaceholder } from './ui/screens/placeholder.js';
+
+const TOKENS_KEY = 'recitation.themeTokens';
+
+/** 현재 설정으로 테마를 적용하고, 다음 시작 시 첫 화면 전에 쓸 토큰 사본을 남긴다. */
+function refreshTheme() {
+  const display = { themeColor: getSetting('display.themeColor'), colorMode: getSetting('display.colorMode') };
+  applyTheme(display);
+  try {
+    localStorage.setItem(TOKENS_KEY, JSON.stringify({
+      light: computeTheme(display.themeColor, 'light'),
+      dark: computeTheme(display.themeColor, 'dark'),
+    }));
+  } catch { /* 저장소 차단 */ }
+}
+
+async function main() {
+  const root = /** @type {HTMLElement} */ (document.getElementById('app'));
+  try {
+    await loadSettings();
+  } catch (err) {
+    console.error(err);
+    root.textContent = t('error.db');
+    return;
+  }
+  refreshTheme();
+  onSettingChange((key) => { if (key.startsWith('display.')) refreshTheme(); });
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', refreshTheme);
+
+  initAudio();
+  installLifecycleFlush();
+
+  const shell = createShell(root);
+  const { main: el } = shell;
+  startRouter([
+    { pattern: '/', render: () => { shell.setTab('library'); return renderLibrary(el); } },
+    { pattern: '/register', render: () => { shell.setTab(null); return renderRegister(el); } },
+    { pattern: '/doc/:id', render: (p) => { shell.setTab(null); return renderViewer(el, p.id); } },
+    { pattern: '/settings', render: () => { shell.setTab('settings'); return renderSettings(el); } },
+    { pattern: '/words', render: () => { shell.setTab('words'); renderPlaceholder(el, 'nav.words', 'placeholder.words'); } },
+    { pattern: '/review', render: () => { shell.setTab('review'); renderPlaceholder(el, 'nav.review', 'placeholder.review'); } },
+    { pattern: '/stats', render: () => { shell.setTab('stats'); renderPlaceholder(el, 'nav.stats', 'placeholder.stats'); } },
+  ], {
+    beforeLeave: async () => { await flushAll(); window.scrollTo(0, 0); },
+  });
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js').catch((err) => console.warn('service worker', err));
+  }
+}
+
+main();

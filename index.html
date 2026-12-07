@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2F4FD0">
+<meta name="description" content="영어 문장 발음 듣기와 암송 학습">
+<title>영어 암송</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="assets/icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/icons/icon-192.png">
+<script>
+  // 첫 화면 표시 전에 화면 모드·테마 색을 적용해 다른 모드가 잠깐 보이는 현상을 막는다(SRS-USA-007).
+  // 값은 src/main.js가 계산해 localStorage에 남긴 사본이다.
+  (function () {
+    try {
+      var d = JSON.parse(localStorage.getItem('recitation.display') || '{}');
+      var t = JSON.parse(localStorage.getItem('recitation.themeTokens') || '{}');
+      var m = d.colorMode || 'system';
+      if (m === 'system') m = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      var r = document.documentElement;
+      r.dataset.mode = m;
+      var k = t[m];
+      if (k) { r.style.setProperty('--accent', k.accent); r.style.setProperty('--accent-ink', k.accentInk); r.style.setProperty('--accent-soft', k.accentSoft); }
+    } catch (e) { /* 사본 없음: 기본 라이트 */ }
+  })();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap">
+<link rel="stylesheet" href="styles/app.css">
+<script type="module" src="src/main.js"></script>
+</head>
+<body>
+<div id="app" class="app"></div>
+<noscript>이 앱은 JavaScript가 필요합니다. Chrome 또는 Edge에서 열어 주세요.</noscript>
+</body>
+</html>

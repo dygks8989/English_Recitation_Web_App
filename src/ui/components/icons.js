@@ -1,0 +1,36 @@
+/**
+ * 선 아이콘(장식용, aria-hidden). 의미가 필요한 곳은 버튼에 aria-label을 단다.
+ */
+import { s } from '../../core/dom.js';
+
+const PATHS = {
+  library: 'M4 5h6v14H4zM14 5h6v14h-6z',
+  words: 'M6 3h12v18l-6-4-6 4z',
+  review: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5',
+  stats: 'M5 20V10M12 20V4M19 20v-7',
+  settings: 'M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1',
+  back: 'M15 5l-7 7 7 7',
+  close: 'M6 6l12 12M18 6 6 18',
+  plus: 'M12 5v14M5 12h14',
+  search: 'm20 20-3.5-3.5',
+  chevron: 'M9 5l7 7-7 7',
+};
+const FILLED = {
+  play: 'M7 4v16l13-8z',
+  pause: 'M7 5h4v14H7zM13 5h4v14h-4z',
+  prev: 'M6 5h2v14H6zM20 5v14L9 12z',
+  next: 'M16 5h2v14h-2zM4 5v14l11-7z',
+  stop: 'M6 6h12v12H6z',
+};
+
+/**
+ * @param {keyof PATHS | keyof FILLED} name
+ * @param {number} [size]
+ */
+export function icon(name, size = 22) {
+  const attrs = { width: size, height: size, viewBox: '0 0 24 24', 'aria-hidden': 'true' };
+  if (FILLED[name]) return s('svg', { ...attrs, fill: 'currentColor' }, s('path', { d: FILLED[name] }));
+  const extra = name === 'settings' ? [s('circle', { cx: 12, cy: 12, r: 3 })] : name === 'search' ? [s('circle', { cx: 11, cy: 11, r: 7 })] : [];
+  return s('svg', { ...attrs, fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' },
+    ...extra, s('path', { d: PATHS[name] }));
+}

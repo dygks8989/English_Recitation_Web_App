@@ -1,0 +1,98 @@
+/**
+ * 설정(SRS-SYS-010): 화면·음성·뷰어 그룹. 변경은 즉시 적용·저장된다(SRS-REL-008).
+ * 학습·저장·API 그룹은 해당 기능 구현 단계에서 추가한다.
+ */
+import { h } from '../../core/dom.js';
+import { t } from '../../core/i18n.js';
+import { getSetting, setSetting, resetGroup } from '../../data/index.js';
+import { getTTSProvider } from '../../audio/index.js';
+import { THEME_PRESETS, computeTheme } from '../theme.js';
+import { appBar } from '../components/shell.js';
+import { icon } from '../components/icons.js';
+
+const LOCALES = ['en-US', 'en-GB', 'en-AU'];
+
+/**
+ * 라디오 그룹(세그먼트) 생성.
+ * @param {string} label
+ * @param {{ value: string, label: string }[]} options
+ * @param {string} current
+ * @param {(v: string) => void} onPick
+ */
+function segmented(label, options, current, onPick) {
+  return h('div', { class: 'segmented', role: 'radiogroup', 'aria-label': label },
+    options.map((o) => h('button', { role: 'radio', 'aria-checked': String(o.value === current), onClick: () => onPick(o.value) }, o.label)));
+}
+
+/** 그룹 카드. */
+function group(titleKey, groupId, rerender, ...body) {
+  return h('section', { class: 'card', style: 'display: flex; flex-direction: column; gap: 16px', 'aria-labelledby': `g-${groupId}` },
+    h('div', { class: 'row' },
+      h('h2', { id: `g-${groupId}`, style: 'margin: 0; font-size: 16px; flex: 1' }, t(titleKey)),
+      h('button', { class: 'btn ghost', style: 'min-height: 36px; font-size: 13px; padding: 0 8px', onClick: async () => { await resetGroup(groupId); rerender(); } }, t('common.reset'))),
+    ...body);
+}
+
+/** @param {HTMLElement} main */
+export async function renderSettings(main) {
+  const rerender = () => renderSettings(main);
+  const set = async (key, value) => { await setSetting(key, value); rerender(); };
+
+  // ---------- 화면 ----------
+  const color = String(getSetting('display.themeColor')).toUpperCase();
+  const adjusted = computeTheme(color, 'light');
+  const isPreset = THEME_PRESETS.some((p) => p.hex === color);
+  const swatches = h('div', { class: 'swatches', role: 'radiogroup', 'aria-label': t('settings.themeColor') },
+    THEME_PRESETS.map((p) => h('button', {
+      class: 'swatch', role: 'radio', 'aria-checked': String(p.hex === color), 'aria-label': t(`theme.preset.${p.id}`),
+      style: `background: ${p.hex}`, onClick: () => set('display.themeColor', p.hex),
+    }, p.hex === color ? '✓' : '')),
+    h('label', { class: 'swatch custom', 'aria-checked': String(!isPreset), style: isPreset ? null : `background: ${adjusted.accent}; border: 0; color: #fff` },
+      isPreset ? '+' : '✓',
+      h('span', { class: 'visually-hidden' }, t('settings.customColor')),
+      h('input', { type: 'color', value: color.toLowerCase(), onChange: (e) => set('display.themeColor', e.target.value.toUpperCase()) })));
+  const display = group('settings.display', 'display', rerender,
+    h('div', { class: 'field' }, h('span', { class: 'label' }, t('settings.themeColor')), swatches,
+      adjusted.adjusted ? h('span', { class: 'small muted', role: 'status' }, t('settings.adjusted', { from: color, to: adjusted.accent })) : null),
+    h('div', { class: 'field' }, h('span', { class: 'label' }, t('settings.colorMode')),
+      segmented(t('settings.colorMode'), ['system', 'light', 'dark'].map((m) => ({ value: m, label: t(`settings.mode.${m}`) })),
+        getSetting('display.colorMode'), (v) => set('display.colorMode', v))));
+
+  // ---------- 음성 ----------
+  const provider = getTTSProvider(getSetting('voice.provider'));
+  const locale = getSetting('voice.locale');
+  const voices = provider ? (await provider.listVoices()).filter((v) => v.locale === locale) : [];
+  const rate = Number(getSetting('voice.rate'));
+  const gap = Number(getSetting('voice.gapMs'));
+  const rateOut = h('output', { for: 'set-rate' }, `${rate.toFixed(1)}×`);
+  const gapOut = h('output', { for: 'set-gap' }, `${gap}ms`);
+  const voice = group('settings.voice', 'voice', rerender,
+    h('div', { class: 'field' }, h('span', { class: 'label' }, t('settings.locale')),
+      segmented(t('settings.locale'), LOCALES.map((l) => ({ value: l, label: t(`settings.locale.${l}`) })), locale,
+        async (v) => { await setSetting('voice.voiceName', ''); await set('voice.locale', v); })),
+    h('div', { class: 'field' }, h('label', { for: 'set-voice' }, t('settings.voiceName')),
+      h('select', { id: 'set-voice', class: 'select', onChange: (e) => setSetting('voice.voiceName', e.target.value) },
+        h('option', { value: '' }, t('settings.voiceAuto')),
+        voices.map((v) => h('option', { value: v.id, selected: v.id === getSetting('voice.voiceName') }, v.name)))),
+    h('div', { class: 'field' }, h('label', { for: 'set-rate', class: 'row' }, t('settings.rate'), h('span', { class: 'spacer' }), rateOut),
+      h('input', { id: 'set-rate', type: 'range', min: 0.5, max: 2, step: 0.1, value: rate, style: 'accent-color: var(--accent)',
+        onInput: (e) => { rateOut.textContent = `${Number(e.target.value).toFixed(1)}×`; },
+        onChange: (e) => setSetting('voice.rate', Number(e.target.value)) })),
+    h('div', { class: 'field' }, h('label', { for: 'set-gap', class: 'row' }, t('settings.gap'), h('span', { class: 'spacer' }), gapOut),
+      h('input', { id: 'set-gap', type: 'range', min: 0, max: 3000, step: 100, value: gap, style: 'accent-color: var(--accent)',
+        onInput: (e) => { gapOut.textContent = `${e.target.value}ms`; },
+        onChange: (e) => setSetting('voice.gapMs', Number(e.target.value)) })),
+    h('button', { class: 'btn', disabled: !provider, onClick: () => provider?.speak(t('settings.previewText'), {
+      locale: getSetting('voice.locale'), voiceId: getSetting('voice.voiceName') || undefined, rate: getSetting('voice.rate'), volume: getSetting('voice.volume'),
+    }) }, icon('play', 18), t('settings.preview')));
+
+  // ---------- 뷰어 ----------
+  const viewer = group('settings.viewer', 'viewer', rerender,
+    h('label', { class: 'toggle' }, t('settings.autoScroll'),
+      h('input', { type: 'checkbox', checked: getSetting('viewer.autoScroll'), onChange: (e) => setSetting('viewer.autoScroll', e.target.checked) })));
+
+  main.replaceChildren(
+    appBar({ title: t('settings.title'), root: true, actions: [h('span', { class: 'status-dot', style: 'padding-right: 8px' }, t('settings.autosave'))] }),
+    h('div', { class: 'page' }, display, voice, viewer, h('p', { class: 'small muted', style: 'margin: 0' }, t('settings.more'))),
+  );
+}

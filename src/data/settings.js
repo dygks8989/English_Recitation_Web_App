@@ -1,0 +1,80 @@
+/**
+ * 설정 관리(SRS-SYS-010). 값은 IndexedDB settings 저장소에 키별로 저장한다.
+ * 화면 그룹 값은 첫 화면 표시 전에 적용해야 하므로(SRS-USA-007) localStorage에도 사본을 둔다.
+ */
+import { getAll, put, now, STORES } from './repository.js';
+
+/** 설정 그룹별 기본값. 키는 '그룹.항목'. */
+export const DEFAULTS = Object.freeze({
+  'display.themeColor': '#2F4FD0',
+  'display.colorMode': 'system', // system | light | dark
+  'voice.provider': 'webspeech',
+  'voice.locale': 'en-US',
+  'voice.voiceName': '',
+  'voice.rate': 1.0,
+  'voice.volume': 1.0,
+  'voice.gapMs': 300,
+  'viewer.autoScroll': true,
+});
+
+/** 그룹 이름 목록(기본값 복원 단위). */
+export const GROUPS = ['display', 'voice', 'viewer'];
+
+export const DISPLAY_MIRROR_KEY = 'recitation.display';
+
+/** @type {Map<string, any>} */
+const cache = new Map();
+/** @type {Set<(key: string, value: any) => void>} */
+const listeners = new Set();
+
+/** 저장된 설정을 메모리로 읽는다(앱 시작 시 1회). */
+export async function loadSettings() {
+  const rows = await getAll(STORES.settings);
+  for (const r of rows) cache.set(r.key, r.value);
+  mirrorDisplay();
+}
+
+/**
+ * 설정값 조회(미설정이면 기본값).
+ * @param {keyof DEFAULTS} key
+ */
+export function getSetting(key) {
+  return cache.has(key) ? cache.get(key) : DEFAULTS[key];
+}
+
+/**
+ * 설정값 변경. 즉시 적용(리스너 호출)하고 바로 저장한다.
+ * @param {keyof DEFAULTS} key
+ * @param {any} value
+ */
+export async function setSetting(key, value) {
+  cache.set(key, value);
+  if (key.startsWith('display.')) mirrorDisplay();
+  listeners.forEach((fn) => fn(key, value));
+  await put(STORES.settings, { key, value, updated_at: now() });
+}
+
+/**
+ * 그룹 기본값 복원.
+ * @param {string} group
+ */
+export async function resetGroup(group) {
+  for (const key of Object.keys(DEFAULTS)) {
+    if (key.startsWith(group + '.')) await setSetting(/** @type {any} */ (key), DEFAULTS[key]);
+  }
+}
+
+/** 설정 변경 구독. 해제 함수를 반환한다. */
+export function onSettingChange(fn) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+function mirrorDisplay() {
+  try {
+    globalThis.localStorage?.setItem(DISPLAY_MIRROR_KEY, JSON.stringify({
+      themeColor: getSetting('display.themeColor'),
+      colorMode: getSetting('display.colorMode'),
+    }));
+  } catch { /* 저장소 차단 환경: 사본 없이 동작 */ }
+}
