@@ -18,7 +18,7 @@
 - 근거와 전체 목록: SRS 3.1절(DEC-001~012).
 
 ## 문서 구조
-- 상위 요구사항: SSRS v1.1. 원문은 저장소에 없음. ID 목록과 명칭은 `docs/srs_src/ssrs_ids.txt`에 있다.
+- 상위 요구사항 원문: `docs/ssrs/SSRS_v1.1.txt` (사용자 제공 원문 그대로, 수정 금지). SSRS 대조가 필요할 때만 읽는다(해당 ID를 grep). 추적 검증용 ID·명칭 목록은 `docs/srs_src/ssrs_ids.txt`에 있다.
 - `docs/SRS_영어발음암송학습웹앱_v1.1.docx`: 생성 산출물이다. **직접 편집 금지.**
 - `docs/srs_src/reqs_1~4.txt`: SRS 요구사항 원본(DSL)
   - `## 4.x 제목 (SRS-XXX)`: 절 헤더
