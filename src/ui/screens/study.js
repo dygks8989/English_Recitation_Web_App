@@ -1,0 +1,301 @@
+/**
+ * 암송 콘텐츠 학습(SRS-LRN-001~010, SRS-CNT-015).
+ * - 단계 순서대로 진행하고, 단계 완료 시 이력을 기록한 뒤 다음 단계로 자동 진행한다(설정 learning.autoNextStep).
+ * - 원문 숨김 단계는 원문 텍스트를 DOM에 넣지 않는다. "원문 보기"는 현재 문장만 잠깐 보이고 횟수를 기록한다(SRS-LRN-003).
+ * - 진행 위치(단계·문장)는 자동 저장되어 다음 진입 시 "이어하기"로 재개한다(SRS-LRN-008/010).
+ * 경로: #/study/:id/:from — from = resume | restart | 단계 번호(1부터)
+ * 키보드: Space 재생/일시정지, ←/→ 이전·다음 문장, R 다시 듣기.
+ */
+import { h, replaceChildren } from '../../core/dom.js';
+import { t } from '../../core/i18n.js';
+import { navigate } from '../../core/router.js';
+import { AutoSaver, getSetting, saveFile, opfsAvailable, now } from '../../data/index.js';
+import { getTTSProvider, createRecorder } from '../../audio/index.js';
+import { loadPackageText } from '../../document/index.js';
+import { loadComposition, getStepType, StepRunner, ActivityClock, buildHistoryRecords, addHistory, saveProgress } from '../../learning/index.js';
+import { icon } from '../components/icons.js';
+import { toast } from '../components/feedback.js';
+import { stepName } from '../components/steps.js';
+
+const AUTO_NEXT_DELAY_MS = 1500;
+
+/**
+ * @param {HTMLElement} main
+ * @param {string} contentId
+ * @param {string} from
+ * @returns {Promise<() => void>}
+ */
+export async function renderStudy(main, contentId, from) {
+  const comp = await loadComposition(contentId);
+  const ctx = comp && comp.content.status === 'done' && await loadPackageText(comp.content.package_id);
+  if (!comp || !ctx) {
+    main.replaceChildren(h('div', { class: 'empty page' }, h('h2', null, t('study.notFound')), h('a', { class: 'btn', href: '#/' }, t('nav.library'))));
+    return () => {};
+  }
+  const { content, steps } = comp;
+  const listHref = `#/pkg/${ctx.pkg.id}/learn`;
+  // 삭제·누락된 문장 참조는 건너뛴다(SRS-ERR-012).
+  const stepSentences = (s) => s.sentence_ids.map((id) => ctx.byId.get(id)).filter(Boolean);
+
+  // ---------- 진행 상태 ----------
+  const prev = content.progress;
+  let doneIds = new Set(from === 'restart' ? [] : prev?.done_step_ids || []);
+  const round = from === 'restart' ? (prev?.round || 0) + 1 : prev?.round || 1;
+  let stepIndex = 0;
+  let startUnit = 0;
+  if (from === 'resume' && prev) { stepIndex = Math.min(prev.step_index, steps.length - 1); startUnit = prev.unit_index || 0; }
+  else if (/^\d+$/.test(from)) stepIndex = Math.max(0, Math.min(Number(from) - 1, steps.length - 1));
+
+  const position = new AutoSaver((p) => saveProgress(contentId, p));
+  /** 위치 저장. 문장 이동은 자동 저장(디바운스)하고, 단계 이동·완료는 바로 저장한다(SRS-LRN-008). */
+  const savePosition = (immediate = false) => {
+    position.change({
+      step_id: steps[stepIndex].id, step_index: stepIndex, unit_index: runner.state.unit,
+      done_step_ids: [...doneIds], round,
+    });
+    if (immediate) position.flush();
+  };
+
+  // ---------- 단계별 학습 기록 ----------
+  const clock = new ActivityClock();
+  let stepStartedAt = now();
+  let peekCount = 0;
+  let peeking = false;
+  /** @type {{ fileId: string, sentenceIds: string[] }[]} */
+  let recordings = [];
+  /** @type {Map<number, string>} 단위 → 녹음 재생 URL(이번 진입 동안) */
+  const recordUrls = new Map();
+  let recordOn = false;
+  let autoTimer = null;
+
+  // ---------- 재생기·녹음기 ----------
+  const recorder = createRecorder();
+  const runner = new StepRunner({
+    speak: (text, rate) => {
+      const provider = getTTSProvider(getSetting('voice.provider'));
+      if (!provider) { toast(t('player.noEngine')); return { done: Promise.reject(new Error('no engine')), cancel() {} }; }
+      return provider.speak(text, { locale: getSetting('voice.locale'), voiceId: getSetting('voice.voiceName') || undefined, rate, volume: getSetting('voice.volume') });
+    },
+    recorder: recorder.supported ? {
+      start: () => (recordOn ? recorder.start() : Promise.reject(Object.assign(new Error('off'), { off: true }))),
+      stop: () => recorder.stop(),
+      release: () => recorder.release(),
+    } : null,
+    onRecordError: (err) => {
+      if (err.off) return;
+      recordOn = false;
+      toast(t(err.key || 'error.mic.denied'), 5000);
+      paint();
+    },
+    onRecording: async (blob, sentenceIds) => {
+      const unit = runner.state.unit;
+      const old = recordUrls.get(unit);
+      if (old) URL.revokeObjectURL(old);
+      recordUrls.set(unit, URL.createObjectURL(blob));
+      paint();
+      if (!opfsAvailable()) return;
+      try {
+        const meta = await saveFile('recordings', blob, { ownerType: 'content_step', ownerId: steps[stepIndex].id });
+        recordings.push({ fileId: meta.id, sentenceIds });
+      } catch { toast(t('error.save')); }
+    },
+    onState: () => { clock.mark(); paint(); if (runner.state.phase !== 'done') savePosition(); },
+    onDone: () => completeStep(),
+  });
+
+  // ---------- 화면 요소 ----------
+  const titleEl = h('h1');
+  const progressFill = h('div');
+  const progressText = h('span');
+  const stepStrip = h('ol', { class: 'step-strip', 'aria-label': t('study.steps') });
+  const textBox = h('section', { class: 'study-text', 'aria-label': t('study.text') });
+  const statusBox = h('section', { class: 'study-status', 'aria-live': 'polite' });
+  const extras = h('div', { class: 'study-extras' });
+  const playIcon = h('span');
+  const playBtn = h('button', { class: 'playbtn', onClick: () => { userInput(); runner.toggle(); } }, playIcon);
+  const prevBtn = h('button', { class: 'btn', onClick: () => { userInput(); runner.prev(); } }, '◀ ', t('study.prevSentence'));
+  const replayBtn = h('button', { class: 'icon-btn', 'aria-label': t('study.replay'), 'aria-keyshortcuts': 'R', onClick: () => { userInput(); runner.replay(); } }, icon('replay', 22));
+  const nextBtn = h('button', { class: 'btn', onClick: () => { userInput(); runner.next(); } }, t('study.nextSentence'), ' ▶');
+  const prevStepBtn = h('button', { class: 'btn ghost', onClick: () => goStep(stepIndex - 1) }, '‹ ', t('study.prevStep'));
+  const nextStepBtn = h('button', { class: 'btn ghost', onClick: () => goStep(stepIndex + 1) }, t('study.nextStep'), ' ›');
+  const controls = h('div', { class: 'study-controls' }, prevBtn, replayBtn, playBtn, nextBtn);
+
+  function userInput() { clock.mark(); clearTimeout(autoTimer); }
+
+  // ---------- 단계 이동 ----------
+  function goStep(i, unit = 0, autoStart = true) {
+    if (i < 0 || i >= steps.length) return;
+    clearTimeout(autoTimer);
+    runner.dispose();
+    recordUrls.forEach((u) => URL.revokeObjectURL(u));
+    recordUrls.clear();
+    stepIndex = i;
+    peekCount = 0;
+    peeking = false;
+    recordings = [];
+    stepStartedAt = now();
+    clock.reset();
+    const s = steps[i];
+    recordOn = !!s.settings.record && recorder.supported;
+    const type = getStepType(s.step_type);
+    if (type.runnable && stepSentences(s).length) {
+      // 녹음 여부는 학습 화면의 토글(recordOn)이 정하므로 실행기에는 항상 녹음 시도로 넘긴다.
+      runner.load({ ...s, settings: { ...s.settings, record: true } }, stepSentences(s), unit);
+      if (autoStart) runner.start();
+    } else {
+      runner.load({ ...s, step_type: 'see_listen' }, [], 0);
+    }
+    savePosition(true);
+    paintStrip();
+    paint();
+  }
+
+  async function completeStep() {
+    const s = steps[stepIndex];
+    clock.mark();
+    doneIds.add(s.id);
+    try {
+      await addHistory(buildHistoryRecords({
+        content, step: s, sentences: stepSentences(s), startedAt: stepStartedAt, endedAt: now(),
+        activeSeconds: clock.activeSeconds, round, peekCount, recordings,
+      }));
+    } catch { toast(t('error.save')); }
+    savePosition(true);
+    paintStrip();
+    paint();
+    if (getSetting('learning.autoNextStep') && stepIndex < steps.length - 1) {
+      const at = stepIndex;
+      autoTimer = setTimeout(() => { if (stepIndex === at && runner.state.phase === 'done') goStep(at + 1); }, AUTO_NEXT_DELAY_MS);
+    }
+  }
+
+  // ---------- 그리기 ----------
+  function paintStrip() {
+    stepStrip.replaceChildren(...steps.map((s, i) => h('li', { class: (i === stepIndex ? 'now' : '') + (doneIds.has(s.id) ? ' done' : '') },
+      h('button', { 'aria-current': i === stepIndex ? 'step' : null, onClick: () => goStep(i) },
+        h('span', { class: 'bar', 'aria-hidden': 'true' }),
+        h('span', null, `${i + 1} ${stepName(s)}`),
+        doneIds.has(s.id) ? h('span', { class: 'visually-hidden' }, t('learn.stepDone')) : null))));
+    stepStrip.querySelector('.now')?.scrollIntoView?.({ inline: 'center', block: 'nearest' });
+  }
+
+  let peekSentence = -1;
+  function paint() {
+    const s = steps[stepIndex];
+    const type = getStepType(s.step_type);
+    const sents = stepSentences(s);
+    const st = runner.state;
+    if (peeking && st.sentence !== peekSentence) peeking = false; // 원문 보기는 해당 문장 동안만
+
+    titleEl.replaceChildren(t('study.title', { n: stepIndex + 1, name: stepName(s) }), h('span', { class: 'sub' }, t('study.sub', { name: content.name, total: steps.length })));
+    const runnable = type.runnable && sents.length > 0;
+
+    // 진행 표시(단계 n/N은 제목, 문장 m/M과 반복 회차)
+    const m = sents.length;
+    const pos = st.phase === 'done' ? m : Math.min(m, st.sentence + 1);
+    progressFill.style.width = m ? `${Math.round((pos / m) * 100)}%` : '0%';
+    progressText.textContent = runnable
+      ? t('study.sentencePos', { m: pos, total: m }) + (st.repeats !== 1 ? ' · ' + (st.repeats === 0 ? t('study.repeatInf', { r: st.repeat + 1 }) : t('study.repeatPos', { r: Math.min(st.repeat + 1, st.repeats), total: st.repeats })) : '')
+      : '';
+
+    // 원문
+    const show = s.settings.showText;
+    if (!runnable) {
+      textBox.replaceChildren(h('div', { class: 'note' },
+        h('strong', null, type.runnable ? t('study.noSentence') : t('study.soonTitle', { name: t(`step.${s.step_type}`) })),
+        h('p', { style: 'margin: 6px 0 0' }, type.runnable ? t('study.noSentenceBody') : t('study.soonBody'))));
+    } else if (show) {
+      textBox.replaceChildren(h('p', { class: 'study-sentences', lang: 'en' }, sents.flatMap((x, i) => [
+        h('span', { class: 's' + (i === st.sentence && st.phase !== 'done' && st.phase !== 'idle' ? ' now' : '') }, x.text), ' '])));
+    } else {
+      // 숨김: 현재 문장 외 텍스트는 DOM에 넣지 않는다.
+      const cur = sents[st.sentence];
+      textBox.replaceChildren(
+        h('div', { class: 'hidden-text' },
+          peeking && cur ? h('p', { class: 'study-sentences', lang: 'en' }, h('span', { class: 's now' }, cur.text))
+            : h('p', { class: 'muted' }, t('study.hidden', { n: st.sentence + 1 })),
+          h('button', { class: 'btn', 'aria-pressed': String(peeking), onClick: () => {
+            userInput();
+            peeking = !peeking;
+            if (peeking) { peekCount++; peekSentence = st.sentence; }
+            paint();
+          } }, icon('eye', 18), t(peeking ? 'study.hide' : 'study.peek')),
+          peekCount ? h('span', { class: 'small muted' }, t('study.peekCount', { count: peekCount })) : null));
+    }
+
+    // 상태(재생·대기·완료)
+    const last = stepIndex === steps.length - 1;
+    if (!runnable) statusBox.replaceChildren();
+    else if (st.phase === 'waiting') {
+      statusBox.replaceChildren(h('div', { class: 'wait' },
+        h('div', { class: 'count' }, (st.remainingMs / 1000).toFixed(1), h('span', null, t('study.sec'))),
+        h('div', { class: 'wait-text' },
+          h('strong', null, t(show ? 'study.readNow' : 'study.speakNow')),
+          h('span', { class: 'small muted' }, t('study.waitFormula', { voice: (st.voiceMs / 1000).toFixed(1), factor: s.settings.waitFactor.toFixed(1) }))),
+        st.recording ? h('span', { class: 'rec' }, t('study.recording')) : null));
+    } else if (st.phase === 'done') {
+      statusBox.replaceChildren(h('div', { class: 'done-box' },
+        h('strong', null, last ? t('study.allDone') : t('study.stepDone')),
+        h('span', { class: 'small muted' }, last ? t('study.allDoneBody') : getSetting('learning.autoNextStep') ? t('study.autoNext') : ''),
+        h('div', { class: 'row', style: 'gap: 8px; flex-wrap: wrap; justify-content: center' },
+          h('button', { class: 'btn', onClick: () => goStep(stepIndex) }, t('study.againStep')),
+          last
+            ? [h('a', { class: 'btn', href: `#/study/${contentId}/restart` }, t('study.againAll')), h('a', { class: 'btn primary', href: listHref }, t('study.toList'))]
+            : h('button', { class: 'btn primary', onClick: () => goStep(stepIndex + 1) }, t('study.nextStep'), ' ›'))));
+    } else {
+      const msg = { playing: 'study.listening', ready: 'study.ready', paused: 'study.paused', idle: 'study.idle' }[st.phase];
+      statusBox.replaceChildren(h('p', { class: 'muted', style: 'margin: 0; text-align: center' }, t(msg)));
+    }
+
+    // 녹음 옵션·다시 듣기
+    const fields = type.fields;
+    const url = recordUrls.get(st.unit);
+    replaceChildren(extras,
+      runnable && fields.includes('record') && recorder.supported ? h('label', { class: 'toggle' }, t('study.recordToggle'),
+        h('input', { type: 'checkbox', checked: recordOn, onChange: (e) => { recordOn = e.target.checked; } })) : null,
+      url ? h('button', { class: 'btn', onClick: () => { new Audio(url).play().catch(() => {}); } }, icon('play', 18), t('study.playRecording')) : null);
+
+    // 버튼 상태
+    const playing = st.phase === 'playing' || st.phase === 'waiting';
+    playIcon.replaceChildren(icon(playing ? 'pause' : 'play', 26));
+    playBtn.setAttribute('aria-label', t(playing ? 'player.pause' : 'player.play'));
+    controls.hidden = !runnable;
+    prevBtn.disabled = st.unit === 0 && st.phase !== 'done';
+    nextBtn.disabled = st.phase === 'done';
+    replayBtn.disabled = st.phase === 'done';
+    playBtn.disabled = false;
+    prevStepBtn.disabled = stepIndex === 0;
+    nextStepBtn.disabled = last;
+  }
+
+  const onKey = (e) => {
+    if (document.querySelector('.sheet-scrim, .panel-scrim')) return;
+    const tag = /** @type {HTMLElement} */ (e.target).tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (controls.hidden) return;
+    if (e.key === ' ' && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); userInput(); runner.toggle(); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); userInput(); runner.prev(); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); userInput(); runner.next(); }
+    else if (e.key === 'r' || e.key === 'R') { e.preventDefault(); userInput(); runner.replay(); }
+  };
+  document.addEventListener('keydown', onKey);
+
+  main.replaceChildren(h('div', { class: 'study' },
+    h('header', { class: 'study-head' },
+      h('div', { class: 'appbar' },
+        h('a', { class: 'icon-btn', href: listHref, 'aria-label': t('study.close') }, icon('close')),
+        titleEl),
+      h('div', { class: 'progress' }, h('div', { class: 'track' }, progressFill), progressText)),
+    stepStrip,
+    h('main', { class: 'study-main' }, textBox, statusBox, extras),
+    h('div', { class: 'study-foot' }, controls, h('div', { class: 'study-stepnav' }, prevStepBtn, nextStepBtn))));
+  goStep(stepIndex, startUnit, true);
+
+  return () => {
+    clearTimeout(autoTimer);
+    document.removeEventListener('keydown', onKey);
+    runner.dispose();
+    recordUrls.forEach((u) => URL.revokeObjectURL(u));
+    position.dispose();
+  };
+}

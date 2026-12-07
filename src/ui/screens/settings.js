@@ -1,6 +1,6 @@
 /**
- * 설정(SRS-SYS-010): 화면·음성·뷰어 그룹. 변경은 즉시 적용·저장된다(SRS-REL-008).
- * 학습·저장·API 그룹은 해당 기능 구현 단계에서 추가한다.
+ * 설정(SRS-SYS-010): 화면·음성·뷰어·학습 그룹. 변경은 즉시 적용·저장된다(SRS-REL-008).
+ * 저장·API 그룹은 해당 기능 구현 단계에서 추가한다.
  */
 import { h } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
@@ -91,8 +91,13 @@ export async function renderSettings(main) {
     h('label', { class: 'toggle' }, t('settings.autoScroll'),
       h('input', { type: 'checkbox', checked: getSetting('viewer.autoScroll'), onChange: (e) => setSetting('viewer.autoScroll', e.target.checked) })));
 
+  // ---------- 학습 ----------
+  const learning = group('settings.learning', 'learning', rerender,
+    h('label', { class: 'toggle' }, t('settings.autoNextStep'),
+      h('input', { type: 'checkbox', checked: getSetting('learning.autoNextStep'), onChange: (e) => setSetting('learning.autoNextStep', e.target.checked) })));
+
   main.replaceChildren(
     appBar({ title: t('settings.title'), root: true, actions: [h('span', { class: 'status-dot', style: 'padding-right: 8px' }, t('settings.autosave'))] }),
-    h('div', { class: 'page' }, display, voice, viewer, h('p', { class: 'small muted', style: 'margin: 0' }, t('settings.more'))),
+    h('div', { class: 'page' }, display, voice, viewer, learning, h('p', { class: 'small muted', style: 'margin: 0' }, t('settings.more'))),
   );
 }

@@ -1,0 +1,91 @@
+/**
+ * 편집 모드 콘텐츠 목록(SRS-CNT-014): 유형·상태·단계 수·수정일, 새 콘텐츠·편집·복제·삭제(SRS-CNT-001/013, SRS-DAT-008).
+ */
+import { h } from '../../core/dom.js';
+import { t } from '../../core/i18n.js';
+import { navigate } from '../../core/router.js';
+import { loadPackageText } from '../../document/index.js';
+import { listContents, createContent, duplicateContent, deleteContent } from '../../learning/index.js';
+import { appBar } from '../components/shell.js';
+import { icon } from '../components/icons.js';
+import { openSheet, toast, confirmDialog } from '../components/feedback.js';
+
+export const fmtDate = (iso) => new Date(iso).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' });
+
+/**
+ * @param {HTMLElement} main
+ * @param {string} packageId
+ */
+export async function renderContentList(main, packageId) {
+  const ctx = await loadPackageText(packageId);
+  if (!ctx) { main.replaceChildren(appBar({ title: t('viewer.notFound'), back: '#/' })); return; }
+  const rerender = () => renderContentList(main, packageId);
+  const items = await listContents(packageId);
+
+  async function create() {
+    openSheet({
+      title: t('content.new'),
+      items: ['recitation', 'quiz'].map((type) => ({
+        label: t(`content.type.${type}`), desc: t(`content.typeDesc.${type}`), icon: icon(type === 'quiz' ? 'check' : 'recite', 22),
+        onSelect: async () => {
+          try {
+            const comp = await createContent({ packageId, type, name: t(`content.defaultName.${type}`, { n: items.length + 1 }) });
+            navigate(`/content/${comp.content.id}/edit`);
+          } catch (err) { toast(err.key ? t(err.key, err.params) : t('error.save')); }
+        },
+      })),
+    });
+  }
+
+  function menu(it) {
+    openSheet({
+      title: it.content.name,
+      items: [
+        { label: t('content.edit'), icon: icon('edit', 20), onSelect: () => navigate(`/content/${it.content.id}/edit`) },
+        { label: t('content.duplicate'), onSelect: async () => {
+          try {
+            await duplicateContent(it.content.id, t('content.copySuffix'), ctx.order);
+            toast(t('content.duplicated'));
+            rerender();
+          } catch (err) { toast(err.key ? t(err.key, err.params) : t('error.save')); }
+        } },
+        { label: t('content.delete'), onSelect: async () => {
+          const ok = await confirmDialog({ title: t('content.deleteTitle', { name: it.content.name }), body: t('content.deleteBody'), confirmLabel: t('content.delete'), danger: true });
+          if (!ok) return;
+          await deleteContent(it.content.id);
+          toast(t('content.deleted'));
+          rerender();
+        } },
+      ],
+    });
+  }
+
+  const card = (it) => {
+    const c = it.content;
+    const status = c.status === 'draft' ? 'draft' : it.draft ? 'editing' : 'done';
+    return h('article', { class: 'card content-card' + (status === 'draft' ? ' is-draft' : '') },
+      h('a', { class: 'content-main', href: `#/content/${c.id}/edit` },
+        h('span', { class: 'content-name' }, c.name),
+        h('span', { class: 'row', style: 'gap: 6px; flex-wrap: wrap' },
+          h('span', { class: 'chip' }, t(`content.type.${c.content_type}`)),
+          h('span', { class: 'chip ' + (status === 'done' ? 'ok' : 'warn') }, t(`content.status.${status}`))),
+        h('span', { class: 'muted small' }, t(c.content_type === 'quiz' ? 'content.metaQuiz' : 'content.meta', { steps: it.stepIds.length, sentences: it.sentenceCount, date: fmtDate((it.draft || c).updated_at) }))),
+      h('button', { class: 'icon-btn', 'aria-label': t('content.menu', { name: c.name }), onClick: () => menu(it) }, icon('more', 22)));
+  };
+
+  main.replaceChildren(
+    appBar({
+      title: t('mode.edit'), sub: ctx.doc.title, back: `#/doc/${ctx.doc.id}`,
+      actions: [h('a', { class: 'btn ghost small-btn', href: `#/pkg/${packageId}/learn` }, t('mode.learn'))],
+    }),
+    items.length
+      ? h('section', { class: 'page', 'aria-labelledby': 'cl-h' },
+        h('h2', { id: 'cl-h', class: 'section-title' }, t('content.list'), ' ', h('span', { class: 'muted' }, items.length)),
+        items.map(card),
+        h('p', { class: 'small muted', style: 'margin: 0' }, t('content.listHint')))
+      : h('div', { class: 'empty page' },
+        h('h2', null, t('content.empty.title')),
+        h('p', { class: 'muted', style: 'margin: 0' }, t('content.empty.body'))),
+    h('button', { class: 'fab', onClick: create }, icon('plus', 20), t('content.new')),
+  );
+}

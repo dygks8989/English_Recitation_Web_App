@@ -7,6 +7,14 @@ import { openDb, promisify, STORES } from './db.js';
 /** UUID v4 기본키(SRS-DAT-002). */
 export const newId = () => crypto.randomUUID();
 
+/**
+ * 도메인 오류. 화면은 key·params로 ko.json 메시지를 찾는다(SRS-SYS-007).
+ */
+export class KeyedError extends Error {
+  /** @param {string} key @param {Record<string, any>} [params] */
+  constructor(key, params) { super(key); this.key = key; this.params = params; }
+}
+
 /** ISO 시각 문자열. */
 export const now = () => new Date().toISOString();
 

@@ -1,7 +1,7 @@
 /**
  * document 모듈 공개 인터페이스: 원문 등록·구조화·조회.
  */
-import { transaction, getAll, get, newId, now, promisify, STORES } from '../data/index.js';
+import { transaction, getAll, get, newId, now, promisify, KeyedError, STORES } from '../data/index.js';
 import { normalizeWhitespace, splitParagraphs } from './normalize.js';
 import { splitSentences } from './segment.js';
 
@@ -47,11 +47,6 @@ export function validateRegistration(input) {
     if ((input[k] || '').length > LIMITS[k]) return { key: 'register.err.field', params: { field: k, max: LIMITS[k] } };
   }
   return null;
-}
-
-/** 검증 결과를 담은 오류. 화면은 err.key로 메시지를 찾는다. */
-class KeyedError extends Error {
-  constructor(key, params) { super(key); this.key = key; this.params = params; }
 }
 
 /**
@@ -140,4 +135,29 @@ export async function saveReadingPosition(documentId, sentenceId) {
     pkg.last_studied_at = now();
     await promisify(os.put(pkg));
   });
+}
+
+/**
+ * 학습 패키지 조회.
+ * @param {string} packageId
+ */
+export async function getPackage(packageId) {
+  return (await get(STORES.packages, packageId)) || null;
+}
+
+/**
+ * 패키지와 원문 구조를 함께 읽는다(콘텐츠 편집·학습 화면용).
+ * @param {string} packageId
+ * @returns {Promise<{ pkg: any, doc: any, sentences: any[], order: Map<string, number>, byId: Map<string, any> } | null>}
+ */
+export async function loadPackageText(packageId) {
+  const pkg = await getPackage(packageId);
+  if (!pkg) return null;
+  const data = await loadDocument(pkg.document_id);
+  if (!data) return null;
+  return {
+    pkg, doc: data.doc, sentences: data.sentences,
+    order: new Map(data.sentences.map((s, i) => [s.id, i])),
+    byId: new Map(data.sentences.map((s) => [s.id, s])),
+  };
 }

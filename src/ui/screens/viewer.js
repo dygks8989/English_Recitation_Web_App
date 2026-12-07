@@ -11,6 +11,8 @@ import { AutoSaver, getSetting, setSetting } from '../../data/index.js';
 import { appBar } from '../components/shell.js';
 import { icon } from '../components/icons.js';
 import { openSheet, toast } from '../components/feedback.js';
+import { setViewerSelection } from '../selection.js';
+import { openRecitationEntry } from './recitationEntry.js';
 
 const RATES = [0.5, 0.7, 0.8, 0.9, 1.0, 1.2, 1.5, 2.0];
 
@@ -60,6 +62,7 @@ export async function renderViewer(main, documentId) {
   const selbar = h('div', { class: 'selbar', hidden: true },
     selText,
     h('button', { class: 'btn', style: 'min-height: 36px; padding: 0 12px', onClick: () => playSelection() }, icon('play', 16), t('viewer.play')),
+    h('button', { class: 'btn', style: 'min-height: 36px; padding: 0 12px', disabled: !pkg, onClick: () => openEntry() }, icon('recite', 16), t('viewer.recitation')),
     h('button', { class: 'icon-btn', 'aria-label': t('viewer.clear'), onClick: () => clearSelection() }, icon('close', 20)));
   const status = h('span', { class: 'sub' });
 
@@ -105,6 +108,7 @@ export async function renderViewer(main, documentId) {
   }
 
   function paint() {
+    setViewerSelection(documentId, sortedSelection().map((i) => sentences[i].id));
     spans.forEach((el, i) => {
       el.classList.toggle('sel', selection.has(i));
       el.classList.toggle('now', i === playingIdx);
@@ -116,6 +120,11 @@ export async function renderViewer(main, documentId) {
     progressText.textContent = `${current + 1}/${total}`;
     trackFill.style.width = pct + '%';
     rateBtn.textContent = `${Number(getSetting('voice.rate')).toFixed(1)}×`;
+  }
+
+  /** "암송 콘텐츠" 진입(SRS-CNT-014). 선택 문장은 편집 모드의 새 단계에 미리 채워진다. */
+  function openEntry() {
+    if (pkg) openRecitationEntry({ pkg, title: doc.title, selectionCount: selection.size });
   }
 
   function clearSelection() { selection = new Set(); anchor = null; mode = 'normal'; paint(); }
@@ -207,7 +216,8 @@ export async function renderViewer(main, documentId) {
   document.addEventListener('keydown', onKey);
 
   main.replaceChildren(
-    h('div', { class: 'viewer' }, appBar({ title: doc.title, sub: status, back: '#/' }), selbar, reader),
+    h('div', { class: 'viewer' }, appBar({ title: doc.title, sub: status, back: '#/',
+      actions: [h('button', { class: 'icon-btn', 'aria-label': t('viewer.recitation'), disabled: !pkg, onClick: () => openEntry() }, icon('recite'))] }), selbar, reader),
     playerbar,
   );
   paint();

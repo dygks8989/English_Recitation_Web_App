@@ -4,7 +4,7 @@
  */
 
 export const DB_NAME = 'recitation';
-export const DB_VERSION = 1;
+export const DB_VERSION = 2;
 
 /** 저장소 이름 상수. 데이터 사전(SRS 5장) 엔터티와 1:1. */
 export const STORES = Object.freeze({
@@ -13,6 +13,12 @@ export const STORES = Object.freeze({
   sentences: 'sentences',
   packages: 'packages',
   settings: 'settings',
+  contents: 'contents',
+  contentSentences: 'content_sentences',
+  contentSteps: 'content_steps',
+  stepSentences: 'step_sentences',
+  learningHistory: 'learning_history',
+  fileMeta: 'file_meta',
 });
 
 /**
@@ -32,6 +38,24 @@ function upgrade(db, oldVersion) {
     k.createIndex('document_id', 'document_id', { unique: true });
     k.createIndex('updated_at', 'updated_at');
     db.createObjectStore(STORES.settings, { keyPath: 'key' });
+  }
+  if (oldVersion < 2) {
+    // 학습 콘텐츠(SRS-CNT). 연결 테이블은 [부모 ID, 순번] 복합키라 부모 단위 범위 삭제가 쉽다.
+    const c = db.createObjectStore(STORES.contents, { keyPath: 'id' });
+    c.createIndex('package_id', 'package_id');
+    c.createIndex('draft_of', 'draft_of');
+    const cs = db.createObjectStore(STORES.contentSentences, { keyPath: ['content_id', 'order_no'] });
+    cs.createIndex('content_id', 'content_id');
+    cs.createIndex('sentence_id', 'sentence_id');
+    db.createObjectStore(STORES.contentSteps, { keyPath: 'id' }).createIndex('content_id', 'content_id');
+    const ss = db.createObjectStore(STORES.stepSentences, { keyPath: ['step_id', 'order_no'] });
+    ss.createIndex('step_id', 'step_id');
+    ss.createIndex('sentence_id', 'sentence_id');
+    const lh = db.createObjectStore(STORES.learningHistory, { keyPath: 'id' });
+    lh.createIndex('content_id', 'content_id');
+    lh.createIndex('target_id', 'target_id');
+    lh.createIndex('started_at', 'started_at');
+    db.createObjectStore(STORES.fileMeta, { keyPath: 'id' }).createIndex('owner_id', 'owner_id');
   }
 }
 

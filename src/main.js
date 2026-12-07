@@ -12,6 +12,10 @@ import { renderRegister } from './ui/screens/register.js';
 import { renderViewer } from './ui/screens/viewer.js';
 import { renderSettings } from './ui/screens/settings.js';
 import { renderPlaceholder } from './ui/screens/placeholder.js';
+import { renderContentList } from './ui/screens/contentList.js';
+import { renderLearnList } from './ui/screens/learnList.js';
+import { renderEditor } from './ui/screens/editor.js';
+import { renderStudy } from './ui/screens/study.js';
 
 const TOKENS_KEY = 'recitation.themeTokens';
 
@@ -49,6 +53,10 @@ async function main() {
     { pattern: '/', render: () => { shell.setTab('library'); return renderLibrary(el); } },
     { pattern: '/register', render: () => { shell.setTab(null); return renderRegister(el); } },
     { pattern: '/doc/:id', render: (p) => { shell.setTab(null); return renderViewer(el, p.id); } },
+    { pattern: '/pkg/:id/edit', render: (p) => { shell.setTab(null); return renderContentList(el, p.id); } },
+    { pattern: '/pkg/:id/learn', render: (p) => { shell.setTab(null); return renderLearnList(el, p.id); } },
+    { pattern: '/content/:id/edit', render: (p) => { shell.setTab(null); return renderEditor(el, p.id); } },
+    { pattern: '/study/:id/:from', render: (p) => { shell.setTab(null); return renderStudy(el, p.id, p.from); } },
     { pattern: '/settings', render: () => { shell.setTab('settings'); return renderSettings(el); } },
     { pattern: '/words', render: () => { shell.setTab('words'); renderPlaceholder(el, 'nav.words', 'placeholder.words'); } },
     { pattern: '/review', render: () => { shell.setTab('review'); renderPlaceholder(el, 'nav.review', 'placeholder.review'); } },

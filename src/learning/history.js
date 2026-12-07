@@ -1,0 +1,70 @@
+/**
+ * 학습 이력 생성(SRS-STA-001, SRS-LRN-005/006/009, SRS-DAT-010).
+ */
+import { newId } from '../data/index.js';
+
+/** 무입력 구간 기준(SRS-STA-001): 5분 이상 활동이 없으면 그 구간을 학습 시간에서 뺀다. */
+export const IDLE_LIMIT_MS = 5 * 60 * 1000;
+
+/**
+ * 순수 학습 시간 측정기. 사용자 입력·재생 진행 같은 활동마다 mark()를 부른다.
+ * 직전 활동과의 간격이 5분 미만이면 더하고, 5분 이상이면 그 구간 전체를 뺀다.
+ */
+export class ActivityClock {
+  /** @param {() => number} [nowFn] */
+  constructor(nowFn = () => Date.now()) {
+    this.nowFn = nowFn;
+    this.reset();
+  }
+
+  /** 측정 다시 시작. */
+  reset() {
+    this.last = this.nowFn();
+    this.activeMs = 0;
+  }
+
+  /** 활동 기록. */
+  mark() {
+    const t = this.nowFn();
+    const d = t - this.last;
+    if (d > 0 && d < IDLE_LIMIT_MS) this.activeMs += d;
+    this.last = t;
+  }
+
+  /** 누적 순수 학습 시간(초). */
+  get activeSeconds() { return Math.round(this.activeMs / 1000); }
+}
+
+/**
+ * 단계 완료 시 이력 레코드를 만든다.
+ * - 학습 단위 "문장별": 문장마다 1건(SRS-LRN-006), "묶음": 1건(SRS-LRN-005).
+ * - 대상 텍스트·콘텐츠명 스냅샷을 함께 저장해 이후 수정·삭제와 무관하게 조회 결과가 같다(SRS-DAT-010).
+ * @param {{ content: { id: string, name: string }, step: { id: string, step_type: string, settings: any },
+ *           sentences: { id: string, text: string }[], startedAt: string, endedAt: string, activeSeconds: number,
+ *           round: number, peekCount: number, recordings: { fileId: string, sentenceIds: string[] }[] }} p
+ * @returns {any[]}
+ */
+export function buildHistoryRecords(p) {
+  const base = {
+    content_id: p.content.id, step_id: p.step.id, method: p.step.step_type, content_name_snapshot: p.content.name,
+    started_at: p.startedAt, ended_at: p.endedAt, score: null,
+  };
+  const result = (ids) => ({
+    round: p.round, repeat: p.step.settings.repeat, peek_count: p.peekCount,
+    recordings: p.recordings.filter((r) => r.sentenceIds.some((s) => ids.includes(s))).map((r) => r.fileId),
+  });
+  if (p.step.settings.unit === 'bundle' || p.sentences.length <= 1) {
+    const ids = p.sentences.map((s) => s.id);
+    return [{
+      ...base, id: newId(), target_type: p.sentences.length === 1 ? 'sentence' : 'sentences', target_id: p.sentences.length === 1 ? ids[0] : p.step.id,
+      target_ids: ids, target_snapshot: p.sentences.map((s) => s.text).join(' '), active_seconds: p.activeSeconds, result_json: result(ids),
+    }];
+  }
+  // 문장별: 학습 시간을 문장 수로 나눠 배분한다(합계 보존).
+  const n = p.sentences.length;
+  const per = Math.floor(p.activeSeconds / n);
+  return p.sentences.map((s, i) => ({
+    ...base, id: newId(), target_type: 'sentence', target_id: s.id, target_ids: [s.id], target_snapshot: s.text,
+    active_seconds: per + (i < p.activeSeconds - per * n ? 1 : 0), result_json: result([s.id]),
+  }));
+}

@@ -6,6 +6,7 @@ import { t } from '../../core/i18n.js';
 import { listPackages } from '../../document/index.js';
 import { appBar } from '../components/shell.js';
 import { icon } from '../components/icons.js';
+import { openRecitationEntry } from './recitationEntry.js';
 
 const fmtDate = (iso) => new Date(iso).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' });
 
@@ -15,9 +16,11 @@ export async function renderLibrary(main) {
   const list = items.length
     ? h('section', { class: 'page', 'aria-labelledby': 'pk-h' },
       h('h2', { id: 'pk-h', class: 'section-title' }, t('library.packages'), ' ', h('span', { class: 'muted' }, items.length)),
-      items.map(({ pkg, doc }) => h('a', { class: 'card card-link', href: `#/doc/${doc.id}` },
-        h('span', { style: 'font-family: var(--font-read); font-size: 17px; font-weight: 600' }, pkg.name),
-        h('span', { class: 'muted small' }, t('library.meta', { count: doc.sentence_count, date: fmtDate(pkg.last_studied_at || pkg.updated_at) })),
+      items.map(({ pkg, doc }) => h('article', { class: 'card pkg-card' },
+        h('a', { class: 'card-link', href: `#/doc/${doc.id}` },
+          h('span', { style: 'font-family: var(--font-read); font-size: 17px; font-weight: 600' }, pkg.name),
+          h('span', { class: 'muted small' }, t('library.meta', { count: doc.sentence_count, date: fmtDate(pkg.last_studied_at || pkg.updated_at) }))),
+        h('button', { class: 'btn small-btn', onClick: () => openRecitationEntry({ pkg, title: doc.title }) }, icon('recite', 18), t('viewer.recitation')),
       )))
     : h('div', { class: 'empty page' },
       h('h2', null, t('library.empty.title')),

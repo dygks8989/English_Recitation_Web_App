@@ -31,9 +31,20 @@ export function matchRoute(pattern, path) {
  */
 export function startRouter(routes, opt = {}) {
   let cleanup = null;
+  let current = null;
+  let restoring = false;
   async function go() {
     const path = location.hash.replace(/^#/, '') || '/';
+    if (restoring) { restoring = false; return; }
     if (opt.beforeLeave) await opt.beforeLeave();
+    // 이탈 확인(SRS-CNT-011): 거부하면 이전 주소로 되돌리고 화면을 유지한다.
+    if (leaveGuard && current !== null && !(await leaveGuard())) {
+      restoring = true;
+      location.replace('#' + current);
+      return;
+    }
+    leaveGuard = null;
+    current = path;
     if (typeof cleanup === 'function') cleanup();
     cleanup = null;
     for (const r of routes) {
@@ -45,6 +56,15 @@ export function startRouter(routes, opt = {}) {
   addEventListener('hashchange', go);
   go();
 }
+
+/** @type {(() => Promise<boolean>) | null} */
+let leaveGuard = null;
+
+/**
+ * 현재 화면의 이탈 확인 함수를 등록한다. false를 돌려주면 이동을 취소한다. 화면이 바뀌면 자동 해제된다.
+ * @param {(() => Promise<boolean>) | null} fn
+ */
+export function setLeaveGuard(fn) { leaveGuard = fn; }
 
 /** 화면 이동. */
 export const navigate = (path) => { location.hash = path; };

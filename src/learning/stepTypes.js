@@ -1,0 +1,105 @@
+/**
+ * 단계 유형 9종(SRS-CNT-008)과 단계별 조건(SRS-CNT-009)을 데이터로 정의한다.
+ *
+ * 각 유형의 흐름 속성:
+ * - showText: 원문 표시 기본값(조건 showText로 바꿀 수 있다)
+ * - wait: 문장(또는 묶음) 재생 후 따라 읽기 대기를 두는지(대기 = 실제 음성 길이 × waitFactor)
+ * - autoAdvance: 대기 후 다음 문장으로 자동 진행하는지(false면 사용자가 "다음 문장"을 누른다)
+ * - evaluate: 평가 방식(null | 'speak' | 'write' | 'blank'). 평가형은 S3·S4에서 실행기를 붙인다.
+ * - runnable: 이번 스프린트에서 학습 실행 가능 여부
+ * - fields: 편집 화면에 보이는 조건 항목
+ */
+
+/** 조건 기본값(SRS-CNT-009, 파라미터 P-10/P-11/P-13). repeat 0 = 무한. */
+export const BASE_SETTINGS = Object.freeze({
+  repeat: 1,
+  rate: 1.0,
+  gapMs: 300,
+  unit: 'sentence', // sentence(문장별) | bundle(묶음)
+  passRate: 80,
+  blanks: { count: 3, difficulty: 'mid' }, // difficulty: low | mid | high
+  showText: true,
+  waitFactor: 1.5,
+  record: false,
+  hints: { firstWord: false, listenOnce: false },
+});
+
+/** 조건 항목 10종. */
+export const SETTING_FIELDS = Object.freeze(['repeat', 'rate', 'gapMs', 'unit', 'passRate', 'blanks', 'showText', 'waitFactor', 'record', 'hints']);
+
+const LISTEN = ['repeat', 'rate', 'gapMs', 'unit', 'showText'];
+const FOLLOW = ['repeat', 'rate', 'gapMs', 'unit', 'showText', 'waitFactor', 'record'];
+const SPEAK = ['repeat', 'rate', 'unit', 'passRate', 'showText', 'record', 'hints'];
+
+/**
+ * @typedef {{ id: string, no: number, group: 'listen'|'follow'|'recite', showText: boolean, wait: boolean, autoAdvance: boolean,
+ *             evaluate: null|'speak'|'write'|'blank', runnable: boolean, fields: string[], defaults: Record<string, any> }} StepType
+ */
+
+/** @type {readonly StepType[]} */
+export const STEP_TYPES = Object.freeze([
+  { id: 'see_listen', no: 1, group: 'listen', showText: true, wait: false, autoAdvance: true, evaluate: null, runnable: true, fields: LISTEN, defaults: { unit: 'bundle' } },
+  { id: 'listen_only', no: 2, group: 'listen', showText: false, wait: false, autoAdvance: true, evaluate: null, runnable: true, fields: LISTEN, defaults: { unit: 'bundle', showText: false } },
+  { id: 'see_repeat', no: 3, group: 'follow', showText: true, wait: true, autoAdvance: true, evaluate: null, runnable: true, fields: FOLLOW, defaults: {} },
+  { id: 'listen_repeat', no: 4, group: 'follow', showText: false, wait: true, autoAdvance: false, evaluate: null, runnable: true, fields: FOLLOW, defaults: { showText: false } },
+  { id: 'chain_speak', no: 5, group: 'follow', showText: false, wait: true, autoAdvance: true, evaluate: null, runnable: true, fields: FOLLOW, defaults: { showText: false } },
+  { id: 'range_recite', no: 6, group: 'recite', showText: false, wait: false, autoAdvance: true, evaluate: 'speak', runnable: false, fields: SPEAK, defaults: { unit: 'bundle', showText: false, record: true } },
+  { id: 'first_word', no: 7, group: 'recite', showText: false, wait: false, autoAdvance: true, evaluate: 'speak', runnable: false, fields: SPEAK, defaults: { showText: false, record: true, hints: { firstWord: true, listenOnce: false } } },
+  { id: 'write_recite', no: 8, group: 'recite', showText: false, wait: false, autoAdvance: true, evaluate: 'write', runnable: false, fields: ['repeat', 'rate', 'unit', 'passRate', 'showText', 'hints'], defaults: { showText: false } },
+  { id: 'fill_blank', no: 9, group: 'recite', showText: true, wait: false, autoAdvance: true, evaluate: 'blank', runnable: false, fields: ['repeat', 'unit', 'passRate', 'blanks', 'showText'], defaults: {} },
+]);
+
+const BY_ID = new Map(STEP_TYPES.map((x) => [x.id, x]));
+
+/**
+ * 유형 조회.
+ * @param {string} id
+ * @returns {StepType}
+ */
+export function getStepType(id) {
+  const x = BY_ID.get(id);
+  if (!x) throw new Error('unknown step type ' + id);
+  return x;
+}
+
+/**
+ * 유형의 조건 기본값(공통 기본값 위에 유형별 기본값을 덮는다).
+ * @param {string} typeId
+ */
+export function defaultSettings(typeId) {
+  const d = getStepType(typeId).defaults;
+  return structuredClone({ ...BASE_SETTINGS, ...d, blanks: { ...BASE_SETTINGS.blanks, ...d.blanks }, hints: { ...BASE_SETTINGS.hints, ...d.hints } });
+}
+
+const clamp = (v, lo, hi, dflt) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : dflt;
+};
+
+/**
+ * 조건값을 허용 범위로 보정한다(SRS-CNT-009 범위). 빠진 항목은 유형 기본값으로 채운다.
+ * @param {string} typeId
+ * @param {Record<string, any>} [s]
+ */
+export function normalizeSettings(typeId, s = {}) {
+  const d = defaultSettings(typeId);
+  const blankDiff = ['low', 'mid', 'high'];
+  return {
+    repeat: Math.round(clamp(s.repeat, 0, 99, d.repeat)),
+    rate: Math.round(clamp(s.rate, 0.5, 2.0, d.rate) * 10) / 10,
+    gapMs: Math.round(clamp(s.gapMs, 0, 3000, d.gapMs)),
+    unit: s.unit === 'bundle' || s.unit === 'sentence' ? s.unit : d.unit,
+    passRate: Math.round(clamp(s.passRate, 0, 100, d.passRate)),
+    blanks: {
+      count: Math.round(clamp(s.blanks?.count, 1, 10, d.blanks.count)),
+      difficulty: blankDiff.includes(s.blanks?.difficulty) ? s.blanks.difficulty : d.blanks.difficulty,
+    },
+    showText: typeof s.showText === 'boolean' ? s.showText : d.showText,
+    waitFactor: Math.round(clamp(s.waitFactor, 1.0, 3.0, d.waitFactor) * 10) / 10,
+    record: typeof s.record === 'boolean' ? s.record : d.record,
+    hints: {
+      firstWord: typeof s.hints?.firstWord === 'boolean' ? s.hints.firstWord : d.hints.firstWord,
+      listenOnce: typeof s.hints?.listenOnce === 'boolean' ? s.hints.listenOnce : d.hints.listenOnce,
+    },
+  };
+}

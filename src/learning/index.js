@@ -1,0 +1,15 @@
+/**
+ * learning 모듈 공개 인터페이스(SRS-SYS-009): 학습 콘텐츠 구성·저장, 단계 실행, 학습 이력.
+ * 다른 모듈은 이 파일만 import한다.
+ */
+export { STEP_TYPES, SETTING_FIELDS, BASE_SETTINGS, getStepType, defaultSettings, normalizeSettings } from './stepTypes.js';
+export {
+  CONTENT_LIMITS, CONTENT_TYPES, newComposition, newStep, addStep, moveItem, duplicateStep, splitStep, rangeIds,
+  contentSentenceIds, validateComposition, hasDuplicateName, draftFrom, duplicateComposition, formatRanges,
+} from './compose.js';
+export {
+  loadComposition, loadEditable, createContent, saveDraft, commitComposition, deleteContent, duplicateContent,
+  listContents, saveProgress, addHistory, listHistory,
+} from './store.js';
+export { StepRunner, WAIT_TICK_MS } from './runner.js';
+export { ActivityClock, buildHistoryRecords, IDLE_LIMIT_MS } from './history.js';

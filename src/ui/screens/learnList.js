@@ -1,0 +1,84 @@
+/**
+ * 학습 모드 콘텐츠 선택(SRS-CNT-015): 완료 콘텐츠만 암송/퀴즈 탭으로 보여 준다.
+ * 콘텐츠를 고르면 단계 목록과 "이어하기"(진행 기록이 있을 때)·"처음부터"를 표시한다(SRS-LRN-010).
+ */
+import { h } from '../../core/dom.js';
+import { t } from '../../core/i18n.js';
+import { loadPackageText } from '../../document/index.js';
+import { listContents, loadComposition } from '../../learning/index.js';
+import { appBar } from '../components/shell.js';
+import { icon } from '../components/icons.js';
+import { stepName, targetLabel } from '../components/steps.js';
+import { fmtDate } from './contentList.js';
+
+/** 마지막 탭 기억(화면 간). */
+let lastTab = 'recitation';
+
+/**
+ * @param {HTMLElement} main
+ * @param {string} packageId
+ */
+export async function renderLearnList(main, packageId) {
+  const ctx = await loadPackageText(packageId);
+  if (!ctx) { main.replaceChildren(appBar({ title: t('viewer.notFound'), back: '#/' })); return; }
+  const done = (await listContents(packageId)).filter((x) => x.content.status === 'done');
+  const comps = new Map();
+  for (const x of done) comps.set(x.content.id, await loadComposition(x.content.id));
+  const byType = (type) => done.filter((x) => x.content.content_type === type)
+    .sort((a, b) => (b.content.progress?.updated_at || '').localeCompare(a.content.progress?.updated_at || '') || b.content.updated_at.localeCompare(a.content.updated_at));
+
+  let tab = lastTab;
+  /** @type {string | null} 펼친 콘텐츠 */
+  let open = byType(tab)[0]?.content.id ?? null;
+  const body = h('div', { class: 'page', role: 'tabpanel', id: 'll-panel' });
+  const tabs = h('div', { class: 'tabs', role: 'tablist', 'aria-label': t('mode.learn') });
+
+  function card(x) {
+    const c = x.content;
+    const comp = comps.get(c.id);
+    const steps = comp?.steps || [];
+    const p = c.progress;
+    const doneIds = new Set(p?.done_step_ids || []);
+    const doneCount = steps.filter((s) => doneIds.has(s.id)).length;
+    const isOpen = open === c.id;
+    const meta = c.content_type === 'quiz'
+      ? t('learn.metaQuiz', { date: p ? fmtDate(p.updated_at) : t('learn.never') })
+      : t('learn.meta', { steps: steps.length, sentences: x.sentenceCount, date: p ? fmtDate(p.updated_at) : t('learn.never') });
+    const resumeAt = p ? Math.min(p.step_index, steps.length - 1) + 1 : 0;
+    return h('article', { class: 'card learn-card' + (isOpen ? ' open' : '') },
+      h('button', { class: 'learn-head', 'aria-expanded': String(isOpen), onClick: () => { open = isOpen ? null : c.id; paint(); } },
+        h('span', { class: 'learn-title' }, h('span', { class: 'content-name' }, c.name), h('span', { class: 'muted small' }, meta)),
+        c.content_type === 'recitation' ? h('span', { class: 'chip' + (doneCount ? '' : ' plain') }, t('learn.progress', { done: doneCount, total: steps.length })) : null),
+      isOpen && c.content_type === 'recitation' ? [
+        h('ol', { class: 'learn-steps' }, steps.map((s, i) => h('li', { class: doneIds.has(s.id) ? 'done' : '' },
+          h('a', { href: `#/study/${c.id}/${i + 1}` },
+            h('span', { class: 'dot', 'aria-hidden': 'true' }, doneIds.has(s.id) ? icon('check', 14) : i + 1),
+            h('span', null, stepName(s), ' · ', h('span', { class: 'muted' }, targetLabel(s.sentence_ids, ctx.order))),
+            doneIds.has(s.id) ? h('span', { class: 'visually-hidden' }, t('learn.stepDone')) : null)))),
+        h('div', { class: 'row', style: 'gap: 8px' },
+          p ? h('a', { class: 'btn primary', style: 'flex: 1', href: `#/study/${c.id}/resume` }, t('learn.resume', { n: resumeAt })) : null,
+          h('a', { class: 'btn' + (p ? '' : ' primary'), style: 'flex: 1', href: `#/study/${c.id}/restart` }, t('learn.restart'))),
+      ] : null,
+      isOpen && c.content_type === 'quiz' ? h('p', { class: 'note' }, t('learn.quizSoon')) : null);
+  }
+
+  function paint() {
+    lastTab = tab;
+    tabs.replaceChildren(...['recitation', 'quiz'].map((type) => h('button', {
+      role: 'tab', 'aria-selected': String(tab === type), 'aria-controls': 'll-panel',
+      onClick: () => { tab = type; open = byType(type)[0]?.content.id ?? null; paint(); },
+    }, t(`content.type.${type}`), ' ', byType(type).length)));
+    const list = byType(tab);
+    body.replaceChildren(
+      ...(list.length ? list.map(card) : [h('div', { class: 'empty' },
+        h('h2', null, t('learn.empty')),
+        h('a', { class: 'btn', href: `#/pkg/${packageId}/edit` }, t('learn.goEdit')))]),
+      h('p', { class: 'small muted', style: 'margin: 0' }, t('learn.hint')));
+  }
+
+  main.replaceChildren(
+    appBar({ title: t('mode.learn'), sub: ctx.doc.title, back: `#/doc/${ctx.doc.id}`,
+      actions: [h('a', { class: 'btn ghost small-btn', href: `#/pkg/${packageId}/edit` }, t('mode.edit'))] }),
+    tabs, body);
+  paint();
+}

@@ -15,10 +15,11 @@ export const DEFAULTS = Object.freeze({
   'voice.volume': 1.0,
   'voice.gapMs': 300,
   'viewer.autoScroll': true,
+  'learning.autoNextStep': true, // 단계 완료 시 다음 단계 자동 진행(SRS-LRN-007)
 });
 
 /** 그룹 이름 목록(기본값 복원 단위). */
-export const GROUPS = ['display', 'voice', 'viewer'];
+export const GROUPS = ['display', 'voice', 'viewer', 'learning'];
 
 export const DISPLAY_MIRROR_KEY = 'recitation.display';
 
