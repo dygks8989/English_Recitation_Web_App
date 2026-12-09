@@ -9,7 +9,7 @@ const {
 } = require('docx');
 
 const SRC = __dirname;
-const OUT = path.join(SRC, '..', 'SRS_영어발음암송학습웹앱_v1.4.docx');
+const OUT = path.join(SRC, '..', 'SRS_영어발음암송학습웹앱_v1.5.docx');
 const FONT = '맑은 고딕';
 const DOC_TITLE = '영어 발음·암송 학습 웹 애플리케이션';
 
@@ -120,7 +120,7 @@ const LANDSCAPE_W = 16838 - 2 * 1134; // 14570
 
 function headerFooter() {
   return {
-    headers: { default: new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [run(`${DOC_TITLE} 소프트웨어 요구사항 명세서(SRS) v1.4`, { size: 16, color: '7F7F7F' })] })] }) },
+    headers: { default: new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [run(`${DOC_TITLE} 소프트웨어 요구사항 명세서(SRS) v1.5`, { size: 16, color: '7F7F7F' })] })] }) },
     footers: { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ children: ['- ', PageNumber.CURRENT, ' -'], font: FONT, size: 18 })] })] }) },
   };
 }
@@ -132,7 +132,7 @@ front.push(para(DOC_TITLE, { size: 40, bold: true, align: AlignmentType.CENTER, 
 front.push(para('소프트웨어 요구사항 명세서', { size: 48, bold: true, align: AlignmentType.CENTER, after: 120 }));
 front.push(para('(Software Requirements Specification, SRS)', { size: 24, align: AlignmentType.CENTER, after: 1600 }));
 front.push(table(['항목', '내용'], [
-  ['문서 버전', '1.4'],
+  ['문서 버전', '1.5'],
   ['작성일', '2026-12-07'],
   ['상위 문서', '시스템 요구사항 명세서(SSRS) v1.1'],
   ['문서 목적', 'SSRS 요구사항의 소프트웨어 수준 구체화, 정량적 합격 기준 정의 및 시험평가 기준 수립'],
@@ -147,6 +147,7 @@ front.push(table(['버전', '일자', '변경 내용', '작성'], [
   ['1.2', '2026-12-07', '콘텐츠 모델 개정: 콘텐츠 유형(암송/퀴즈), 단계 유형 9종, 단계 추가 순서·간편 순서 변경, 초안/완료 상태 도입(SRS-CNT-001/006~009/011~013 수정). 암송 콘텐츠 학습·편집 모드 선택, 학습 모드 콘텐츠 선택, 퀴즈 문항 유형 6종·자동 생성·직접 제작·풀이(SRS-CNT-014~019), 자동 저장(SRS-REL-008), 메인 테마 색(SRS-USA-006), 다크 모드(SRS-USA-007) 추가. 설정 화면 그룹에 화면 그룹 추가(SRS-SYS-010)', '개발팀'],
   ['1.3', '2026-12-07', '퀴즈 문항 유형에 다음 문장 잇기(쓰기·말하기 응답) 추가(SRS-CNT-016~018). 빈칸 형태(한 단어·연속 구간·분산·혼합) 정의 및 분산 복수 빈칸 직접 지정(SRS-BLK-002~004). 드래그로 숙어·구 검색, 숙어 표시 및 비숙어 직역 표시(SRS-DIC-008)', '개발팀'],
   ['1.4', '2026-12-09', '사전 공급자 확정: 기기 내장 영한 사전(오프라인)을 기본으로 하고 외부 사전 API·번역 어댑터로 보강(DEC-002, SRS-ITF-012 수정). 사전 결과 캐시 엔터티(DictCache) 추가. WordQuizResult에 세션·형식·정답 인정·재출제 회차 속성 추가', '개발팀'],
+  ['1.5', '2026-12-09', '무료 원칙 확정: 사용자 비용이 발생하는 유료 API 미사용. TTS·STT는 브라우저 내장 기능 기본 + 무료 기기 내 음성 모델 선택 다운로드(오프라인), 발음 평가는 무료 등급 온라인 API(본인 무료 키, 한도 초과 시 차단·과금 없음)로 한정(DEC-002~005·012, SRS-ITF-001/004/005/006/007/009/015 수정, SRS-ITF-016 추가, SRS-MP3-001/006·SPK-010·MNT-003·SEC-001/003/007·SYS-001/010·AUD-014 수정). VoiceModel 엔터티 추가', '개발팀'],
 ], [1000, 1500, 5638, 1500], { center: [0, 1, 3] }));
 front.push(gap());
 front.push(para('목차', { size: 28, bold: true, after: 120 }));
@@ -263,17 +264,17 @@ front.push(h(2, '3.1 설계 결정 확정 사항'));
 front.push(para('SSRS 14장의 설계 검토 항목(DEC-001~012)을 다음과 같이 확정한다. 확정 내용은 괄호 안의 SRS 요구사항으로 구체화되어 시험 대상이 된다.'));
 const decRows = [
   ['DEC-001', '실행 환경', '서버 없는 PWA. HTTPS 정적 호스팅으로 배포하고 모든 처리를 사용자 기기 브라우저에서 수행. Android Chrome 우선, PC Chrome/Edge 지원, iOS 미지원. SSRS CON-003의 로컬 백엔드 권장은 모바일 우선 요구로 채택하지 않으며, 그 목적(로컬 저장·API 키 보호)은 SRS-REL-007, SRS-SEC-001로 대체 충족'],
-  ['DEC-002', 'AI 처리 방식', '혼합 방식. 사용자가 입력한 본인 API 키로 클라우드 API를 브라우저에서 직접 호출하는 것을 기본으로 하고, 브라우저 내장 TTS·음성 인식을 대체(오프라인) 수단으로 제공. 공급자 추상화 인터페이스로 교체 가능. 단어 사전은 공개 라이선스 영한 사전 데이터를 앱에 내장해 오프라인 기본 공급자로 쓰고, 외부 사전 API·번역 어댑터는 보강용으로 사용(SRS-ITF-012)'],
-  ['DEC-003', 'TTS 공급자', 'en-US·en-GB·en-AU 각각 남녀 음성을 제공하는 클라우드 TTS(예: Microsoft Azure AI Speech)를 기본 어댑터로, 브라우저 Web Speech API를 대체 어댑터로 적용. 최종 공급자는 억양별 음성 2종 이상 지원을 계약 전 확인'],
-  ['DEC-004', 'STT 공급자', '영어 인식 정확도·비용·데이터 처리 정책을 기준으로 클라우드 STT(DEC-005와 동일 공급자 권장)를 기본, 브라우저 내장 인식을 대체로 적용'],
-  ['DEC-005', '발음 평가', '"암송 일치율"(내부 텍스트 비교 알고리즘)과 "발음 평가"(외부 발음 평가 API: 정확도·유창성·완전성·운율)를 별도 항목으로 구분. 발음 평가는 공급자 설정 시에만 활성'],
+  ['DEC-002', 'AI 처리 방식', '무료 원칙. 사용자에게 비용이 발생하는 유료 API는 사용하지 않는다. TTS·STT는 브라우저 내장 기능(Web Speech API)을 기본으로 하고, 무료 라이선스의 기기 내 음성 모델을 사용자가 선택해 한 번 내려받아 오프라인으로 쓴다(SRS-ITF-016). 발음 평가만 무료 등급 온라인 API를 사용자 본인 무료 키로 브라우저에서 직접 호출한다(DEC-005). SSRS의 외부 TTS·STT API 연동(IF-001~008)은 기기 내 모델 어댑터로 대체 충족한다. 공급자 추상화 인터페이스로 교체 가능. 단어 사전은 공개 라이선스 영한 사전 데이터를 앱에 내장해 오프라인 기본 공급자로 쓰고, 외부 사전 API·번역 어댑터는 보강용으로 사용(SRS-ITF-012)'],
+  ['DEC-003', 'TTS 공급자', '브라우저 Web Speech API를 기본 어댑터로 적용(Android는 OS 설정의 무료 오프라인 영어 음성 설치 안내). 상업 이용 제한이 없는 무료 라이선스의 기기 내 신경망 TTS 모델(예: Piper 계열 영어 음성)을 선택 다운로드 어댑터로 적용. 기기 내 모델이 없는 억양은 브라우저 음성으로 대체'],
+  ['DEC-004', 'STT 공급자', '브라우저 Web Speech API(실시간 인식, 브라우저에 따라 외부 서버 경유, 사용자 비용 없음)를 기본, 무료 라이선스의 기기 내 영어 음성 인식 모델(예: Whisper·Moonshine 계열 소형 모델)을 선택 다운로드 어댑터(녹음 파일 인식·오프라인)로 적용'],
+  ['DEC-005', '발음 평가', '"암송 일치율"(내부 텍스트 비교 알고리즘)과 "발음 평가"(외부 발음 평가 API: 정확도·유창성·완전성·운율)를 별도 항목으로 구분. 발음 평가는 무료 등급 온라인 API(예: Microsoft Azure AI Speech F0 — 월 무료 한도를 넘으면 요청이 거부될 뿐 과금되지 않음)에 사용자가 본인 무료 키를 등록한 경우에만 활성. 유료 등급·유료 공급자는 지원하지 않으며, 무료 등급에서 발음 평가가 제공되지 않는 것으로 확인되면 기능을 제외한다'],
   ['DEC-006', '파일 저장', 'DB 서버·SQLite를 사용하지 않음. 구조화 데이터는 브라우저 IndexedDB, 파일은 OPFS에 저장하고, 영구 저장 요청·사용량 감시·백업 파일 내보내기(다운로드·공유)로 브라우저 저장소 삭제 위험에 대응'],
   ['DEC-007', 'HWP 지원', 'HWPX만 지원. 구형 HWP는 미지원으로 처리하고 HWPX 변환 방법을 안내'],
   ['DEC-008', 'OCR', '본 버전 미적용. 이미지 기반 PDF를 감지하여 안내만 제공(SSRS 8단계에서 재검토)'],
   ['DEC-009', '녹음 파일 보존', '원본 녹음 보존을 기본으로 하고, 사용자가 "평가 결과만 보존" 또는 "n일 후 삭제"를 선택 가능'],
   ['DEC-010', '문장 수정 정책', '문장 ID를 유지한 채 개정 이력을 기록. 콘텐츠는 문장 ID 참조로 최신 텍스트를 사용하고, 학습 이력은 학습 시점 텍스트 스냅샷을 보존'],
   ['DEC-011', '학습 알고리즘', '숙련도 0~5 단계(일치율 95% 이상 +1, 80% 미만 −1) 및 숙련도별 고정 복습 간격(당일/1/3/7/14/30일) 적용'],
-  ['DEC-012', 'API 비용 관리', '공급자별 월간 사용량 집계 및 사용자 한도 설정 기능 적용(80% 경고, 100% 차단)'],
+  ['DEC-012', 'API 무료 한도 관리', '외부 API(발음 평가·온라인 사전) 월간 사용량 집계. 발음 평가는 공급자 무료 한도(월 5시간)를 앱 내부 한도 상한으로 적용(80% 경고, 100% 차단)'],
 ];
 for (const r of decRows) r.push(ssrsToSrs.get(r[0]).join(', '));
 front.push(table(['DEC ID', '검토 항목', '확정 내용', '반영 SRS'], decRows, [1000, 1300, 5138, 2200], { center: [0] }));
@@ -312,14 +313,14 @@ front.push(table(['No', '파라미터', '기본값', '설정 범위 / 기준', '
   ['P-14', '빈칸 개수', '설정값', '1~10개 또는 10~100%', 'SRS-BLK-003'],
   ['P-15', '최대 녹음 시간', '120초', '10~300초', 'SRS-SPK-002'],
   ['P-16', '무음 자동 종료', '−50dBFS 미만 3초', '설정 가능', 'SRS-SPK-003'],
-  ['P-17', '외부 API 타임아웃', 'TTS 15초 / STT 30초 / 사전 5초', '-', 'SRS-ITF-003/008/012'],
+  ['P-17', '처리 타임아웃', 'TTS 합성 15초 / STT·발음 평가 30초 / 사전 5초', '-', 'SRS-ITF-003/008/012'],
   ['P-18', '자동 재시도', '3회(1·2·4초 백오프)', '-', 'SRS-ITF-005/011'],
   ['P-19', '캐시', '음성 1GB(LRU) / 사전 30일 / 음성 목록 24시간', '음성 200MB~5GB (할당량 50% 이하)', 'SRS-PRF-005'],
   ['P-20', '단어장 규모', '레이블 100개, 단어당 레이블 20개·문맥 20개', '-', 'SRS-WBK-004/005/008'],
   ['P-21', '자동 저장', '1초 디바운스, 최대 5초 간격, 백그라운드 전환 시 즉시', '-', 'SRS-TXT-014, SRS-REL-001/008'],
   ['P-22', '로그 보관', '최대 10,000건(순환)', '-', 'SRS-MNT-004'],
   ['P-23', '백업 알림 주기', '7일', '1~30일', 'SRS-REL-004'],
-  ['P-24', 'API 사용량 경고/차단', '80% / 100%', '월 한도 사용자 설정', 'SRS-ITF-015'],
+  ['P-24', 'API 사용량 경고/차단', '80% / 100%', '발음 평가 월 한도 ≤ 무료 한도 5시간(사용자 하향 설정)', 'SRS-ITF-015'],
   ['P-25', '발음 취약 단어 기준', '단어 점수 60점 미만', '-', 'SRS-SPK-011/013'],
   ['P-26', '숙련도 변화 기준', '≥95% +1, <80% −1', '0~5단계', 'SRS-STA-003'],
   ['P-27', '복습 간격', '0:당일 1:1일 2:3일 3:7일 4:14일 5:30일', '-', 'SRS-STA-006'],
@@ -384,6 +385,7 @@ back.push(table(['엔터티', '구분', '설명', '주요 속성 (FK: 참조 속
   ['SentenceMastery', '추가', '문장 숙련도·복습', 'sentence_id(PK,FK), mastery(0~5), is_weak, next_review_at, recent_scores_json', 'STA-003/005/006'],
   ['DictCache', '추가', '외부 사전 결과 캐시', 'key(PK: 공급자:표제어), result(표준 스키마 또는 결과 없음), at(조회 시각) — 30일 유효', 'PRF-005, ITF-012'],
   ['ApiUsage', '추가', 'API 월간 사용량', 'provider, kind, year_month, amount, unit — 복합 PK', 'ITF-015'],
+  ['VoiceModel', '추가', '기기 내 음성 모델', 'id(PK), kind(tts·stt), name, locale, version, size, sha256, license, source_url, opfs_path, downloaded_at', 'ITF-016'],
   ['Setting', '추가', '설정', 'key(PK), value_json, updated_at (화면: theme_color·color_mode 포함, API 키는 Web Crypto로 암호화한 값만 저장)', 'SYS-010, SEC-001, USA-006/007'],
   ['LogEntry', '추가', '로그', 'id, level, category, message, meta_json, created_at (최대 10,000건)', 'MNT-004'],
   ['FileMeta', '추가', '파일 메타데이터', 'id, opfs_path, size, mime, sha256, owner_type, owner_id, created_at', 'DAT-009'],
