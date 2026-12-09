@@ -3,6 +3,7 @@
 > 매 작업이 끝날 때 갱신한다. "다음 작업"은 바로 시작할 수 있을 만큼 구체적으로 쓰고, 끝난 항목은 지운다(기록은 git log).
 
 ## 현재 상태 (2026-12-09)
+- 클라우드 환경 `English_Recitation_Web_App`(개인): huggingface.co·HF CDN 허용(모델 확인·시험용).
 - SRS v1.5 확정(v1.5: 무료 원칙 — 유료 API 미사용. TTS·STT = 브라우저 내장 + 무료 기기 내 모델 선택 다운로드(ITF-016), 발음 평가 = 무료 등급 온라인 API만(Azure F0, 본인 무료 키, 월 5시간 상한), 무료로 안 되면 제외. v1.4: 내장 영한 사전). UI 시안: https://claude.ai/artifact/E45aToYNUuV65nnXkkDNeg — S6 구현 반영 화면 36~41(사전 팝업, 단어장, 단어 상세, 단어 학습 설정·문제·결과)까지 갱신됨. 다음 스프린트 화면도 같은 방식(라이트·파랑 강조, 390px 프레임, 새 행 + 구현 메모 스티커)으로 추가.
 - **스프린트 1~3 완료**: PWA 골격·등록·뷰어·재생·설정·테마, 암송 콘텐츠 학습·편집(①~⑤), 평가형 ⑥⑦⑧(쓰기·말하기, compare.js).
 - **스프린트 4 완료**: 빈칸 채우기 단계 ⑨ + 퀴즈 콘텐츠(문장 기반 5종).
@@ -24,7 +25,11 @@
 
 ## 다음 작업 (순서 확정 — 사용자에게 다시 묻지 않는다)
 S7 관리는 아래 순서로 진행한다. 사용자 결정: 비용이 생기면 안 됨(SRS v1.5 무료 원칙).
-1. **기기 내 TTS(ITF-001/016)**: 시험 구현부터. Piper 계열 음성을 onnxruntime-web(WASM, Web Worker)으로 실행. 상업 이용 가능 라이선스 음성 en-US·en-GB 각 1개 이상을 고른다(라이선스·출처·크기·SHA-256 표 작성). 라이브러리는 `vendor/`에 고정 버전, 모델 파일은 첫 사용 시 동의 후 내려받아 OPFS 저장(SHA-256 대조, 진행률·취소·삭제). `audio`의 `TTSProvider` 어댑터로 등록하고 합성 결과를 OPFS 음성 캐시(MP3-005/006 캐시 키)로 재사용, 일시정지 후 재개 ±100ms(AUD-005) 충족. 설정 > 음성에 모델 관리, Android 오프라인 음성 설치 안내(ITF-001 ③). DB 새 버전에 `voice_models` 저장소(데이터 사전 VoiceModel).
+1. **기기 내 TTS(ITF-001/016)** — 진행 중.
+   - 완료: 모델 목록 `src/audio/models/catalog.js`(Piper ljspeech·norman = en-US, cori = en-GB, 모두 모델 카드상 퍼블릭 도메인 데이터·처음부터 학습. lessac 미세 조정 모델은 제외. URL·크기·SHA-256은 HF LFS oid와 실제 파일로 대조), 내려받기 `manager.js`(스트림 → OPFS `models/<id>/`, 진행률·취소, SHA-256 대조, 실패 시 디렉터리 삭제, `voice_models` 레코드), DB v7 `voice_models`, 단위 시험 `tests/voiceModel.test.js`.
+   - **막힌 점(사용자 확인 대기)**: 외부 패키지 코드 실행(espeak-ng WASM 시험)이 자동 모드 분류기에 거부됨. 사용자가 허용하면 아래를 진행.
+   - 엔진 계획: 음소 변환 = npm `@diffusionstudio/piper-wasm` 1.0.0(MIT 래퍼, espeak-ng는 GPL-3.0, rhasspy 포크)의 `piper_phonemize.js/.wasm`을 `vendor/piper-phonemize/`에 그대로 두고, 18MB `.data` 대신 영어 파일만(phontab·phonindex·phondata·intonations·en_dict·lang/gmw/en·en-US·en-GB-x-rp, 약 0.8MB, `.data`의 메타데이터 offset으로 추출 → `vendor/piper-phonemize/espeak-ng-data/`) 둔다. 모듈 생성 시 `{ $ww: true }`로 내장 패키지 로더를 건너뛰고 `preRun`에서 FS.writeFile로 넣은 뒤 `callMain(['-l', voice, '--input', JSON, '--espeak_data', '/espeak-ng-data'])` → print JSON의 phoneme_ids. 추론 = npm `onnxruntime-web` 1.31.1(`ort.wasm.min.js` + `ort-wasm-simd-threaded.wasm`, numThreads 1 — GitHub Pages는 COOP/COEP 불가). 입력 input(int64)·input_lengths·scales[noise 0.667, length(=1/속도), noise_w 0.8] → output Float32 PCM 22.05kHz. classic Web Worker(importScripts)로 실행.
+   - 남은 일: 워커·`TTSProvider` 어댑터(producesAudio, synthesize + `<audio>` 재생 → 일시정지·재개 ±100ms), OPFS 음성 캐시(MP3-006 키, Audio 레코드), 설정 > 음성 모델 관리 화면(목록 5정보·동의·진행률·취소·삭제·용량, Android 오프라인 음성 설치 안내), sw.js가 vendor 엔진 파일을 오프라인 캐시하는지 확인, SRS(라이선스 표·GPL 고지) 반영, UI 시안 갱신.
 2. **기기 내 STT(ITF-006/007/016)**: Whisper tiny.en 또는 Moonshine(transformers.js 계열) 중 PC에서 속도·정확도를 비교해 하나 선택. 녹음 → WAV 16kHz 모노 변환(ITF-007) → `STTProvider` file 어댑터. 인식 실패 시 녹음 유지 재시도(ITF-011 ②).
 3. **통계·복습(STA, DEC-011)**: 문장 숙련도 0~5·복습 간격, 단어 숙련도(vocabulary.mastery·next_review_at, 지금 0/null 고정)에 word_quiz_results 반영, 빈칸·퀴즈 결과 반영(CNT-019 ④), 복습 탭·통계 탭 화면.
 4. **백업·복원(REL-004/005, DAT-011)**: .rbak(ZIP 스트리밍), 백업 알림, 1탭 백업, 복원 검증(SEC-005/006).

@@ -4,7 +4,7 @@
  */
 
 export const DB_NAME = 'recitation';
-export const DB_VERSION = 6;
+export const DB_VERSION = 7;
 
 /** 저장소 이름 상수. 데이터 사전(SRS 5장) 엔터티와 1:1. */
 export const STORES = Object.freeze({
@@ -31,6 +31,7 @@ export const STORES = Object.freeze({
   vocabularyLabelMap: 'vocabulary_label_map',
   wordQuizResults: 'word_quiz_results',
   dictCache: 'dict_cache',
+  voiceModels: 'voice_models',
 });
 
 /**
@@ -111,6 +112,10 @@ function upgrade(db, oldVersion, tx) {
     wr.createIndex('vocabulary_id', 'vocabulary_id');
     wr.createIndex('created_at', 'created_at');
     db.createObjectStore(STORES.dictCache, { keyPath: 'key' });
+  }
+  if (oldVersion < 7) {
+    // 기기 내 음성 모델(SRS-ITF-016, 데이터 사전 VoiceModel).
+    db.createObjectStore(STORES.voiceModels, { keyPath: 'id' }).createIndex('kind', 'kind');
   }
 }
 
