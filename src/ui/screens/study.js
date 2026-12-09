@@ -210,7 +210,12 @@ export async function renderStudy(main, contentId, from) {
         h('span', { class: 'bar', 'aria-hidden': 'true' }),
         h('span', null, `${i + 1} ${stepName(s)}`),
         doneIds.has(s.id) ? h('span', { class: 'visually-hidden' }, t('learn.stepDone')) : null))));
-    stepStrip.querySelector('.now')?.scrollIntoView?.({ inline: 'center', block: 'nearest' });
+    // scrollIntoView는 바깥 스크롤 영역(화면 전체)까지 가로로 밀어 내므로 단계 줄만 직접 스크롤한다.
+    const now = stepStrip.querySelector('.now');
+    if (now) {
+      const left = now.getBoundingClientRect().left - stepStrip.getBoundingClientRect().left + stepStrip.scrollLeft;
+      stepStrip.scrollLeft = left - (stepStrip.clientWidth - now.offsetWidth) / 2;
+    }
   }
 
   /** 단계 완료 안내. */

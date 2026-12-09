@@ -5,6 +5,11 @@
  * 데이터셋 라이선스가 퍼블릭 도메인이고 처음부터(from scratch) 학습한 음성만 골랐다
  * (lessac 음성에서 미세 조정한 모델은 lessac 데이터셋 라이선스 문제로 제외).
  * sha256은 Hugging Face LFS oid(= 파일 SHA-256)와 내려받은 파일로 대조해 확인한 값이다.
+ *
+ * STT: Moonshine tiny(Useful Sensors, MIT) 8비트 양자화 ONNX(onnx-community, 커밋 고정).
+ * Whisper tiny.en(Apache-2.0)과 PC에서 비교해 골랐다(시험 음성 121개: 단어 오류율 5.8% vs 6.2%,
+ * 잡음 9.9% vs 9.7%, 처리 시간/녹음 길이 0.08 vs 0.58, 크기 32MB vs 44MB).
+ * 파일 순서는 인코더·디코더(merged)·토크나이저이고, engine은 워커의 디코딩 설정이다.
  */
 
 const HF = 'https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en';
@@ -22,7 +27,10 @@ const HF = 'https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en';
  * @property {string} source 출처(표시용)
  * @property {string} sourceUrl 출처 URL
  * @property {ModelFile[]} files 내려받을 파일(첫 파일이 모델 본체)
+ * @property {object} [engine] STT 디코딩 설정(kind·tokenizer·start·eos·maxTokens·tokensPerSec)
  */
+
+const MOONSHINE = 'https://huggingface.co/onnx-community/moonshine-tiny-ONNX/resolve/a6da1241cd305dcd64eab1edbd615f2bb9aabb95';
 
 /** @type {ModelEntry[]} */
 export const MODEL_CATALOG = Object.freeze([
@@ -49,6 +57,16 @@ export const MODEL_CATALOG = Object.freeze([
       { url: `${HF}/en_GB/cori/medium/en_GB-cori-medium.onnx`, size: 63531379, sha256: '1899f98e5fb8310154f3c2973f4b8a929ba7245e722b3d3a85680b833d95f10d' },
       { url: `${HF}/en_GB/cori/medium/en_GB-cori-medium.onnx.json`, size: 4966, sha256: 'e262c16d7f192f69d4edd6b4ef8a5915379e67495fcc402f1ab15eeb33da3d36' },
     ],
+  },
+  {
+    id: 'moonshine-tiny-en-q8', kind: 'stt', name: 'Moonshine tiny', locale: 'en', gender: null, version: 'onnx-community a6da124',
+    license: 'MIT (Useful Sensors)', source: 'Moonshine (Useful Sensors), ONNX: onnx-community', sourceUrl: 'https://huggingface.co/onnx-community/moonshine-tiny-ONNX',
+    files: [
+      { url: `${MOONSHINE}/onnx/encoder_model_quantized.onnx`, size: 7937661, sha256: 'c6fc4b7bc5af75c0591fd157a1f3829b533d18e9769a888fd95a62e470dd4f4a' },
+      { url: `${MOONSHINE}/onnx/decoder_model_merged_quantized.onnx`, size: 20243286, sha256: 'eed87831c3a6103534aae7d47a5d485025c659a1323901513961c39fe8a1a367' },
+      { url: `${MOONSHINE}/tokenizer.json`, size: 3761754, sha256: '7b913404bdd039af4756783218af4440bc07fb7d6d8258d677e34f95b3ec416f' },
+    ],
+    engine: { kind: 'moonshine', tokenizer: 'sentencepiece', start: [1], eos: 2, maxTokens: 194, tokensPerSec: 6.5 },
   },
 ]);
 

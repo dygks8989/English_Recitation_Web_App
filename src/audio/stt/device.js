@@ -1,0 +1,167 @@
+/**
+ * 기기 내 음성 인식 어댑터(SRS-ITF-006/007/016). file 방식: 녹음 Blob을 받아 인식한다.
+ * 처리 로직: 녹음(webm/ogg/wav) → decodeAudioData(16kHz OfflineAudioContext가 리샘플) → 채널 평균 모노(ITF-007)
+ * → 워커에서 인식. 녹음 Blob은 화면이 그대로 들고 있으므로 실패해도 같은 녹음으로 다시 시도할 수 있다(ITF-011 ②).
+ * 의존성(워커·모델 읽기·디코더)은 주입할 수 있어 Node 시험에서 대역을 쓴다.
+ */
+import { KeyedError } from '../../data/index.js';
+import { STT_TIMEOUT_MS } from './provider.js';
+import { toMono, resample, parseWav, STT_RATE } from './engine/audio16k.js';
+import { listInstalledModels, readModelFile } from '../models/manager.js';
+import { findModel } from '../models/catalog.js';
+import { createRecorder } from '../recorder.js';
+
+export const DEVICE_STT_ID = 'device';
+
+/** 인식 엔진 파일(같은 출처). 모델 설치 직후 미리 받아 서비스 워커에 캐시한다(오프라인 대비). */
+export const STT_ENGINE_FILES = ['src/audio/stt/sttWorker.js', 'src/audio/stt/engine/seq2seq.js', 'src/audio/stt/engine/tokenizer.js',
+  'src/audio/stt/engine/whisperMel.js', 'vendor/onnxruntime-web/ort.wasm.min.mjs', 'vendor/onnxruntime-web/ort-wasm-simd-threaded.mjs',
+  'vendor/onnxruntime-web/ort-wasm-simd-threaded.wasm'];
+
+/** 엔진 파일 미리 받기. */
+export async function warmSttEngine() {
+  const base = new URL('../../../', import.meta.url);
+  await Promise.all(STT_ENGINE_FILES.map((f) => fetch(new URL(f, base)).then((r) => r.arrayBuffer())));
+}
+
+/**
+ * 녹음 Blob → 16kHz 모노 PCM. 16비트 WAV는 직접 읽고, 그 밖은 브라우저 디코더를 쓴다.
+ * @param {Blob} blob
+ * @returns {Promise<Float32Array>}
+ */
+export async function decodeTo16k(blob) {
+  const buf = await blob.arrayBuffer();
+  const wav = parseWav(new Uint8Array(buf));
+  if (wav) return resample(toMono(wav.channels), wav.rate, STT_RATE);
+  const Ctx = globalThis.OfflineAudioContext || globalThis.webkitOfflineAudioContext;
+  if (!Ctx) throw new KeyedError('error.stt.deviceFailed');
+  const audio = await new Ctx(1, 1, STT_RATE).decodeAudioData(buf);
+  const chans = Array.from({ length: audio.numberOfChannels }, (_, i) => audio.getChannelData(i));
+  return resample(toMono(chans), audio.sampleRate, STT_RATE);
+}
+
+/** 기본 모델 적재: 목록 파일 순서(인코더·디코더·토크나이저)대로 OPFS에서 읽는다. */
+async function readModelDefault(id) {
+  const entry = findModel(id);
+  if (!entry) throw new KeyedError('voiceModel.err.unknown');
+  const names = entry.files.map((f) => decodeURIComponent(new URL(f.url).pathname.split('/').pop()));
+  const [encoder, decoder, tokenizer] = await Promise.all(names.map((n) => readModelFile(id, n)));
+  if (!encoder || !decoder || !tokenizer) throw new KeyedError('tts.piper.missing');
+  return { encoder, decoder, tokenizer, engine: entry.engine };
+}
+
+/**
+ * @param {{ createWorker?: () => Worker, readModel?: (id: string) => Promise<any>,
+ *           listInstalled?: () => Promise<{ id: string }[]>, decode?: (blob: Blob) => Promise<Float32Array>,
+ *           timeoutMs?: number, createRecorder?: typeof createRecorder }} [deps]
+ * @returns {import('./provider.js').STTProvider & { refresh: () => Promise<any[]>, stats: { count: number, lastMs: number } }}
+ */
+export function createDeviceSTT(deps = {}) {
+  const createWorker = deps.createWorker || (() => new Worker(new URL('./sttWorker.js', import.meta.url), { type: 'module' }));
+  const readModel = deps.readModel || readModelDefault;
+  const listInstalled = deps.listInstalled || (() => listInstalledModels('stt'));
+  const decode = deps.decode || decodeTo16k;
+  const timeoutMs = deps.timeoutMs ?? STT_TIMEOUT_MS;
+  let installed = [];
+  let worker = null;
+  let seq = 0;
+  const pending = new Map();
+  let loaded = null;
+  let loadedId = null;
+  const stats = { count: 0, lastMs: 0 };
+
+  function reset() {
+    worker?.terminate?.();
+    worker = null; loaded = null; loadedId = null;
+  }
+
+  function call(msg) {
+    if (!worker) {
+      worker = createWorker();
+      worker.onmessage = (e) => {
+        const p = pending.get(e.data.id);
+        if (!p) return;
+        pending.delete(e.data.id);
+        if (e.data.ok) p.resolve(e.data); else p.reject(new KeyedError('error.stt.deviceFailed', { cause: e.data.error }));
+      };
+      worker.onerror = () => {
+        for (const p of pending.values()) p.reject(new KeyedError('error.stt.deviceFailed'));
+        pending.clear();
+        reset();
+      };
+    }
+    const id = ++seq;
+    return new Promise((resolve, reject) => {
+      pending.set(id, { resolve, reject });
+      worker.postMessage({ ...msg, id });
+    });
+  }
+
+  function ensureModel(id) {
+    if (loadedId === id && loaded) return loaded;
+    loadedId = id;
+    loaded = readModel(id).then((m) => call({ type: 'load', modelId: id, ...m }).then(() => undefined));
+    loaded.catch(() => { if (loadedId === id) { loaded = null; loadedId = null; } });
+    return loaded;
+  }
+
+  return {
+    id: DEVICE_STT_ID,
+    labelKey: 'stt.device',
+    mode: 'file',
+    external: false,
+    stats,
+    isAvailable: () => installed.length > 0,
+
+    async refresh() {
+      installed = await listInstalled().catch(() => []);
+      if (loadedId && !installed.some((m) => m.id === loadedId)) reset();
+      return installed;
+    },
+
+    /** 앱 시작 후 한가할 때 모델을 미리 적재해 첫 인식 지연을 줄인다. */
+    warm() { if (installed[0]) ensureModel(installed[0].id).catch(() => {}); },
+
+    /**
+     * live 방식만 받는 화면(퀴즈 다음 문장 잇기)용: 녹음을 시작하고 stop()에서 녹음을 인식한다.
+     * @returns {import('./provider.js').STTSession}
+     */
+    listen() {
+      const rec = (deps.createRecorder || createRecorder)();
+      const started = rec.start({ maxMs: 120000 });
+      started.catch(() => {});
+      return {
+        stop: async () => {
+          await started;
+          const blob = await rec.stop();
+          rec.release?.();
+          if (!blob) throw new KeyedError('error.stt.deviceFailed');
+          return this.recognize(blob);
+        },
+        abort: () => { started.then(() => rec.stop()).catch(() => {}).finally(() => rec.release?.()); },
+      };
+    },
+
+    async recognize(blob) {
+      const model = installed[0];
+      if (!model) throw new KeyedError('error.stt.deviceFailed');
+      let timer;
+      const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new KeyedError('error.stt.timeout')), timeoutMs); });
+      try {
+        return await Promise.race([timeout, (async () => {
+          const pcm = await decode(blob).catch(() => { throw new KeyedError('error.stt.deviceFailed'); });
+          await ensureModel(model.id);
+          const r = await call({ type: 'recognize', pcm });
+          stats.count++; stats.lastMs = r.ms;
+          return { text: r.text, confidence: null };
+        })()]);
+      } catch (err) {
+        // 시간 초과면 워커를 새로 띄운다(진행 중 계산을 멈출 수 없으므로).
+        if (err?.key === 'error.stt.timeout') { for (const p of pending.values()) p.reject(err); pending.clear(); reset(); }
+        throw err;
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+  };
+}

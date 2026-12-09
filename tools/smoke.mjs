@@ -3,7 +3,7 @@
 // → 빈칸 채우기 단계(⑨)·퀴즈 자동 생성 → 풀이 → 결과(S4)
 // → 파일 등록(S5: DOCX·PDF·HWPX·미지원 형식, 미리보기 선택, 중복 확인, 공유 수신)
 // → 사전·숙어 검색(S6: 더블클릭·끌기·문장 메뉴, 온라인 사전은 가짜 응답) → 단어장·레이블(S6)
-// → 기기 내 TTS(S7: 실제 Piper 모델. Hugging Face 요청은 .cache/piper의 파일로 응답, 없으면 한 번 내려받아 둔다).
+// → 기기 내 TTS·STT(S7: 실제 Piper·Moonshine 모델. Hugging Face 요청은 .cache/piper의 파일로 응답, 없으면 한 번 내려받아 둔다).
 // 사용: node tools/smoke.mjs [스크린샷 폴더]
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
@@ -31,8 +31,9 @@ Now we are engaged in a great civil war, testing whether that nation, or any nat
 // 가짜 마이크(Chromium 내장 가짜 장치, 권한 자동 허용)
 // S7 기기 내 TTS 시험 모델(LJSpeech)을 .cache/piper에 준비한다(SHA-256 확인).
 const TTS_MODEL = MODEL_CATALOG.find((m) => m.id === 'piper-en_US-ljspeech-medium');
+const STT_MODEL = MODEL_CATALOG.find((m) => m.id === 'moonshine-tiny-en-q8');
 mkdirSync('.cache/piper', { recursive: true });
-for (const f of TTS_MODEL.files) {
+for (const f of [...TTS_MODEL.files, ...STT_MODEL.files]) {
   const path = '.cache/piper/' + f.url.split('/').pop();
   if (existsSync(path) && createHash('sha256').update(readFileSync(path)).digest('hex') === f.sha256) continue;
   const res = await fetch(f.url);
@@ -984,6 +985,76 @@ try {
   await page.context().setOffline(false);
   if (!(off.size > 44) || off.again !== 0) fail('ITF-016 ④/MP3-006: ' + JSON.stringify(off));
   console.log('기기 내 TTS 20단어 합성(PC, 모델 적재 후) ms:', Math.round(off.ms));
+
+  // ---------- S7 ② 기기 내 STT(SRS-ITF-006/007/011/016) ----------
+  await page.goto(base + '#/settings');
+  const msRow = page.locator('[data-model="moonshine-tiny-en-q8"]');
+  await msRow.getByRole('button', { name: '내려받기' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: '내려받기' }).click();
+  await msRow.getByText('설치됨').waitFor({ timeout: 120000 });
+  await page.getByRole('radio', { name: '기기 내 인식' }).and(page.locator('[aria-checked="true"]')).waitFor();
+  await page.getByRole('radio', { name: '기기 내 인식' }).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${OUT}/45-settings-device-stt.png` });
+  // 기기 내 TTS로 만든 음성(22.05kHz WAV)을 오프라인에서 인식 → 원문과 비교. 가짜 마이크 녹음(webm)도 디코딩·인식이 끝나야 한다.
+  external.length = 0;
+  await page.context().setOffline(true);
+  const sttRes = await page.evaluate(async () => {
+    const a = await import('./src/audio/index.js');
+    const text = 'Thank you very much for your kind help.';
+    const wav = await a.piperProvider.synthesize(text, { locale: 'en-US', rate: 1, volume: 1 });
+    const t0 = performance.now();
+    const r = await a.deviceSTT.recognize(wav);
+    const ms = performance.now() - t0;
+    const t1 = performance.now();
+    const again = await a.deviceSTT.recognize(wav); // 같은 녹음으로 다시 인식(ITF-011 ②)
+    const msWarm = performance.now() - t1;
+    const rec = a.createRecorder();
+    await rec.start({});
+    await new Promise((res) => setTimeout(res, 1500));
+    const blob = await rec.stop();
+    rec.release();
+    const mic = await a.deviceSTT.recognize(blob);
+    return { text: r.text, again: again.text, ms, msWarm, micType: blob.type, micText: typeof mic.text };
+  });
+  await page.context().setOffline(false);
+  const norm = (x) => x.toLowerCase().replace(/[^a-z ]/g, '').trim();
+  if (norm(sttRes.text) !== norm('Thank you very much for your kind help.') || sttRes.again !== sttRes.text || sttRes.micText !== 'string') fail('ITF-006/016 ④: 기기 내 인식 ' + JSON.stringify(sttRes));
+  if (external.length) fail('ITF-016 ④: 인식 중 외부 요청 ' + external.join(','));
+  // 말하기 단계 화면에서 기기 내 인식(file 방식): 가짜 마이크(삐 소리) 녹음 → 인식 결과 또는 인식 실패 안내까지 진행, 외부 요청 0건.
+  await page.evaluate(() => { window.__denyMic = false; });
+  await page.goto(base + `#/study/${contentId}/5`);
+  await page.getByRole('heading', { name: /^5단계 · 범위 암송 말하기/ }).waitFor();
+  await page.getByRole('button', { name: '녹음 시작' }).click();
+  await page.locator('.rec-time').waitFor();
+  await page.waitForTimeout(1500);
+  await page.getByRole('button', { name: '녹음 종료 후 제출' }).click();
+  await page.locator('.rate').or(page.getByText('음성이 인식되지 않음')).first().waitFor({ timeout: 30000 });
+  await page.screenshot({ path: `${OUT}/46-speak-device-stt.png` });
+  // ITF-011 ②: 인식이 한 번 실패하면 녹음을 지우지 않고 "녹음 그대로 다시 인식"으로 같은 녹음을 다시 인식한다.
+  await page.evaluate(async () => {
+    const a = await import('/src/audio/index.js');
+    const orig = a.deviceSTT.recognize.bind(a.deviceSTT);
+    window.__sttBlobs = [];
+    a.deviceSTT.recognize = async (blob) => {
+      window.__sttBlobs.push(blob);
+      if (window.__sttBlobs.length === 1) throw Object.assign(new Error('forced'), { key: 'error.stt.deviceFailed' });
+      return orig(blob);
+    };
+  });
+  await page.getByRole('button', { name: '재녹음' }).or(page.getByRole('button', { name: /다시 녹음/ })).first().click();
+  if (await page.getByRole('button', { name: '녹음 시작' }).isVisible()) await page.getByRole('button', { name: '녹음 시작' }).click();
+  await page.locator('.rec-time').waitFor();
+  await page.waitForTimeout(1200);
+  await page.getByRole('button', { name: '녹음 종료 후 제출' }).click();
+  await page.getByText('기기 내 인식에 실패했습니다').waitFor({ timeout: 30000 });
+  await page.screenshot({ path: `${OUT}/47-speak-device-retry.png` });
+  await page.getByRole('button', { name: '녹음 그대로 다시 인식' }).click();
+  await page.locator('.rate').or(page.getByText('음성이 인식되지 않음')).first().waitFor({ timeout: 30000 });
+  if (await page.evaluate(() => document.scrollingElement.scrollLeft !== 0 || document.querySelector('.study-main')?.scrollLeft)) fail('학습 화면이 가로로 밀림(단계 줄 스크롤)');
+  const sameBlob = await page.evaluate(() => window.__sttBlobs.length === 2 && window.__sttBlobs[0] === window.__sttBlobs[1]);
+  if (!sameBlob) fail('ITF-011 ②: 같은 녹음으로 다시 인식하지 않음');
+  if (external.some((h) => h !== 'fonts.googleapis.com' && h !== 'fonts.gstatic.com')) fail('ITF-006: 기기 내 인식 화면에서 외부 요청 ' + external.join(','));
+  console.log('기기 내 STT(PC) 첫 인식(모델 적재 포함) ms:', Math.round(sttRes.ms), '두 번째 ms:', Math.round(sttRes.msWarm), '마이크 형식:', sttRes.micType);
 
   if (errors.length) fail('콘솔 오류: ' + errors.join('\n'));
   console.log('SMOKE OK', { spoken: spoken.length });

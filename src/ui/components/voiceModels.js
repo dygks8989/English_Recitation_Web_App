@@ -6,7 +6,7 @@
 import { h } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { getSetting, setSetting } from '../../data/index.js';
-import { MODEL_CATALOG, modelSize, installModel, deleteModel, listInstalledModels, piperProvider, warmPiperEngine } from '../../audio/index.js';
+import { MODEL_CATALOG, modelSize, installModel, deleteModel, listInstalledModels, piperProvider, deviceSTT, warmPiperEngine, warmSttEngine } from '../../audio/index.js';
 import { confirmDialog, toast } from './feedback.js';
 
 /** @type {Map<string, { loaded: number, total: number, ac: AbortController }>} */
@@ -18,7 +18,7 @@ const mb = (n) => (n / 1048576).toFixed(n >= 10485760 ? 0 : 1);
  * @returns {Promise<HTMLElement>}
  */
 export async function voiceModelSection(rerender) {
-  const installed = new Map((await listInstalledModels('tts').catch(() => [])).map((m) => [m.id, m]));
+  const installed = new Map((await listInstalledModels().catch(() => [])).map((m) => [m.id, m]));
   const used = [...installed.values()].reduce((s, m) => s + (m.size || 0), 0);
 
   async function start(entry) {
@@ -33,10 +33,17 @@ export async function voiceModelSection(rerender) {
     rerender();
     try {
       await installModel(entry.id, { signal: ac.signal, onProgress: (p) => paintProgress(entry.id, p) });
-      await warmPiperEngine().catch(() => {}); // 엔진 파일을 미리 받아 서비스 워커에 캐시(오프라인 대비)
-      await piperProvider?.refresh();
-      if (getSetting('voice.provider') !== 'piper') { await setSetting('voice.provider', 'piper'); await setSetting('voice.voiceName', ''); }
-      toast(t('voiceModel.done', { name: entry.name }));
+      if (entry.kind === 'tts') {
+        await warmPiperEngine().catch(() => {}); // 엔진 파일을 미리 받아 서비스 워커에 캐시(오프라인 대비)
+        await piperProvider?.refresh();
+        if (getSetting('voice.provider') !== 'piper') { await setSetting('voice.provider', 'piper'); await setSetting('voice.voiceName', ''); }
+        toast(t('voiceModel.done', { name: entry.name }));
+      } else {
+        await warmSttEngine().catch(() => {});
+        await deviceSTT?.refresh();
+        await setSetting('learning.sttProvider', 'device');
+        toast(t('voiceModel.doneStt', { name: entry.name }));
+      }
     } catch (err) {
       toast(t(err.key || 'voiceModel.err.network', err.params || { cause: String(err?.message || err) }));
     } finally {
@@ -59,13 +66,14 @@ export async function voiceModelSection(rerender) {
     const ok = await confirmDialog({ title: t('voiceModel.deleteTitle', { name: entry.name }), body: t('voiceModel.deleteBody'), confirmLabel: t('voiceModel.delete'), danger: true });
     if (!ok) return;
     await deleteModel(entry.id);
-    await piperProvider?.refresh();
+    await Promise.all([piperProvider?.refresh(), deviceSTT?.refresh()]);
     if (getSetting('voice.voiceName') === entry.id) await setSetting('voice.voiceName', '');
     if (!piperProvider?.isAvailable() && getSetting('voice.provider') === 'piper') await setSetting('voice.provider', 'webspeech');
+    if (!deviceSTT?.isAvailable() && getSetting('learning.sttProvider') === 'device') await setSetting('learning.sttProvider', 'webspeech');
     rerender();
   }
 
-  const rows = MODEL_CATALOG.filter((m) => m.kind === 'tts').map((entry) => {
+  const rows = MODEL_CATALOG.map((entry) => {
     const d = downloads.get(entry.id);
     const has = installed.has(entry.id);
     const pct = d ? Math.floor((d.loaded / d.total) * 100) : 0;
@@ -78,7 +86,12 @@ export async function voiceModelSection(rerender) {
       h('div', { class: 'row', style: 'gap: 8px' },
         h('strong', null, entry.name), has ? h('span', { class: 'chip ok' }, t('voiceModel.installed')) : null,
         h('span', { class: 'spacer' }), action),
-      h('div', { class: 'small muted' }, `${t(`settings.locale.${entry.locale}`)} · ${t(`voiceModel.gender.${entry.gender}`)} · ${t(`voiceModel.kind.${entry.kind}`)} · ${t('voiceModel.meta', { size: mb(modelSize(entry)), license: entry.license })}`),
+      h('div', { class: 'small muted' }, [
+        t(`voiceModel.kind.${entry.kind}`),
+        entry.kind === 'tts' ? t(`settings.locale.${entry.locale}`) : t('voiceModel.english'),
+        entry.gender ? t(`voiceModel.gender.${entry.gender}`) : null,
+        t('voiceModel.meta', { size: mb(modelSize(entry)), license: entry.license }),
+      ].filter(Boolean).join(' · ')),
       h('a', { class: 'small', href: entry.sourceUrl, target: '_blank', rel: 'noopener' }, entry.source),
       d ? h('div', { style: 'margin-top: 8px' },
         h('div', { class: 'track', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': pct }, h('div', { id: `vm-bar-${entry.id}`, style: `width: ${pct}%` })),

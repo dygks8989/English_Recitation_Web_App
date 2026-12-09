@@ -424,7 +424,8 @@ export function mountEval(p) {
       const canRetry = provider?.mode === 'file' && lastBlob && recErr !== 'error.stt.empty';
       return h('section', { class: 'eval-alert', role: 'alert' },
         h('strong', null, t(recErr)),
-        recErr === 'error.stt.unsupported' ? null : h('p', { class: 'small', style: 'margin: 0' }, t('eval.sttHelp')),
+        recErr === 'error.stt.unsupported' || (provider?.external === false && !canRetry) ? null
+          : h('p', { class: 'small', style: 'margin: 0' }, t(provider?.external === false ? 'eval.sttHelpDevice' : 'eval.sttHelp')),
         h('div', { class: 'row', style: 'gap: 8px; flex-wrap: wrap' },
           lastUrl ? h('button', { class: 'btn', onClick: () => playRecording() }, icon('play', 18), t('eval.myRecording')) : null,
           canRetry ? h('button', { class: 'btn', onClick: () => { rec = 'recognizing'; paint(); recognize(); } }, t('eval.retryStt')) : null,

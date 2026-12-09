@@ -6,6 +6,7 @@ import { createWebSpeechProvider } from './tts/webspeech.js';
 import { createPiperProvider } from './tts/piper.js';
 import { registerSTTProvider } from './stt/provider.js';
 import { createWebSpeechSTT } from './stt/webspeech.js';
+import { createDeviceSTT } from './stt/device.js';
 
 export { registerTTSProvider, getTTSProvider, listTTSProviders } from './tts/provider.js';
 export { Player } from './player.js';
@@ -18,8 +19,12 @@ export { createWebSpeechSTT, mapSpeechError } from './stt/webspeech.js';
 export { createPiperProvider, PIPER_ID, warmPiperEngine } from './tts/piper.js';
 export { cacheKey, normalizeText } from './tts/cache.js';
 
+export { createDeviceSTT, DEVICE_STT_ID, warmSttEngine, decodeTo16k } from './stt/device.js';
+
 /** 기기 내 TTS 공급자(앱에 하나). 설치·삭제 후 refresh()로 목록을 갱신한다. */
 export let piperProvider = null;
+/** 기기 내 음성 인식 공급자(앱에 하나). */
+export let deviceSTT = null;
 
 /** 기본 공급자를 등록한다(앱 시작 시 1회). 설치된 기기 내 모델 목록을 읽은 뒤 끝난다. */
 export async function initAudio() {
@@ -27,5 +32,7 @@ export async function initAudio() {
   registerSTTProvider(createWebSpeechSTT());
   piperProvider = createPiperProvider({ fallback: () => listTTSProviders().find((p) => p.id === 'webspeech' && p.isAvailable()) || null });
   registerTTSProvider(piperProvider);
-  await piperProvider.refresh();
+  deviceSTT = createDeviceSTT();
+  registerSTTProvider(deviceSTT);
+  await Promise.all([piperProvider.refresh(), deviceSTT.refresh()]);
 }

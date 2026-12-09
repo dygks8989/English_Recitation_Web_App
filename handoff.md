@@ -30,13 +30,19 @@
   - 설정 > 음성: 음성 엔진 선택, 모델 목록(5정보)·동의·진행률·취소·삭제·사용 용량, Android 오프라인 음성 설치 안내. UI 시안 42·43번 + 구현 메모 추가.
   - 검증: `npm test` 155건, `npm run smoke`(42~44번: 해시 불일치 폐기, 설치, 뷰어 재생·일시정지 재개 위치 오차 ≤ 0.1초, 합성 중 외부 요청 0건, Audio 레코드, 오프라인 합성, 캐시 재사용). PC Chromium 20단어 합성 약 1.3초(모델 적재 약 2.5초 별도).
 
+- **스프린트 7 ② 기기 내 STT 완료**(ITF-006/007/011 ②/016).
+  - 선택: Moonshine tiny(q8, 32MB, MIT). PC 비교(Piper 합성 121문장 + jfk.wav): WER 깨끗 5.8%·잡음 9.9%, 처리 시간 ÷ 음성 길이 0.08 / Whisper tiny.en(q8, 44MB) 6.2%·9.7%, 0.58. 정확도 비슷하고 7배 빨라 Moonshine. 근거는 `catalog.js` 머리 주석.
+  - 구조: `audio/stt/device.js` file 어댑터(`mode: 'file'`, 녹음 Blob → `decodeTo16k`(WAV 직접 파싱 또는 OfflineAudioContext → 모노 → 16kHz 재표본화, ITF-007) → `sttWorker.js` 모듈 워커). `stt/engine/`: `audio16k`·`seq2seq`(greedy, merged decoder past_key_values)·`tokenizer`(sentencepiece/byte-level)·`whisperMel`(Whisper 경로, 지금 미사용). onnxruntime-web은 vendor 1.31.1 재사용. 시간 초과(`STT_TIMEOUT_MS`) 시 워커 종료 → `error.stt.timeout`.
+  - 인식 실패 시 같은 녹음으로 다시 인식(ITF-011 ②): 평가 화면이 file 공급자에서 녹음을 유지하고 "녹음 그대로 다시 인식"을 보인다(결과가 빈 경우는 재녹음만). 기기 내 인식 오류는 `error.stt.deviceFailed`·`eval.sttHelpDevice`(네트워크 안내 대신). 퀴즈 다음 문장(말하기)은 `listen()`(녹음 → stop 시 인식)으로 동작.
+  - 설정: 모델 목록에 인식 모델, 설치 후 엔진 예열 + "기기 내 인식" 자동 선택, 모델이 없으면 선택지 비활성(`settings.sttDeviceNone`). 외부 전송 안내는 외부 공급자일 때만.
+  - 검증: `npm test` 160건, `npm run smoke`(45~47번: 인식 모델 설치·선택, 오프라인 합성 음성 인식 일치·재인식·가짜 마이크 webm 인식, 외부 요청 0건, 말하기 단계 기기 내 인식, 강제 실패 후 같은 Blob 재인식). 학습 화면 단계 줄이 6개 이상일 때 화면 전체가 가로로 밀리던 문제(scrollIntoView) 수정. UI 시안 44·45번 + 구현 메모 추가. PC Chromium 첫 인식(적재 포함) 약 1.3초, 이후 약 0.3초.
+
 ## 다음 작업 (순서 확정 — 사용자에게 다시 묻지 않는다)
-S7 관리는 아래 순서로 진행한다(① 기기 내 TTS 완료). 사용자 결정: 비용이 생기면 안 됨(SRS v1.5 무료 원칙).
-1. **기기 내 STT(ITF-006/007/016)**: Whisper tiny.en 또는 Moonshine(transformers.js 계열) 중 PC에서 속도·정확도를 비교해 하나 선택. 녹음 → WAV 16kHz 모노 변환(ITF-007) → `STTProvider` file 어댑터. 인식 실패 시 녹음 유지 재시도(ITF-011 ②). 모델 목록·내려받기는 `audio/models`(kind stt)를 그대로 쓰고, onnxruntime-web은 `vendor/`의 1.31.1을 재사용할 수 있는지부터 확인.
-2. **통계·복습(STA, DEC-011)**: 문장 숙련도 0~5·복습 간격, 단어 숙련도(vocabulary.mastery·next_review_at, 지금 0/null 고정)에 word_quiz_results 반영, 빈칸·퀴즈 결과 반영(CNT-019 ④), 복습 탭·통계 탭 화면.
-3. **백업·복원(REL-004/005, DAT-011)**: .rbak(ZIP 스트리밍), 백업 알림, 1탭 백업, 복원 검증(SEC-005/006).
-4. **발음 평가(SPK-010/011, ITF-009/010/015, SEC-001)**: Azure Speech REST 단문(≤60초) + Pronunciation-Assessment 헤더를 브라우저에서 호출하는 `PronunciationProvider`, 키 암호화 저장, 앱 내부 한도 ≤ 월 5시간. 사용자 무료(F0) 키가 없으면 모의 응답으로 구현·시험하고, 실제 확인은 사용자가 키를 넣었을 때. F0에서 거부되면 기능 제외(SRS 개정).
-5. **MP3(MP3-001~006)**: 기기 내 TTS 음성을 Web Worker로 MP3 인코딩, 저장·공유.
+S7 관리는 아래 순서로 진행한다(①② 기기 내 TTS·STT 완료). 사용자 결정: 비용이 생기면 안 됨(SRS v1.5 무료 원칙).
+1. **통계·복습(STA, DEC-011)**: 문장 숙련도 0~5·복습 간격, 단어 숙련도(vocabulary.mastery·next_review_at, 지금 0/null 고정)에 word_quiz_results 반영, 빈칸·퀴즈 결과 반영(CNT-019 ④), 복습 탭·통계 탭 화면.
+2. **백업·복원(REL-004/005, DAT-011)**: .rbak(ZIP 스트리밍), 백업 알림, 1탭 백업, 복원 검증(SEC-005/006).
+3. **발음 평가(SPK-010/011, ITF-009/010/015, SEC-001)**: Azure Speech REST 단문(≤60초) + Pronunciation-Assessment 헤더를 브라우저에서 호출하는 `PronunciationProvider`, 키 암호화 저장, 앱 내부 한도 ≤ 월 5시간. 사용자 무료(F0) 키가 없으면 모의 응답으로 구현·시험하고, 실제 확인은 사용자가 키를 넣었을 때. F0에서 거부되면 기능 제외(SRS 개정).
+4. **MP3(MP3-001~006)**: 기기 내 TTS 음성을 Web Worker로 MP3 인코딩, 저장·공유.
 그다음 S8 품질: 성능 기준(PRF, 기기 내 모델 합성·인식 시간 포함) 측정, 접근성·사용성 점검, 배포(GitHub Pages + Actions).
 
 ## 알려진 제약·기술 부채
@@ -52,7 +58,8 @@ S7 관리는 아래 순서로 진행한다(① 기기 내 TTS 완료). 사용자
 - 퀴즈 해석: 일치율형(받아쓰기·다음 문장) 통과 기준 80 고정(QUIZ_PASS_RATE, 콘텐츠별 설정 없음). 문장 순서 후보는 문서상 연속한 대상 문장의 모든 시작 위치. 답하지 않은 문항은 오답. 이어하기는 문항 위치만 복원(입력 내용은 복원 안 함).
 - 퀴즈 다음 문장 잇기(말하기)는 Web Speech live 인식만(녹음 파일 저장·A/B 재생 없음), 실패 시 "쓰기로 답하기".
 - 평가 해석(SRS에 명시하지 않은 구현 선택): 무음 자동 종료는 소리가 한 번 난 뒤부터 센다. 축약형 조각은 가중치 0.5씩(N은 원문 단어 수 유지). 반복 n회 = 모든 단위를 n번 통과. 연습(틀린 부분 다시) 시도는 저장하되 통과·점수에 쓰지 않는다.
-- Web Speech 인식은 live 방식이라 인식 실패 시 "녹음 그대로 다시 인식"이 불가(재녹음만). 녹음 유지 재시도(ITF-011 ②)는 기기 내 STT 모델(file 방식, S7)에서 충족. SPK-004 응답 5초 기준도 S7에서 측정.
+- Web Speech 인식은 live 방식이라 인식 실패 시 "녹음 그대로 다시 인식"이 불가(재녹음만). 녹음 유지 재시도(ITF-011 ②)는 기기 내 인식(file)에서 충족. SPK-004 응답 5초·ITF-016 ⑤ 인식 시간은 기준 Android 기기에서 S8 측정(PC는 첫 1.3초·이후 0.3초).
+- 기기 내 STT 해석: 신뢰도 값이 없다(confidence null). 퀴즈 다음 문장(말하기)의 `listen()` 경로는 실패 시 같은 녹음 재인식 버튼 없음(쓰기로 답하기·다시 말하기). Whisper 경로(`whisperMel.js`, 워커 whisper 분기)는 비교용으로 남겨 두었고 카탈로그에 항목 없음. 30초가 넘는 녹음은 한 번에 인코더에 넣는다(긴 녹음 메모리는 S8 측정). 클라우드 환경 허용 호스트에 `us.gcp.cdn.hf.co` 포함, `.cache/piper/`에 STT 모델 파일도 둔다.
 - 발음 평가(SPK-010/011 활성 경로)·60점 미만 단어 강조는 PronunciationProvider(S7) 이후. 지금은 "발음 평가 미사용"만 표시.
 - SPK-013 오류 단어 단위 듣기·말하기 반복은 미구현(문장 단위 "틀린 부분 다시"만). WRT-005 대조는 결과 카드 안 2단(원문 위·입력 아래).
 - 비교 시험 데이터 DS-04/05(유형별 20~50건, 1,000단어 성능)는 대표 사례만 단위 시험으로 있다. 검증 단계(S8)에서 데이터 파일로 확충.

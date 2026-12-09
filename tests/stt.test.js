@@ -1,0 +1,101 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { resample, toMono, parseWav } from '../src/audio/stt/engine/audio16k.js';
+import { createTokenDecoder } from '../src/audio/stt/engine/tokenizer.js';
+import { createDeviceSTT, decodeTo16k } from '../src/audio/stt/device.js';
+import { pcmToWav } from '../src/audio/tts/wav.js';
+
+const sine = (hz, rate, sec) => Float32Array.from({ length: Math.round(rate * sec) }, (_, i) => Math.sin((2 * Math.PI * hz * i) / rate));
+const rms = (a) => Math.sqrt(a.reduce((s, x) => s + x * x, 0) / a.length);
+
+test('ITF-007: 44.1kHz 스테레오 WAV → 16kHz 모노(길이·통과 대역 유지·앨리어싱 억제)', async () => {
+  const L = sine(440, 44100, 1), R = sine(440, 44100, 1);
+  const st = new Uint8Array(44 + L.length * 4);
+  st.set(pcmToWav(new Float32Array(0), 44100).subarray(0, 44));
+  const v = new DataView(st.buffer);
+  v.setUint16(22, 2, true); v.setUint32(28, 44100 * 4, true); v.setUint16(32, 4, true); v.setUint32(40, L.length * 4, true); v.setUint32(4, 36 + L.length * 4, true);
+  for (let i = 0; i < L.length; i++) { v.setInt16(44 + i * 4, L[i] * 32767, true); v.setInt16(46 + i * 4, R[i] * 32767, true); }
+  const w = parseWav(st);
+  assert.equal(w.rate, 44100);
+  assert.equal(w.channels.length, 2);
+  const pcm = await decodeTo16k(new Blob([st]));
+  assert.equal(pcm.length, 16000);
+  assert.ok(Math.abs(rms(pcm.subarray(100, -100)) - Math.SQRT1_2) < 0.02, '440Hz 진폭 유지');
+  // 나이퀴스트(8kHz) 위 12kHz 성분은 거의 사라진다
+  const hi = resample(sine(12000, 44100, 0.5), 44100, 16000);
+  assert.ok(rms(hi.subarray(100, -100)) < 0.05, 'aliasing ' + rms(hi));
+  assert.deepEqual([...toMono([Float32Array.from([1, 0]), Float32Array.from([0, 0])])], [0.5, 0]);
+  assert.equal(parseWav(new Uint8Array([1, 2, 3])), null);
+});
+
+test('ITF-006: 토큰 디코딩 — sentencepiece(바이트 폴백)·bytelevel, 특수 토큰 제외', () => {
+  const sp = createTokenDecoder({ model: { vocab: { '<s>': 1, '</s>': 2, '▁Hello': 3, '▁world': 4, '<0xE2>': 5, '<0x80>': 6, '<0x99>': 7, 's': 8, '.': 9 } },
+    added_tokens: [{ id: 1, content: '<s>', special: true }, { id: 2, content: '</s>', special: true }] }, 'sentencepiece');
+  assert.equal(sp([1, 3, 4, 5, 6, 7, 8, 9, 2]), 'Hello world’s.');
+  const bl = createTokenDecoder({ model: { vocab: { 'ĠAnd': 0, 'Ġso': 1, ',': 2, 'Ġcaf': 3, 'Ã©': 4 } },
+    added_tokens: [{ id: 50257, content: '<|startoftranscript|>', special: true }] }, 'bytelevel');
+  assert.equal(bl([50257, 0, 1, 2, 3, 4]), 'And so, café');
+});
+
+/** 워커 대역: 인식 요청마다 "hello" + 표본 수를 돌려준다. */
+function fakeWorker(log, { delay = 0, fail = false } = {}) {
+  return () => {
+    const w = {
+      postMessage(msg) {
+        log.push(msg.type);
+        setTimeout(() => w.onmessage({ data: fail && msg.type === 'recognize' ? { id: msg.id, ok: false, error: 'boom' }
+          : msg.type === 'recognize' ? { id: msg.id, ok: true, text: `hello ${msg.pcm.length}`, ms: 3 } : { id: msg.id, ok: true } }), delay);
+      },
+      terminate() { log.push('terminate'); },
+    };
+    return w;
+  };
+}
+const deps = (log, o) => ({ createWorker: fakeWorker(log, o), readModel: async () => ({ encoder: new Blob([]), decoder: new Blob([]), tokenizer: new Blob(['{}']), engine: {} }),
+  listInstalled: async () => [{ id: 'm' }], decode: async () => new Float32Array(16000) });
+
+test('ITF-006 ①②: 모델이 없으면 사용 불가, 있으면 file 방식으로 인식(외부 전송 없음 표시)', async () => {
+  const none = createDeviceSTT({ listInstalled: async () => [] });
+  await none.refresh();
+  assert.equal(none.isAvailable(), false);
+  const log = [];
+  const p = createDeviceSTT(deps(log));
+  await p.refresh();
+  assert.equal(p.isAvailable(), true);
+  assert.equal(p.mode, 'file');
+  assert.equal(p.external, false);
+  assert.deepEqual(await p.recognize(new Blob([])), { text: 'hello 16000', confidence: null });
+  await p.recognize(new Blob([]));
+  assert.deepEqual(log, ['load', 'recognize', 'recognize'], '모델은 한 번만 적재');
+});
+
+test('ITF-011 ②: 실패·시간 초과 후 같은 녹음으로 다시 인식할 수 있다', async () => {
+  const log = [];
+  const p = createDeviceSTT({ ...deps(log, { fail: true }) });
+  await p.refresh();
+  await assert.rejects(p.recognize(new Blob([])), (e) => e.key === 'error.stt.deviceFailed');
+  const slow = createDeviceSTT({ ...deps(log, { delay: 50 }), timeoutMs: 10 });
+  await slow.refresh();
+  await assert.rejects(slow.recognize(new Blob([])), (e) => e.key === 'error.stt.timeout');
+  assert.ok(log.includes('terminate'), '시간 초과 시 워커 재시작');
+  const ok = createDeviceSTT(deps(log));
+  await ok.refresh();
+  const blob = new Blob(['same']);
+  const badAudio = createDeviceSTT({ ...deps(log), decode: async () => { throw new Error('x'); } });
+  await badAudio.refresh();
+  await assert.rejects(badAudio.recognize(blob), (e) => e.key === 'error.stt.deviceFailed');
+  assert.equal((await ok.recognize(blob)).text, 'hello 16000');
+});
+
+test('ITF-006: listen() 대응 — 녹음 후 stop()에서 인식', async () => {
+  const log = [];
+  const rec = { start: async () => { log.push('rec.start'); }, stop: async () => { log.push('rec.stop'); return new Blob(['x']); }, release: () => log.push('rec.release') };
+  const p = createDeviceSTT({ ...deps(log), createRecorder: () => rec });
+  await p.refresh();
+  const s = p.listen({ locale: 'en-US' });
+  assert.equal((await s.stop()).text, 'hello 16000');
+  assert.deepEqual(log, ['rec.start', 'rec.stop', 'rec.release', 'load', 'recognize']);
+  const denied = createDeviceSTT({ ...deps(log), createRecorder: () => ({ ...rec, start: async () => { throw Object.assign(new Error('d'), { key: 'error.mic.denied' }); } }) });
+  await denied.refresh();
+  await assert.rejects(denied.listen({ locale: 'en-US' }).stop(), (e) => e.key === 'error.mic.denied');
+});
