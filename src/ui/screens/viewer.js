@@ -33,9 +33,10 @@ const SCROLL_IDLE_MS = 150;
 /**
  * @param {HTMLElement} main
  * @param {string} documentId
+ * @param {string} [focusSid] 이 문장으로 바로 이동해 잠깐 강조한다(단어장 문맥 문장 "원문 위치로", SRS-WBK-010).
  * @returns {Promise<() => void>} 정리 함수
  */
-export async function renderViewer(main, documentId) {
+export async function renderViewer(main, documentId, focusSid) {
   const data = await loadDocument(documentId);
   if (!data) {
     main.replaceChildren(appBar({ title: t('viewer.notFound'), back: '#/' }));
@@ -53,7 +54,7 @@ export async function renderViewer(main, documentId) {
   let anchor = null;
   /** @type {'normal'|'range'|'multi'} */
   let mode = 'normal';
-  let current = indexOf.get(pkg?.last_position?.sentence_id) ?? 0;
+  let current = indexOf.get(focusSid) ?? indexOf.get(pkg?.last_position?.sentence_id) ?? 0;
   let playingIdx = null;
 
   const position = new AutoSaver((sid) => saveReadingPosition(documentId, sid));
@@ -593,6 +594,7 @@ export async function renderViewer(main, documentId) {
     if (paged) { const r = spans[current].getBoundingClientRect(), rr = reader.getBoundingClientRect(); reader.scrollTop += r.top - rr.top - 8; paintPage(); }
     else spans[current].scrollIntoView({ block: 'center' });
   }
+  if (focusSid && indexOf.has(focusSid)) { spans[current].classList.add('flash'); spans[current].focus({ preventScroll: true }); }
 
   return () => {
     document.removeEventListener('keydown', onKey);

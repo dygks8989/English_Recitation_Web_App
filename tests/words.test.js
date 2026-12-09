@@ -181,3 +181,55 @@ test('DIC-003 ②: 내장 사전에 없고 영어 풀이만 있으면 번역 어
   assert.deepEqual([r.online.senses[0].ko, r.online.senses[0].machine], ['시험', true]);
   assert.equal(firstMeaning('달리다, 뛰다'), '달리다');
 });
+
+import { filterSortVocab, statsByWord, lemmaKey, LABEL_COLORS, VOCAB_LIMITS } from '../src/words/index.js';
+
+const item = (lemma, created, labelIds = [], stats = { total: 0, correct: 0, rate: null }) => ({
+  vocab: { id: lemma, lemma, display: lemma, created_at: created, senses: [{ pos: 'noun', ko: `${lemma}-뜻`, en: '', examples: [] }] }, labelIds, stats });
+
+test('WBK-009 ①: 레이블 필터(하나라도/모두)·정렬(알파벳·등록일·오답률)', () => {
+  const items = [
+    item('nation', '2026-12-01', ['a', 'b'], { total: 4, correct: 1, rate: 25 }),
+    item('liberty', '2026-12-03', ['a'], { total: 2, correct: 2, rate: 100 }),
+    item('endure', '2026-12-02', ['b']),
+    item('field', '2026-12-04', []),
+  ];
+  const ids = (xs) => xs.map((x) => x.vocab.lemma);
+  assert.deepEqual(ids(filterSortVocab(items, { sort: 'alpha' })), ['endure', 'field', 'liberty', 'nation']);
+  assert.deepEqual(ids(filterSortVocab(items, { sort: 'date' })), ['field', 'liberty', 'endure', 'nation']);
+  assert.deepEqual(ids(filterSortVocab(items, { sort: 'wrong' })), ['nation', 'liberty', 'endure', 'field'], '기록 없는 단어는 뒤');
+  assert.deepEqual(ids(filterSortVocab(items, { labels: ['a', 'b'], mode: 'or', sort: 'alpha' })), ['endure', 'liberty', 'nation']);
+  assert.deepEqual(ids(filterSortVocab(items, { labels: ['a', 'b'], mode: 'and', sort: 'alpha' })), ['nation']);
+  assert.deepEqual(ids(filterSortVocab(items, { labels: ['b'], sort: 'alpha' })), ['endure', 'nation']);
+  assert.deepEqual(ids(filterSortVocab(items, { query: 'LIB' })), ['liberty']);
+  assert.deepEqual(ids(filterSortVocab(items, { query: 'endure-뜻' })), ['endure'], '뜻으로도 찾는다');
+});
+
+test('WBK-009 ②: 5,000단어 필터·정렬 ≤ 0.5초', () => {
+  const items = Array.from({ length: 5000 }, (_, i) => item(`w${(i * 7919) % 5000}`, new Date(2026, 0, 1 + (i % 300)).toISOString(),
+    Array.from({ length: i % 5 }, (_, k) => `l${(i + k) % 20}`), i % 3 ? { total: 10, correct: i % 10, rate: (i % 10) * 10 } : { total: 0, correct: 0, rate: null }));
+  const t0 = performance.now();
+  for (const sort of ['alpha', 'date', 'wrong']) {
+    filterSortVocab(items, { sort });
+    filterSortVocab(items, { sort, labels: ['l1', 'l2', 'l3'], mode: 'or' });
+    filterSortVocab(items, { sort, labels: ['l1', 'l2'], mode: 'and' });
+  }
+  const per = (performance.now() - t0) / 9;
+  assert.ok(per <= 500, `조회 1회 ${per.toFixed(1)}ms`);
+});
+
+test('WQZ-011 ②: 단어별 누적 정답률', () => {
+  const m = statsByWord([
+    { vocabulary_id: 'a', is_correct: true, created_at: '1' }, { vocabulary_id: 'a', is_correct: false, created_at: '3' },
+    { vocabulary_id: 'a', is_correct: true, created_at: '2' }, { vocabulary_id: 'b', is_correct: false, created_at: '1' },
+  ]);
+  assert.deepEqual(m.get('a'), { total: 3, correct: 2, rate: 67, last_at: '3' });
+  assert.equal(m.get('b').rate, 0);
+});
+
+test('WBK-001·005: 표제어 키, 레이블 색 12종·한도', () => {
+  assert.equal(lemmaKey('  Bring   Forth '), 'bring forth');
+  assert.equal(LABEL_COLORS.length, 12);
+  assert.equal(new Set(LABEL_COLORS).size, 12);
+  assert.deepEqual([VOCAB_LIMITS.contexts, VOCAB_LIMITS.labels, VOCAB_LIMITS.labelsPerWord, VOCAB_LIMITS.memo], [20, 100, 20, 500]);
+});

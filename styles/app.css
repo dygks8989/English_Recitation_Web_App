@@ -517,3 +517,45 @@ mark.hit.cur { background: #F59E0B; box-shadow: 0 0 0 2px #B45309; }
 .word-chooser { font-family: var(--font-read); }
 .lookup-card .lookup-s { margin: 0; font-family: var(--font-read); font-size: 17px; line-height: 1.6; }
 .dict-sheet:focus { outline: none; }
+
+/* ---------- 단어장(SRS-WBK) ---------- */
+.fav-btn { color: var(--sub); }
+.fav-btn.on { color: #E0A100; }
+.label-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.label-chip i, .vocab-meta .dot { width: 10px; height: 10px; border-radius: 5px; display: inline-block; flex-shrink: 0; }
+.vocab-page { padding-bottom: 120px; }
+.vocab-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.vocab-item { display: grid; grid-template-columns: 1fr auto; grid-template-areas: 'head go' 'mean go' 'meta go'; align-items: center; column-gap: 8px; row-gap: 2px;
+  padding: 12px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer; }
+label.vocab-item { grid-template-columns: auto 1fr; grid-template-areas: 'chk head' 'chk mean' 'chk meta'; }
+label.vocab-item input { grid-area: chk; width: 22px; height: 22px; accent-color: var(--accent); }
+.vocab-item.on { border-color: var(--accent); background: var(--accent-soft); }
+.vocab-item > svg { grid-area: go; color: var(--sub); }
+.vocab-head { grid-area: head; display: flex; align-items: center; gap: 4px; font-family: var(--font-read); font-size: 17px; }
+.vocab-mean { grid-area: mean; color: var(--ink-2); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vocab-meta { grid-area: meta; display: flex; align-items: center; gap: 4px; }
+.vocab-meta .dot { margin-right: 2px; }
+.vocab-selbar { position: fixed; top: auto; left: 0; right: 0; bottom: calc(68px + env(safe-area-inset-bottom)); z-index: 16; flex-wrap: wrap; }
+.vocab-selbar[hidden] { display: none; }
+@media (min-width: 768px) { .vocab-selbar { left: 220px; bottom: 0; } }
+.select.compact { width: auto; min-height: 40px; padding-top: 0; padding-bottom: 0; }
+.danger-text { color: var(--err-ink); }
+.label-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.label-list li { display: flex; align-items: center; gap: 4px; padding: 8px 8px 8px 14px; }
+.label-assign { display: flex; flex-direction: column; }
+.check-box { width: 22px; height: 22px; border: 1.5px solid var(--sub); border-radius: 6px; display: inline-grid; place-items: center; font-size: 14px; font-weight: 700; flex-shrink: 0; }
+.sheet-item[aria-checked='true'] .check-box, .sheet-item[aria-checked='mixed'] .check-box { background: var(--accent); border-color: var(--accent); color: #fff; }
+.word-detail .dict-term h2 { font-size: 26px; }
+.sense-edit { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; }
+.sense-edit .select { width: 108px; flex-shrink: 0; }
+.sense-edit .input { flex: 1; min-width: 0; }
+.sense-edit .examples { margin: 4px 0 0; padding-left: 16px; font-size: 13px; color: var(--sub); font-style: italic; }
+.ctx-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.ctx-list li { border-left: 3px solid var(--line); padding-left: 10px; }
+.ctx-list p { margin: 0 0 2px; font-family: var(--font-read); font-size: 16px; line-height: 1.5; }
+.ctx-list mark { background: var(--accent-soft); color: var(--accent-ink); border-radius: 3px; }
+.reader .s.flash { animation: flash 2.4s ease-out 1; border-radius: 4px; }
+@keyframes flash { 0%, 40% { background: var(--accent-soft); } 100% { background: transparent; } }
+.stack { display: flex; flex-direction: column; gap: 12px; }
+.link { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px; }
+.toggle-chip[aria-pressed='true'] .muted { color: inherit; opacity: .85; }

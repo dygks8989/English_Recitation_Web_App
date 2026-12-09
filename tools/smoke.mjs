@@ -2,7 +2,7 @@
 // → 암송 콘텐츠 편집·학습(S2) → 쓰기·말하기 암송 평가(S3, 가짜 마이크·가짜 음성 인식)
 // → 빈칸 채우기 단계(⑨)·퀴즈 자동 생성 → 풀이 → 결과(S4)
 // → 파일 등록(S5: DOCX·PDF·HWPX·미지원 형식, 미리보기 선택, 중복 확인, 공유 수신)
-// → 사전·숙어 검색(S6: 더블클릭·끌기·문장 메뉴, 온라인 사전은 가짜 응답).
+// → 사전·숙어 검색(S6: 더블클릭·끌기·문장 메뉴, 온라인 사전은 가짜 응답) → 단어장·레이블(S6).
 // 사용: node tools/smoke.mjs [스크린샷 폴더]
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -655,10 +655,12 @@ try {
   }));
   await page.goto(base + `#/doc/${gid}`);
   await page.locator('.reader .s').first().waitFor();
-  const wordAt = (n, w) => page.locator('.reader .s').nth(n).evaluate((el, w) => {
+  // 위치 복원 스크롤이 끝난 뒤 좌표를 잰다(goto 직후 측정하면 빗나감)
+  const wordAt = async (n, w) => { await page.waitForTimeout(400); return page.locator('.reader .s').nth(n).evaluate((el, w) => {
+    el.scrollIntoView({ block: 'center', behavior: 'instant' });
     const tn = el.firstChild; const i = el.textContent.indexOf(w); const r = document.createRange(); r.setStart(tn, i); r.setEnd(tn, i + w.length);
     const b = r.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
-  }, w);
+  }, w); };
   // 1) 더블클릭(PC) → 원형 복원(brought → bring), 품사 한국어, 문맥 문장 강조, 문장 메뉴는 열리지 않음
   let pt = await wordAt(0, 'brought');
   await page.mouse.dblclick(pt.x, pt.y);
@@ -724,6 +726,112 @@ try {
   // 온라인 결과 캐시(30일): endure 1건 이상 저장
   const cached = await idb((db) => new Promise((res) => { db.transaction('dict_cache').objectStore('dict_cache').getAll().onsuccess = (e) => res(e.target.result.map((x) => x.key)); }));
   if (!cached.includes('freedictionary:endure')) fail('PRF-005: 사전 캐시 ' + JSON.stringify(cached));
+  // 직접 등록(ITF-014 ③): 결과 없음 → 뜻·품사·메모
+  pt = await wordAt(0, 'qwzlt');
+  await page.mouse.dblclick(pt.x, pt.y);
+  await dsheet.getByRole('button', { name: '직접 등록' }).click();
+  await page.locator('#me-ko').fill('시험 단어');
+  await page.locator('#me-memo').fill('직접 입력');
+  await page.getByRole('alertdialog').getByRole('button', { name: '등록' }).click();
+  await page.getByText('"qwzlt"을(를) 단어장에 추가했습니다.').waitFor();
+
+  // ---------- S6 ② 단어장·레이블 ----------
+  await page.goto(base + `#/doc/${gid}`);
+  await page.locator('.reader .s').first().waitFor();
+  // ☆ 등록 → ★, 같은 원형을 다른 문장에서 → 문맥만 추가(레코드 1건)
+  pt = await wordAt(0, 'nation');
+  await page.mouse.dblclick(pt.x, pt.y);
+  await dsheet.getByRole('button', { name: '단어장에 추가' }).click();
+  await page.getByText('"nation"을(를) 단어장에 추가했습니다.').waitFor();
+  await dsheet.getByRole('button', { name: '단어장에 있음' }).waitFor();
+  await page.screenshot({ path: `${OUT}/35-dict-star.png` });
+  await page.keyboard.press('Escape');
+  pt = await wordAt(1, 'nation');
+  await page.mouse.dblclick(pt.x, pt.y);
+  await dsheet.getByRole('button', { name: '단어장에 있음' }).click();
+  await page.getByRole('dialog', { name: 'nation' }).getByRole('button', { name: '이 문장을 문맥에 추가' }).click();
+  await page.getByText('"nation"에 이 문장을 문맥으로 추가했습니다.').waitFor();
+  await page.keyboard.press('Escape');
+  const nat = await idb((db) => new Promise((res) => { db.transaction('vocabulary').objectStore('vocabulary').index('lemma').getAll('nation').onsuccess = (e) => res(e.target.result); }));
+  const natCtx = await idb((db, id) => new Promise((res) => { db.transaction('vocabulary_contexts').objectStore('vocabulary_contexts').index('vocabulary_id').getAll(id).onsuccess = (e) => res(e.target.result); }), nat[0]?.id);
+  if (nat.length !== 1 || natCtx.length !== 2 || !natCtx.every((c) => c.sentence_id && c.sentence_snapshot)) fail('WBK-001/004: 재등록 ' + JSON.stringify([nat.length, natCtx.length]));
+  // 숙어 등록
+  pt = await wordAt(0, 'brought');
+  const pf = await wordAt(0, 'forth');
+  await page.mouse.move(pt.x, pt.y); await page.mouse.down(); await page.mouse.move(pf.x, pf.y, { steps: 5 }); await page.mouse.up();
+  await dsheet.getByRole('button', { name: '단어장에 추가' }).click();
+  await page.getByText('"bring forth"을(를) 단어장에 추가했습니다.').waitFor();
+  await page.keyboard.press('Escape');
+  pt = await wordAt(1, 'endure');
+  await page.mouse.dblclick(pt.x, pt.y);
+  await dsheet.getByRole('button', { name: '단어장에 추가' }).click();
+  await page.getByText('"endure"을(를) 단어장에 추가했습니다.').waitFor();
+  await page.keyboard.press('Escape');
+  // 레이블 만들기(색 선택) + 중복 이름 거부
+  await page.goto(base + '#/words');
+  await page.getByText('단어 4개 / 전체 4개').waitFor();
+  await page.getByRole('link', { name: '레이블', exact: true }).click();
+  for (const [name, i] of [['Gettysburg', 3], ['verbs', 6]]) {
+    await page.getByRole('button', { name: '새 레이블' }).click();
+    await page.locator('#lb-name').fill(name);
+    await page.getByRole('radio', { name: `색 ${i}` }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: '저장' }).click();
+    await page.getByText(name, { exact: true }).waitFor();
+  }
+  await page.getByRole('button', { name: '새 레이블' }).click();
+  await page.locator('#lb-name').fill('VERBS');
+  await page.getByRole('alertdialog').getByRole('button', { name: '저장' }).click();
+  await page.getByText('"VERBS" 레이블이 이미 있어요.').waitFor();
+  // 일괄 지정(전체 → Gettysburg)
+  await page.goto(base + '#/words');
+  await page.getByRole('button', { name: '선택', exact: true }).click();
+  await page.getByRole('button', { name: '모두 선택' }).click();
+  await page.locator('.vocab-selbar').getByRole('button', { name: '레이블 지정' }).click();
+  await page.getByRole('checkbox', { name: /Gettysburg/ }).click();
+  await page.locator('[role=checkbox][aria-checked="true"]', { hasText: 'Gettysburg' }).waitFor();
+  await page.getByRole('dialog').getByRole('button', { name: '완료' }).click();
+  await page.getByRole('button', { name: '취소', exact: true }).click();
+  // 상세: 레이블 추가, 뜻·메모 수정(자동 저장), 원문 위치 이동
+  await page.locator('.vocab-item', { hasText: 'endure' }).click();
+  await page.getByRole('button', { name: '레이블 지정' }).click();
+  await page.getByRole('checkbox', { name: /verbs/ }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '완료' }).click();
+  await page.locator('.label-chip', { hasText: 'verbs' }).waitFor();
+  await page.getByLabel('뜻 1', { exact: true }).fill('견디다, 오래가다');
+  await page.locator('#wd-memo').fill('long endure = 오래 지속되다');
+  await page.getByText(/자동 저장됨/).waitFor();
+  await page.screenshot({ path: `${OUT}/36-word-detail.png` });
+  await page.getByRole('link', { name: '원문 위치로' }).click();
+  await page.locator('.reader .s.flash', { hasText: 'long endure' }).waitFor();
+  // 필터: 두 레이블 모두/하나라도, 정렬
+  await page.goto(base + '#/words');
+  await page.locator('.label-filter', { hasText: 'Gettysburg' }).click();
+  await page.locator('.label-filter', { hasText: 'verbs' }).click();
+  await page.getByRole('radio', { name: '모두 포함' }).click();
+  await page.getByText('단어 1개 / 전체 4개').waitFor();
+  await page.getByRole('radio', { name: '하나라도 포함' }).click();
+  await page.getByText('단어 4개 / 전체 4개').waitFor();
+  await page.getByLabel('정렬').selectOption('alpha');
+  const order = await page.locator('.vocab-head strong').allInnerTexts();
+  if (order.join(',') !== 'bring forth,endure,nation,qwzlt') fail('WBK-009: 알파벳 정렬 ' + order);
+  if ((await page.locator('.vocab-item', { hasText: 'endure' }).locator('.vocab-mean').innerText()) !== '견디다, 오래가다') fail('WBK-003: 뜻 수정 저장');
+  await page.screenshot({ path: `${OUT}/37-words.png` });
+  // 레이블 삭제: 연결 단어 수 확인, 단어 유지
+  await page.goto(base + '#/words/labels');
+  await page.getByRole('button', { name: 'Gettysburg 레이블 삭제' }).click();
+  await page.getByText('연결된 단어 4개에서').waitFor();
+  await page.getByRole('alertdialog').getByRole('button', { name: '삭제' }).click();
+  await page.getByText('"Gettysburg" 레이블을 삭제했습니다.').waitFor();
+  const maps = await idb((db) => new Promise((res) => { db.transaction('vocabulary_label_map').objectStore('vocabulary_label_map').getAll().onsuccess = (e) => res(e.target.result.length); }));
+  if (maps !== 1) fail('WBK-007: 연결 정보 ' + maps);
+  // 즐겨찾기 해제(상세 ★)
+  await page.goto(base + '#/words');
+  await page.locator('.label-filter', { hasText: 'verbs' }).click();
+  await page.getByText('단어 4개 / 전체 4개').waitFor();
+  await page.locator('.vocab-item', { hasText: 'qwzlt' }).click();
+  await page.getByRole('button', { name: '단어장에 있음' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: '즐겨찾기 해제' }).click();
+  await page.getByText('단어 3개 / 전체 3개').waitFor();
 
   if (errors.length) fail('콘솔 오류: ' + errors.join('\n'));
   console.log('SMOKE OK', { spoken: spoken.length });

@@ -57,3 +57,6 @@ export async function clearDictCache() {
   await transaction([STORES.dictCache], 'readwrite', (tx) => promisify(tx.objectStore(STORES.dictCache).clear()));
   service?.clearMemory();
 }
+
+export { VOCAB_LIMITS, LABEL_COLORS, lemmaKey, findVocab, addFavorite, removeFavorites, updateVocab, removeContext, saveLabel, deleteLabel,
+  listLabels, setLabelFor, setWordLabels, statsByWord, listVocabulary, filterSortVocab, getVocabDetail } from './vocab.js';

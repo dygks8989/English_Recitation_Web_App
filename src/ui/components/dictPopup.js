@@ -12,6 +12,7 @@ import { getTTSProvider } from '../../audio/index.js';
 import { getDictionary, POS_KEYS, PHRASE_MIN } from '../../words/index.js';
 import { icon } from './icons.js';
 import { clearPick } from './wordPick.js';
+import { favoriteButton, openManualEntry } from './vocabUi.js';
 
 /** 한 번에 보이는 뜻 수(SRS-DIC-007: 10개 초과는 더보기). */
 export const SENSE_LIMIT = 10;
@@ -24,10 +25,11 @@ export const EXAMPLE_LIMIT = 3;
  * @typedef {{
  *   context?: DictContext,
  *   sentenceId?: string,
+ *   documentId?: string,
  *   actions?: (res: any, query: DictQuery) => Node | null,
  *   onManual?: (term: string) => void,
  * }} DictPopupOptions
- *   actions: 결과 머리에 붙일 버튼(즐겨찾기 등), onManual: 결과 없음·실패 시 "직접 등록"
+ *   actions: 결과 머리에 붙일 버튼(기본: 단어장 즐겨찾기 ☆/★), onManual: 결과 없음·실패 시 "직접 등록"(기본: 단어장 직접 등록)
  */
 
 /** 단어 발음 듣기. */
@@ -97,6 +99,9 @@ function sourceNote(entry, online) {
  */
 export function openDictionary(query, opt = {}) {
   const prevFocus = document.activeElement;
+  const vocabCtx = opt.context ? { text: opt.context.text, sentenceId: opt.sentenceId || null, documentId: opt.documentId || null } : null;
+  const actions = opt.actions || ((res) => favoriteButton(res, vocabCtx));
+  const onManual = opt.onManual || ((term) => { openManualEntry(term, vocabCtx); });
   /** @type {DictQuery[]} */
   const stack = [];
   let current = query;
@@ -130,7 +135,7 @@ export function openDictionary(query, opt = {}) {
         badge || null,
         phonetic ? h('span', { class: 'phon', lang: 'en' }, phonetic) : null),
       h('button', { class: 'icon-btn', 'aria-label': t('dict.speak', { term }), onClick: () => speakTerm(term) }, icon('volume', 22)),
-      opt.actions?.(res, current) || null);
+      actions(res, current) || null);
   }
 
   /** 결과 없음·실패 안내(SRS-ITF-014). */
@@ -145,7 +150,7 @@ export function openDictionary(query, opt = {}) {
         h('div', { class: 'chip-row' }, res.suggestions.map((w) => h('button', { class: 'toggle-chip', lang: 'en', onClick: () => go({ kind: 'word', surface: w }) }, w)))) : null,
       h('div', { class: 'row' },
         res.status === 'failed' ? h('button', { class: 'btn', onClick: () => run() }, t('dict.retry')) : null,
-        opt.onManual ? h('button', { class: 'btn', onClick: () => { close(); opt.onManual?.(term); } }, t('dict.manual')) : null));
+        h('button', { class: 'btn', onClick: () => { close(); onManual(term); } }, t('dict.manual'))));
   }
 
   function renderWord(res) {

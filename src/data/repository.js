@@ -38,6 +38,7 @@ export async function transaction(stores, mode, fn) {
   try {
     result = await fn(tx);
   } catch (err) {
+    done.catch(() => {}); // 취소로 생기는 done 거부는 원래 오류(err)로 대신 알린다(처리되지 않은 거부 방지).
     try { tx.abort(); } catch { /* 이미 끝난 트랜잭션 */ }
     throw err;
   }

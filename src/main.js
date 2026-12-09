@@ -18,6 +18,9 @@ import { renderLearnList } from './ui/screens/learnList.js';
 import { renderEditor } from './ui/screens/editor.js';
 import { renderStudy } from './ui/screens/study.js';
 import { renderQuizPlay } from './ui/screens/quizPlay.js';
+import { renderWords } from './ui/screens/words.js';
+import { renderWordDetail } from './ui/screens/wordDetail.js';
+import { renderLabels } from './ui/screens/labels.js';
 
 const TOKENS_KEY = 'recitation.themeTokens';
 
@@ -56,6 +59,7 @@ async function main() {
     { pattern: '/register', render: () => { shell.setTab(null); return renderRegister(el); } },
     { pattern: '/register/:mode', render: (p) => { shell.setTab(null); return renderRegister(el, /** @type {any} */ (p.mode)); } },
     { pattern: '/doc/:id', render: (p) => { shell.setTab(null); return renderViewer(el, p.id); } },
+    { pattern: '/doc/:id/s/:sid', render: (p) => { shell.setTab(null); return renderViewer(el, p.id, p.sid); } },
     { pattern: '/doc/:id/structure', render: (p) => { shell.setTab(null); return renderStructure(el, p.id); } },
     { pattern: '/doc/:id/structure/:sid', render: (p) => { shell.setTab(null); return renderStructure(el, p.id, p.sid); } },
     { pattern: '/pkg/:id/edit', render: (p) => { shell.setTab(null); return renderContentList(el, p.id); } },
@@ -64,7 +68,9 @@ async function main() {
     { pattern: '/study/:id/:from', render: (p) => { shell.setTab(null); return renderStudy(el, p.id, p.from); } },
     { pattern: '/quiz/:id/:from', render: (p) => { shell.setTab(null); return renderQuizPlay(el, p.id, p.from); } },
     { pattern: '/settings', render: () => { shell.setTab('settings'); return renderSettings(el); } },
-    { pattern: '/words', render: () => { shell.setTab('words'); renderPlaceholder(el, 'nav.words', 'placeholder.words'); } },
+    { pattern: '/words', render: () => { shell.setTab('words'); return renderWords(el); } },
+    { pattern: '/words/labels', render: () => { shell.setTab('words'); return renderLabels(el); } },
+    { pattern: '/word/:id', render: (p) => { shell.setTab('words'); return renderWordDetail(el, p.id); } },
     { pattern: '/review', render: () => { shell.setTab('review'); renderPlaceholder(el, 'nav.review', 'placeholder.review'); } },
     { pattern: '/stats', render: () => { shell.setTab('stats'); renderPlaceholder(el, 'nav.stats', 'placeholder.stats'); } },
   ], {
