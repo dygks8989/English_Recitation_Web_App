@@ -1087,6 +1087,8 @@ try {
   };
   // 하나로 합치기(MP3-003): 무음 500ms, 반복 2회
   let mdlg = await openDocMp3();
+  // 예상 소요 시간(새로 만들 문장 수, 첫 실행은 기기 성능 안내)
+  await mdlg.getByText(new RegExp(`^예상 소요 시간 약 .+\\(새로 만들 음성 ${nSent}문장\\)\\. 처음 만들 때는`)).waitFor();
   await mdlg.getByRole('radio', { name: '하나로 합치기' }).click();
   await mdlg.locator('#mp3-gap').fill('500');
   await mdlg.locator('#mp3-rep').fill('2');
@@ -1094,9 +1096,12 @@ try {
   const tMerge = Date.now();
   await mdlg.getByRole('button', { name: '만들기' }).click();
   await page.getByRole('progressbar').first().waitFor().catch(() => {});
+  await page.getByText(/^음성 만드는 중 \d+\/\d+문장 \(\d+%\) · (남은 시간 약 .+|곧 끝납니다)$/).first().waitFor().catch(() => {});
   await page.screenshot({ path: `${OUT}/60-mp3-progress.png` });
   await mp3Ready.waitFor({ timeout: 180000 });
-  console.log('MP3 범위(문장', nSent, '× 2회) 생성 ms:', Date.now() - tMerge);
+  const cpsSaved = await page.evaluate(async () => (await import('/src/data/index.js')).getSetting('voice.mp3CharsPerSec'));
+  if (!(cpsSaved > 0)) fail('MP3 예상 시간: 합성 속도 실측 저장 안 됨 ' + cpsSaved);
+  console.log('MP3 범위(문장', nSent, '× 2회) 생성 ms:', Date.now() - tMerge, '실측 합성 속도(자/초):', cpsSaved);
   await page.screenshot({ path: `${OUT}/61-mp3-ready.png` });
   const mergedPath = await saveMp3();
   if (!/_0001-00\d\d_LJSpeech\.mp3$/.test(mergedPath)) fail('MP3-003: 파일 이름 ' + mergedPath);
@@ -1123,6 +1128,7 @@ try {
   }
   // 문장별 파일(MP3-002): ZIP, 파일 이름 규칙
   mdlg = await openDocMp3();
+  await mdlg.getByText('모든 문장의 음성이 이미 있어 곧 끝납니다.').waitFor();
   await mdlg.getByRole('radio', { name: '문장별 파일' }).click();
   await mdlg.getByRole('button', { name: '만들기' }).click();
   const zipPath = await saveMp3();

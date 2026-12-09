@@ -126,7 +126,7 @@ export function createMp3Service(deps) {
   /**
    * 문장 1개의 MP3(캐시 우선). 같은 키 동시 요청은 한 번만 만든다.
    * @param {Mp3Sentence} s @param {Mp3Voice} v @param {string} [documentId]
-   * @returns {Promise<{ blob: Blob, key: string }>}
+   * @returns {Promise<{ blob: Blob, key: string, cached: boolean }>}
    */
   async function sentenceMp3(s, v, documentId) {
     const { model, meta } = metaFor(v);
@@ -134,7 +134,7 @@ export function createMp3Service(deps) {
     if (inflight.has(key)) return inflight.get(key);
     const job = (async () => {
       const hit = await cache.get(key).catch(() => null);
-      if (hit) return { blob: hit, key };
+      if (hit) return { blob: hit, key, cached: true };
       const wav = await provider.synthesize(s.text, { voiceId: model.id, locale: model.locale, rate: meta.rate, volume: 1, sentenceId: s.id, documentId });
       const { pcm, sampleRate } = wavToPcm16(new Uint8Array(await wav.arrayBuffer()));
       const mp3 = await enc().encode(pcm, sampleRate);
@@ -142,10 +142,25 @@ export function createMp3Service(deps) {
       const blob = new Blob([mp3], { type: 'audio/mpeg' });
       await cache.put(key, blob, { ...meta, text: s.text, durationMs: mp3DurationMs(mp3), sentenceId: s.id, documentId })
         .catch(() => { /* 캐시 저장 실패는 생성을 막지 않는다 */ });
-      return { blob, key };
+      return { blob, key, cached: false };
     })();
     inflight.set(key, job);
     try { return await job; } finally { inflight.delete(key); }
+  }
+
+  /**
+   * 아직 음성이 없어 새로 합성해야 하는 문장 수와 글자 수(예상 소요 시간 계산용, 캐시만 조회).
+   * @param {Mp3Sentence[]} list @param {Mp3Voice} v
+   * @returns {Promise<{ sentences: number, chars: number }>}
+   */
+  async function pending(list, v) {
+    const { meta } = metaFor(v);
+    let sentences = 0, chars = 0;
+    for (const s of list) {
+      const hit = await cache.get(await cacheKey(s.text, meta)).catch(() => null);
+      if (!hit) { sentences++; chars += s.text.length; }
+    }
+    return { sentences, chars };
   }
 
   /** 문장들의 MP3를 차례로 만든다(진행률: 합성 단계). */
@@ -153,8 +168,10 @@ export function createMp3Service(deps) {
     const out = [];
     for (let i = 0; i < list.length; i++) {
       checkAbort(opt.signal);
-      out.push(await sentenceMp3(list[i], v, opt.documentId));
-      opt.onProgress?.({ phase: 'synth', done: i + 1, total: list.length });
+      const r = await sentenceMp3(list[i], v, opt.documentId);
+      out.push(r);
+      // chars·cached: 화면이 남은 시간을 계산한다(새로 합성한 글자만 시간에 넣는다, eta.js)
+      opt.onProgress?.({ phase: 'synth', done: i + 1, total: list.length, chars: list[i].text.length, cached: r.cached });
     }
     return out;
   }
@@ -163,6 +180,7 @@ export function createMp3Service(deps) {
     stats,
     voiceFor,
     sentenceMp3,
+    pending,
 
     /**
      * 문장별 MP3(MP3-002). 1문장이면 MP3 파일, 여러 문장이면 문장별 MP3를 담은 ZIP.

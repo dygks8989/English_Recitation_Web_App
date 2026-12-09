@@ -1337,7 +1337,7 @@
   "mp3.times": "회",
   "mp3.running": "MP3 만드는 중",
   "mp3.progressSynth": "음성 만드는 중 {done}/{total}문장 ({pct}%)",
-  "mp3.progressMerge": "파일 합치는 중 {done}/{total} ({pct}%)",
+  "mp3.progressMerge": "파일 합치는 중 ({pct}%)",
   "mp3.canceled": "MP3 만들기를 취소했습니다.",
   "mp3.readyTitle": "MP3를 만들었습니다",
   "mp3.readyMp3": "길이 {len} · {size}",
@@ -1503,5 +1503,14 @@
   "weak.said": "인식: {text}",
   "weak.tally": "연습 {tries}회 · 맞음 {ok}회",
   "weak.empty": "재학습할 부분이 없어요",
-  "weak.emptyBody": "말하기 단계의 최근 결과가 모두 통과했습니다."
+  "weak.emptyBody": "말하기 단계의 최근 결과가 모두 통과했습니다.",
+  "mp3.estimating": "예상 소요 시간 계산 중…",
+  "mp3.estimate": "예상 소요 시간 약 {time}(새로 만들 음성 {n}문장).",
+  "mp3.estimateFirst": "처음 만들 때는 기기 성능에 따라 실제 시간이 다를 수 있습니다.",
+  "mp3.estimateCached": "모든 문장의 음성이 이미 있어 곧 끝납니다.",
+  "mp3.eta": "남은 시간 약 {time}",
+  "mp3.etaSoon": "곧 끝납니다",
+  "mp3.sec": "{s}초",
+  "mp3.min": "{m}분",
+  "mp3.minSec": "{m}분 {s}초"
 }

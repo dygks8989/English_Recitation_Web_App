@@ -9,7 +9,7 @@ const {
 } = require('docx');
 
 const SRC = __dirname;
-const OUT = path.join(SRC, '..', 'SRS_영어발음암송학습웹앱_v1.6.docx');
+const OUT = path.join(SRC, '..', 'SRS_영어발음암송학습웹앱_v1.7.docx');
 const FONT = '맑은 고딕';
 const DOC_TITLE = '영어 발음·암송 학습 웹 애플리케이션';
 
@@ -120,7 +120,7 @@ const LANDSCAPE_W = 16838 - 2 * 1134; // 14570
 
 function headerFooter() {
   return {
-    headers: { default: new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [run(`${DOC_TITLE} 소프트웨어 요구사항 명세서(SRS) v1.6`, { size: 16, color: '7F7F7F' })] })] }) },
+    headers: { default: new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [run(`${DOC_TITLE} 소프트웨어 요구사항 명세서(SRS) v1.7`, { size: 16, color: '7F7F7F' })] })] }) },
     footers: { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ children: ['- ', PageNumber.CURRENT, ' -'], font: FONT, size: 18 })] })] }) },
   };
 }
@@ -132,7 +132,7 @@ front.push(para(DOC_TITLE, { size: 40, bold: true, align: AlignmentType.CENTER, 
 front.push(para('소프트웨어 요구사항 명세서', { size: 48, bold: true, align: AlignmentType.CENTER, after: 120 }));
 front.push(para('(Software Requirements Specification, SRS)', { size: 24, align: AlignmentType.CENTER, after: 1600 }));
 front.push(table(['항목', '내용'], [
-  ['문서 버전', '1.6'],
+  ['문서 버전', '1.7'],
   ['작성일', '2026-12-07'],
   ['상위 문서', '시스템 요구사항 명세서(SSRS) v1.1'],
   ['문서 목적', 'SSRS 요구사항의 소프트웨어 수준 구체화, 정량적 합격 기준 정의 및 시험평가 기준 수립'],
@@ -149,6 +149,7 @@ front.push(table(['버전', '일자', '변경 내용', '작성'], [
   ['1.4', '2026-12-09', '사전 공급자 확정: 기기 내장 영한 사전(오프라인)을 기본으로 하고 외부 사전 API·번역 어댑터로 보강(DEC-002, SRS-ITF-012 수정). 사전 결과 캐시 엔터티(DictCache) 추가. WordQuizResult에 세션·형식·정답 인정·재출제 회차 속성 추가', '개발팀'],
   ['1.5', '2026-12-09', '무료 원칙 확정: 사용자 비용이 발생하는 유료 API 미사용. TTS·STT는 브라우저 내장 기능 기본 + 무료 기기 내 음성 모델 선택 다운로드(오프라인), 발음 평가는 무료 등급 온라인 API(본인 무료 키, 한도 초과 시 차단·과금 없음)로 한정(DEC-002~005·012, SRS-ITF-001/004/005/006/007/009/015 수정, SRS-ITF-016 추가, SRS-MP3-001/006·SPK-010·MNT-003·SEC-001/003/007·SYS-001/010·AUD-014 수정). VoiceModel·StatDaily 엔터티 추가. 백업 구성에서 기기 내 음성 모델 제외, 복원 시 데이터 보존 방식(단일 트랜잭션 교체 + 덮어쓰는 파일 스냅샷)·스키마 마이그레이션 명시(SRS-DAT-011, SRS-REL-005)', '개발팀'],
   ['1.6', '2026-12-09', '오픈 소스 고지 요구사항 추가(SRS-MNT-005: 제3자 라이브러리·사전 데이터·음성 모델의 라이선스·출처·원본 위치 고지, 라이선스 전문 열람, GPL·LGPL 소스 위치·LAME 링크). 사용자 데이터 삭제 시 숙련도·복습 일정·일별 통계를 남은 기록으로 다시 계산하도록 명확화(SRS-SEC-009)', '개발팀'],
+  ['1.7', '2026-12-09', 'MP3 생성 시 예상 소요 시간(시작 전)과 남은 시간·전체 진행률(생성 중) 표시 추가, 100문장 30초 기준은 음성 생성 완료 후 병합 시간임을 합격 기준에 명시(SRS-MP3-003 ②~④)', '개발팀'],
 ], [1000, 1500, 5638, 1500], { center: [0, 1, 3] }));
 front.push(gap());
 front.push(para('목차', { size: 28, bold: true, after: 120 }));

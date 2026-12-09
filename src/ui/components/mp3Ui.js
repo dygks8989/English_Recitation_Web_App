@@ -5,12 +5,14 @@
 import { h } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { getSetting, setSetting, log } from '../../data/index.js';
-import { mp3Service, piperProvider, mp3DurationMs, MP3_GAP, MP3_REPEAT, MP3_MAX_SENTENCES } from '../../audio/index.js';
+import { mp3Service, piperProvider, mp3DurationMs, MP3_GAP, MP3_REPEAT, MP3_MAX_SENTENCES, estimateMs, remainingMs, nextCps, overallPct, splitDuration } from '../../audio/index.js';
 import { confirmDialog, toast } from './feedback.js';
 import { progressDialog } from './backupUi.js';
 import { saveFileDialog } from './saveFile.js';
 
 const kb = (n) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))}KB` : `${(n / 1024 / 1024).toFixed(1)}MB`);
+/** 예상·남은 시간 문구(5초 단위, 1분 이상은 분·초). @param {number} ms */
+const durationText = (ms) => { const d = splitDuration(ms); return d.min ? t(d.sec ? 'mp3.minSec' : 'mp3.min', { m: d.min, s: d.sec }) : t('mp3.sec', { s: d.sec }); };
 const clock = (ms) => { const s = Math.round(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
 /** 기기 내 음성이 없을 때 안내(MP3-001 ②). 모델 받기를 고르면 설정으로 간다. */
@@ -54,6 +56,20 @@ export async function openMp3Dialog(opt) {
     mergeBox.hidden = !merge;
     modeHint.textContent = merge ? t('mp3.mergeHint') : t('mp3.eachHint', { n: list.length });
   }
+  // 예상 소요 시간(MP3-003 ③): 음성을 바꾸면 캐시 여부가 달라지므로 다시 계산한다.
+  const estimateEl = h('span', { class: 'small muted', role: 'status' }, t('mp3.estimating'));
+  let estimateRun = 0;
+  async function paintEstimate() {
+    const run = ++estimateRun;
+    estimateEl.textContent = t('mp3.estimating');
+    const v = { voiceId: voiceSel.value, locale: voices.find((x) => x.id === voiceSel.value)?.locale || cur.locale, rate: Number(getSetting('voice.rate')) || 1 };
+    const need = await mp3Service.pending(list, v).catch(() => null);
+    if (run !== estimateRun || !need) return;
+    const cps = Number(getSetting('voice.mp3CharsPerSec')) || 0;
+    estimateEl.textContent = !need.sentences ? t('mp3.estimateCached')
+      : t('mp3.estimate', { time: durationText(estimateMs(need.chars, cps)), n: need.sentences }) + (cps ? '' : ' ' + t('mp3.estimateFirst'));
+  }
+  voiceSel.addEventListener('change', paintEstimate);
   const seqs = list.map((s) => s.seq);
   const content = h('div', { class: 'dialog-body stack', style: 'gap: 12px' },
     h('span', null, multi ? t('mp3.targetMany', { n: list.length, a: Math.min(...seqs), b: Math.max(...seqs) }) : t('mp3.targetOne', { n: list[0].seq })),
@@ -61,8 +77,10 @@ export async function openMp3Dialog(opt) {
     h('div', { class: 'field' }, h('label', { for: 'mp3-voice' }, t('mp3.voice')), voiceSel),
     multi ? h('div', { class: 'field' }, h('span', { class: 'label' }, t('mp3.mode')),
       h('div', { class: 'segmented', role: 'radiogroup', 'aria-label': t('mp3.mode') }, modeBtns), modeHint) : null,
-    multi ? mergeBox : null);
+    multi ? mergeBox : null,
+    estimateEl);
   paint();
+  paintEstimate();
   const ok = await confirmDialog({
     title: t('mp3.title'), content, confirmLabel: t('mp3.make'),
     onConfirm: () => !merge || (gap.input.reportValidity() && rep.input.reportValidity()),
@@ -80,12 +98,26 @@ export async function openMp3Dialog(opt) {
   const ac = new AbortController();
   const p = progressDialog(t('mp3.running'), {
     onCancel: () => ac.abort(),
-    format: (x) => t(x.phase === 'merge' ? 'mp3.progressMerge' : 'mp3.progressSynth', { pct: x.pct, done: x.done, total: x.total }),
+    format: (x) => t(x.phase === 'merge' ? 'mp3.progressMerge' : 'mp3.progressSynth', { pct: x.pct, done: x.done, total: x.total }) + ' · ' + x.eta,
   });
+  // 남은 시간: 새로 합성한 글자 수와 실제 경과 시간으로 계산한다(eta.js). 캐시된 문장은 시간에 넣지 않는다.
+  const cps = Number(getSetting('voice.mp3CharsPerSec')) || 0;
+  const need = await mp3Service.pending(list, voice).catch(() => ({ sentences: list.length, chars: list.reduce((n, s) => n + s.text.length, 0) }));
+  const c = { doneChars: 0, totalChars: need.chars };
+  let synthMs = 0, lastAt = 0;
   const t0 = performance.now();
+  /** @param {{ phase: 'synth'|'merge', done: number, total: number, chars?: number, cached?: boolean }} x */
+  const onProgress = (x) => {
+    const at = performance.now();
+    if (x.phase === 'synth' && x.cached === false) { c.doneChars += x.chars || 0; synthMs += at - (lastAt || t0); }
+    lastAt = at;
+    const left = x.phase === 'merge' ? 0 : remainingMs({ elapsedMs: synthMs, doneChars: c.doneChars, totalChars: c.totalChars, cps });
+    p.update({ ...x, pct: overallPct(x, c), eta: left > 0 ? t('mp3.eta', { time: durationText(left) }) : t('mp3.etaSoon') });
+  };
+  p.update({ phase: 'synth', done: 0, total: list.length, pct: 0, eta: need.chars ? t('mp3.eta', { time: durationText(estimateMs(need.chars, cps)) }) : t('mp3.etaSoon') });
   let file;
   try {
-    const common = { title: opt.title, sentences: list, voice, documentId: opt.documentId, signal: ac.signal, onProgress: p.update };
+    const common = { title: opt.title, sentences: list, voice, documentId: opt.documentId, signal: ac.signal, onProgress };
     file = merge ? await mp3Service.exportMerged({ ...common, gapMs, repeat }) : await mp3Service.exportEach(common);
   } catch (err) {
     if (err?.key === 'mp3.canceled') { toast(t('mp3.canceled')); return; }
@@ -97,6 +129,9 @@ export async function openMp3Dialog(opt) {
   } finally {
     p.close();
   }
+  // 이 기기의 합성 속도를 갱신해 다음 예상 소요 시간에 쓴다.
+  const nextRate = nextCps(cps, c.doneChars, synthMs);
+  if (nextRate !== cps) setSetting('voice.mp3CharsPerSec', nextRate).catch(() => {});
   log('info', 'op', 'mp3 created', { count: list.length, merge, repeat: merge ? repeat : 1, size: file.size, ms: Math.round(performance.now() - t0) });
 
   const isZip = file.name.endsWith('.zip');

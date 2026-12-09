@@ -29,6 +29,7 @@ export { PRON_LIMITS, PRON_MONTHLY_MINUTES, PRON_WEAK_WORD, monthlyLimitSec } fr
 
 export { createMp3Service, createMp3Encoder, mp3FileName, rangeFileName, safeFilePart, MP3_KBPS, MP3_GAP, MP3_REPEAT, MP3_MAX_SENTENCES } from './mp3/export.js';
 export { concatMp3, scanFrames, parseHeader, mp3DurationMs, silentFrame } from './mp3/frames.js';
+export { MP3_DEFAULT_CPS, estimateMs, remainingMs, nextCps, overallPct, splitDuration } from './mp3/eta.js';
 
 export { createDeviceSTT, DEVICE_STT_ID, warmSttEngine, decodeTo16k } from './stt/device.js';
 

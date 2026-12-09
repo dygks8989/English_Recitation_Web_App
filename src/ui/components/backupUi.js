@@ -31,9 +31,9 @@ export function progressDialog(title, opt = {}) {
       opt.onCancel ? h('div', { class: 'dialog-actions' }, h('button', { class: 'btn', onClick: () => opt.onCancel() }, t('common.cancel'))) : null));
   document.body.append(scrim);
   return {
-    /** @param {{ done: number, total: number }} p */
+    /** @param {{ done: number, total: number, pct?: number }} p pct를 주면 그 값(여러 단계의 전체 진행률)을 쓴다 */
     update(p) {
-      const pct = Math.round((p.done / Math.max(1, p.total)) * 100);
+      const pct = p.pct ?? Math.round((p.done / Math.max(1, p.total)) * 100);
       bar.style.width = `${pct}%`;
       track.setAttribute('aria-valuenow', String(pct));
       txt.textContent = opt.format ? opt.format({ ...p, pct }) : t('backup.progress', { pct, done: p.done, total: p.total });

@@ -133,7 +133,7 @@ test('MP3-002 ①·005·006: 단일 MP3, 20문장 ZIP, 캐시 재사용·조건 
   assert.equal(z.names.length, 20);
   assert.equal(z.names[19], 'Doc_0020_LJSpeech.mp3');
   assert.ok(mp3DurationMs(await z.bytes(z.names[0])) > 0);
-  assert.deepEqual(progress.filter((p) => p.phase === 'synth').at(-1), { phase: 'synth', done: 20, total: 20 });
+  assert.deepEqual((({ phase, done, total }) => ({ phase, done, total }))(progress.filter((p) => p.phase === 'synth').at(-1)), { phase: 'synth', done: 20, total: 20 });
   assert.equal(log.encode, 20, '문장 1은 캐시 재사용(인코딩 20회 = 1 + 새 19)');
 
   await svc.exportEach({ title: 'Doc', sentences: sents(1), voice: { locale: 'en-US', rate: 1.2 } });

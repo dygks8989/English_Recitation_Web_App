@@ -40,7 +40,7 @@ export const BACKUP_FILE_DIRS = Object.freeze(['originals', 'recordings', 'audio
 /** 저장소 조각 크기(레코드 수). */
 export const CHUNK = 2000;
 /** 기기마다 따로 두는 설정 키(백업에 넣지 않고, 복원해도 현재 기기 값 유지). */
-export const DEVICE_SETTINGS = Object.freeze(['notice.lastBackupAt', 'notice.installedAt']);
+export const DEVICE_SETTINGS = Object.freeze(['notice.lastBackupAt', 'notice.installedAt', 'voice.mp3CharsPerSec']);
 /** 백업 알림 주기 범위(P-23). */
 export const BACKUP_REMIND_DAYS = Object.freeze({ min: 1, max: 30, def: 7 });
 
