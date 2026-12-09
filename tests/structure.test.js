@@ -200,3 +200,9 @@ test('redetect: 한 문장 제목 문단을 장·절로 바꾸고 문장은 휴�
   assert.deepEqual(m.items.map((i) => i.kind), ['chapter', 'para']);
   assert.equal(m.trash.length, 1);
 });
+
+test('purgeExpired: 30일 지난 휴지통 문장만 영구 삭제', () => {
+  const m = { trash: [{ id: 'a', deleted_at: '2026-01-01T00:00:00Z' }, { id: 'b', deleted_at: '2026-01-25T00:00:00Z' }] };
+  assert.equal(S.purgeExpired(/** @type {any} */ (m), Date.parse('2026-02-05T00:00:00Z')), 1);
+  assert.deepEqual(m.trash.map((x) => x.id), ['b']);
+});

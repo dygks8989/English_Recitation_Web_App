@@ -243,6 +243,19 @@ export function purgeSentence(m, id) {
 }
 
 /**
+ * 보관 기간(30일)이 지난 휴지통 문장을 영구 삭제한다(SRS-TXT-013).
+ * @param {StructModel} m
+ * @param {number} [now]
+ * @returns {number} 지운 개수
+ */
+export function purgeExpired(m, now = Date.now()) {
+  const limit = now - TRASH_DAYS * 864e5;
+  const before = m.trash.length;
+  m.trash = m.trash.filter((t) => Date.parse(t.deleted_at) > limit);
+  return before - m.trash.length;
+}
+
+/**
  * 문장 한 칸 이동(SRS-TXT-010): 문단 끝에서는 이웃 문단으로 넘어간다.
  * @param {StructModel} m
  * @param {string} id

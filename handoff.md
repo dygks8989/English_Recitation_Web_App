@@ -13,7 +13,7 @@
 - **스프린트 5 진행 중**(사용자 지정 순서: ① 파일 등록 → ② 구조 편집 → ③ 뷰어 목차·검색·페이지 모드).
   - ① 파일 등록 완료: 등록 화면 탭(직접 입력/파일), 선택·드래그 앤 드롭·공유 수신(manifest share_target + sw.js share-inbox 캐시 → `#/register/shared`), 1~10개 순차 처리·파일별 결과, 검증(DOC-003/004/005), TXT 인코딩 5종·DOCX·HWPX·PDF 추출, 이미지 PDF·혼합 PDF 빈 페이지, 미리보기(블록 유형·요약·표/머리글·바닥글/각주/제거 후보 선택), 중복 확인(SHA-256·5-gram Jaccard), 원본 OPFS 저장, 저작권 최초 확인, 설정 > 문서 등록(최대 크기 5~50MB).
   - ② 구조 편집 완료: `document/headings.js`(장·절 패턴·제목 휴리스틱·3:16 절 인식, 최대 3단계), `document/structure.js`(편집 모델·조작), DB v5 `chapters`·`sentence_revisions`(v4의 heading 문단은 업그레이드 때 장·절로 변환). 화면 `#/doc/:id/structure[/:sid]`(뷰어 앱바 연필·문장 메뉴 "구조 편집"): 문장 선택 → 병합·분리(단어 탭)·인라인 수정·▲▼·삭제(참조 콘텐츠 수 표시), 문단 드래그·▲▼·Alt+↑/↓·소속 변경·앞에 장·절 추가, 장·절 이름·번호·승격·강등·삭제, 휴지통(복원·영구 삭제), 확인 필요(의심 문장) 이동, 자동 인식, 실행 취소 50단계(Ctrl+Z), 자동 저장 + 저장(Ctrl+S). 저장은 바뀐 레코드만 한 트랜잭션, 병합으로 사라진 문장 참조(content_sentences·step_sentences·step 없는 quizzes)는 남은 ID로 바꾼다.
-  - 검증: `npm test` 117건, `npm run smoke` 통과(23~27번 스크린샷: 파일 미리보기·결과·중복·DOCX 뷰어·구조 편집).
+  - 검증: `npm test` 118건, `npm run smoke` 통과(23~27번 스크린샷: 파일 미리보기·결과·중복·DOCX 뷰어·구조 편집).
 
 ## 다음 작업
 1. **S5 ③ 뷰어**(바로 착수): `ui/screens/viewer.js`. `loadDocument`가 이미 `tree`(chapterTree: id·level·label·parent·firstSentence·children)를 준다. 목차 패널(VWR-003/004, 모바일 오버레이), 문서 내 검색(VWR-008), 페이지 넘김 모드(VWR-001), 현재 위치 표시(VWR-009 장·절 이름), 원문 표시 설정(VWR-010), 문서 정보 수정(DOC-006 ③).

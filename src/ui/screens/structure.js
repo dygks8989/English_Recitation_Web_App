@@ -345,6 +345,7 @@ export async function renderStructure(main, documentId, focusId) {
     bar,
   );
   render();
+  if (S.purgeExpired(m)) saver.change(m);
   if (focusId) {
     list.querySelector(`[data-id="${focusId}"]`)?.scrollIntoView({ block: 'center' });
     focusSentence(focusId);
