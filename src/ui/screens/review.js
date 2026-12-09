@@ -48,6 +48,19 @@ function segmented(label, options, current, onPick) {
   return box;
 }
 
+/**
+ * 문장 목록으로 복습 학습을 시작한다(취약 부분 재학습 SRS-SPK-013에서도 쓴다).
+ * @param {{ id: string, text: string }[]} sentences
+ * @param {'write'|'speak'|'blank'} mode
+ * @param {'due'|'weak'} source
+ */
+export function startSentenceStudy(sentences, mode, source) {
+  state.queue = sentences.slice(0, REVIEW_BATCH);
+  state.mode = mode;
+  state.source = source;
+  navigate('#/review/study');
+}
+
 /** 복습 시작. */
 function start(list, source) {
   state.queue = list.slice(0, REVIEW_BATCH).map((x) => ({ id: x.sentence.id, text: x.sentence.text }));

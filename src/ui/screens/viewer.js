@@ -1,5 +1,5 @@
 /**
- * 문서 뷰어(SRS-VWR-001~010)와 재생(SRS-AUD-002~007/012).
+ * 문서 뷰어(SRS-VWR-001~010)와 재생(SRS-AUD-002~007/009~014: 반복 재생, 잠금 화면 제어).
  * 선택: 탭=단일+액션 시트, Shift+클릭·"범위 선택"=범위, Ctrl/Cmd+클릭·"다중 선택"=비연속.
  * 키보드: Space 재생/일시정지, ←/→ 이전·다음 문장(페이지 모드에서는 이전·다음 쪽), Esc 선택 해제→정지,
  *         문장에서 Enter=선택, Shift+↑/↓ 범위 확장, Ctrl+F 검색.
@@ -11,7 +11,7 @@ import { h } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { loadDocument, getPackageByDocument, saveReadingPosition, structure, searchSentences, QUERY_MAX,
   updateDocumentInfo, listCategories, LIMITS } from '../../document/index.js';
-import { Player, getTTSProvider } from '../../audio/index.js';
+import { Player, getTTSProvider, bindMediaSession, normalizeRepeat, REPEAT_LIMITS } from '../../audio/index.js';
 import { AutoSaver, getSetting, setSetting } from '../../data/index.js';
 import { appBar } from '../components/shell.js';
 import { icon } from '../components/icons.js';
@@ -104,11 +104,26 @@ export async function renderViewer(main, documentId, focusSid) {
   const playBtn = h('button', { class: 'playbtn', 'aria-label': t('player.play'), onClick: () => togglePlay() }, playIcon);
   const rateBtn = h('button', { class: 'ratebtn', 'aria-label': t('player.rate'), onClick: () => chooseRate() });
   const progressText = h('span');
+  const roundText = h('span', { class: 'round', 'aria-live': 'polite' });
   const trackFill = h('div', { style: 'width: 0%' });
+  const repeatBadge = h('span', { class: 'repeat-badge' });
+  const repeatBtn = h('button', { class: 'icon-btn repeat-btn', 'aria-label': t('player.repeat'), onClick: () => chooseRepeat() }, icon('repeat', 22), repeatBadge);
+  // 잠금 화면·알림 영역 제어(AUD-014)
+  const media = bindMediaSession({
+    album: doc.title,
+    onPlay: () => { if (player.state === 'paused') player.resume(); else if (player.state === 'idle') togglePlay(); },
+    onPause: () => player.pause(),
+    onPrev: () => stepSentence(-1),
+    onNext: () => stepSentence(1),
+    onStop: () => player.stop(),
+  });
   const player = new Player({
     getProvider: () => getTTSProvider(getSetting('voice.provider')),
     getOptions: opts,
-    onChange: ({ state, item }) => {
+    onChange: ({ state, item, round, rounds }) => {
+      media.update({ state, item, round, rounds, artist: doc.author || doc.title });
+      // 반복 회차 표시(AUD-009 ②): 반복 중일 때만 "반복 3/10", 무한이면 "반복 3/∞"
+      roundText.textContent = state !== 'idle' && rounds !== 1 ? t('player.round', { round, rounds: rounds === 0 ? '∞' : rounds }) : '';
       playingIdx = item ? indexOf.get(item.id) : null;
       if (playingIdx !== null) setCurrent(playingIdx, getSetting('viewer.autoScroll'));
       const playing = state === 'playing';
@@ -118,10 +133,12 @@ export async function renderViewer(main, documentId, focusSid) {
     },
     onError: (err) => toast(t(err.key || 'player.error')),
   });
+  player.setRepeat({ count: getSetting('viewer.repeatCount'), mode: getSetting('viewer.repeatMode') });
   const playerbar = h('div', { class: 'playerbar' },
-    h('div', { class: 'progress' }, progressText, h('div', { class: 'track' }, trackFill)),
+    h('div', { class: 'progress' }, progressText, roundText, h('div', { class: 'track' }, trackFill)),
     h('div', { class: 'controls' },
       rateBtn,
+      repeatBtn,
       h('button', { class: 'icon-btn', 'aria-label': t('player.prev'), onClick: () => stepSentence(-1) }, icon('prev', 24)),
       playBtn,
       h('button', { class: 'icon-btn', 'aria-label': t('player.next'), onClick: () => stepSentence(1) }, icon('next', 24)),
@@ -164,6 +181,10 @@ export async function renderViewer(main, documentId, focusSid) {
     progressText.textContent = `${current + 1}/${total}`;
     trackFill.style.width = pct + '%';
     rateBtn.textContent = `${Number(getSetting('voice.rate')).toFixed(1)}×`;
+    const rp = player.repeat;
+    repeatBadge.textContent = rp.count === 1 ? '' : rp.count === 0 ? '∞' : String(rp.count);
+    repeatBtn.setAttribute('aria-pressed', String(rp.count !== 1));
+    repeatBtn.setAttribute('aria-label', rp.count === 1 ? t('player.repeat') : t('player.repeatOn', { mode: t(`player.repeatMode.${rp.mode}`), n: rp.count === 0 ? '∞' : rp.count }));
   }
 
   /** "암송 콘텐츠" 진입(SRS-CNT-014). 선택 문장은 편집 모드의 새 단계에 미리 채워진다. */
@@ -186,6 +207,7 @@ export async function renderViewer(main, documentId, focusSid) {
   }
 
   function playItems(idxs) {
+    backgroundNotice();
     player.play(idxs.map((i) => ({ id: sentences[i].id, text: sentences[i].text })));
   }
 
@@ -193,7 +215,44 @@ export async function renderViewer(main, documentId, focusSid) {
     if (selection.size) playItems(sortedSelection());
   }
 
+  /** 브라우저 내장 TTS는 화면이 꺼지면 멈출 수 있음을 처음 재생할 때 한 번 알린다(AUD-014 ③). */
+  function backgroundNotice() {
+    if (getSetting('voice.provider') !== 'webspeech') return;
+    try {
+      if (sessionStorage.getItem('recitation.bgNotice')) return;
+      sessionStorage.setItem('recitation.bgNotice', '1');
+    } catch { /* 저장소 차단 */ }
+    toast(t('player.bgNotice'), 6000);
+  }
+
+  /** 반복 설정(AUD-009~011): 방식(문장별 n회 후 다음 / 범위 전체)과 횟수(1~99, ∞). */
+  async function chooseRepeat() {
+    const cur = normalizeRepeat({ count: getSetting('viewer.repeatCount'), mode: getSetting('viewer.repeatMode') });
+    let modeV = cur.mode;
+    const seg = h('div', { class: 'segmented', role: 'radiogroup', 'aria-label': t('player.repeatMode') });
+    const paintSeg = () => seg.querySelectorAll('button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.v === modeV)));
+    seg.append(...['each', 'range'].map((v) => h('button', { type: 'button', role: 'radio', dataset: { v }, onClick: () => { modeV = v; paintSeg(); } }, t(`player.repeatMode.${v}`))));
+    paintSeg();
+    const count = h('input', { id: 'rp-n', class: 'input', type: 'number', min: REPEAT_LIMITS.min, max: REPEAT_LIMITS.max, step: 1, inputmode: 'numeric', value: cur.count || 1 });
+    const inf = h('input', { type: 'checkbox', checked: cur.count === 0, onChange: () => { count.disabled = inf.checked; } });
+    count.disabled = inf.checked;
+    const box = h('div', { class: 'dialog-body stack', style: 'gap: 10px' },
+      h('span', { class: 'small muted' }, t('player.repeatHelp')),
+      seg,
+      h('div', { class: 'field' }, h('label', { for: 'rp-n' }, t('player.repeatCount')), count),
+      h('label', { class: 'toggle' }, t('player.repeatInfinite'), inf));
+    const ok = await confirmDialog({ title: t('player.repeat'), content: box, confirmLabel: t('common.ok'),
+      onConfirm: () => inf.checked || count.reportValidity() });
+    if (!ok) return;
+    const next = normalizeRepeat({ count: inf.checked ? 0 : Number(count.value), mode: modeV });
+    await setSetting('viewer.repeatCount', next.count);
+    await setSetting('viewer.repeatMode', next.mode);
+    player.setRepeat(next);
+    paint();
+  }
+
   function togglePlay() {
+    backgroundNotice();
     if (player.state === 'idle') {
       if (selection.size) playSelection();
       else playItems(sentences.map((_, i) => i).slice(current));
@@ -616,6 +675,7 @@ export async function renderViewer(main, documentId, focusSid) {
     clearTimeout(actionTimer);
     picker.dispose();
     player.stop();
+    media.dispose();
     position.dispose();
   };
 }

@@ -658,3 +658,52 @@ label.vocab-item input { grid-area: chk; width: 22px; height: 22px; accent-color
 .license-meta dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .license-links { display: flex; flex-direction: column; gap: 2px; }
 .license-text { margin: 0 0 8px; max-height: 60vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.5; background: var(--surface-2); padding: 12px; border-radius: 12px; }
+
+/* 패키지 목록·검색(SRS-PKG-005/006)·가져오기 보고서(SRS-PKG-013) */
+.pkg-tools { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.pkg-tools .input { flex: 1; min-width: 0; }
+.pkg-filters { gap: 8px; flex-wrap: wrap; }
+.pkg-select { flex: 1 1 120px; min-width: 0; }
+.pkg-name { font-family: var(--font-read); font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
+.pkg-list-body { display: flex; flex-direction: column; gap: 10px; }
+.pkg-list-body.list { gap: 0; }
+.pkg-list-body.list .pkg-card { border-radius: 0; padding-top: 6px; padding-bottom: 6px; border-bottom-width: 0; }
+.pkg-list-body.list .pkg-card:first-child { border-radius: 12px 12px 0 0; }
+.pkg-list-body.list .pkg-card:last-child { border-radius: 0 0 12px 12px; border-bottom-width: 1px; }
+.pkg-list-body.list .pkg-name { font-size: 15px; }
+.pkg-pager { justify-content: center; gap: 12px; margin-top: 12px; }
+.pkg-report { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.pkg-check { display: grid; grid-template-columns: auto 1fr; gap: 4px 8px; align-items: center; }
+.pkg-errors { grid-column: 2; margin: 0; padding-left: 18px; color: var(--danger, #b3261e); }
+.plain-fieldset { border: 0; margin: 0; padding: 0; }
+.plain-fieldset legend { padding: 0; margin-bottom: 2px; }
+/* 반복 재생(SRS-AUD-009~011) */
+.repeat-btn { position: relative; }
+.repeat-btn[aria-pressed='true'] { color: var(--accent-ink); }
+.repeat-badge { position: absolute; right: 2px; bottom: 4px; min-width: 16px; font-size: 10px; font-weight: 700; line-height: 1; color: var(--accent-ink); }
+.repeat-badge:empty { display: none; }
+.playerbar .progress .round { color: var(--accent-ink); font-weight: 700; white-space: nowrap; }
+.playerbar .progress .round:empty { display: none; }
+/* 저장 공간(SRS-REL-007) */
+.storage-track { flex: none; height: 6px; }
+.storage-track.warn > div { background: var(--danger, #b3261e); }
+/* 취약 부분 재학습(SRS-SPK-013) */
+.weak-drill { display: flex; flex-direction: column; gap: 10px; }
+.weak-word { margin: 0; font-family: var(--font-read); font-size: 28px; font-weight: 700; text-align: center; }
+.weak-chip { min-height: 32px; font-family: var(--font-read); }
+
+/* 모바일 터치 대상 최소 48×48px(SRS-USA-004 ①). 데스크톱(768px 이상)은 마우스용으로 위의 촘촘한 크기를 쓴다.
+   예외: 문장 안 단어 단위 버튼(.pw, 빈칸 입력)은 원문 줄 높이를 따르는 인라인 대상이다. */
+@media (max-width: 767.98px) {
+  .segmented button, .small-btn, .learn-steps a, .cue-actions .btn, .err-item, .toggle-chip, .dict-forms .toggle-chip,
+  .order-chip, .st-s-btn, .split-word, .toc-link, .senses .more, .dict-words button, .select.compact,
+  .audio-group summary, .weak-chip, .summary { min-height: var(--tap); }
+  .icon-btn.sm { width: var(--tap); }
+  .toggle-chip { border-radius: 24px; }
+  /* 화면 코드가 데스크톱용으로 줄여 둔 인라인 높이(min-height: 36~44px)보다 우선한다 */
+  .btn, a.row, summary, .input, .select { min-height: var(--tap) !important; }
+  input[type=range], input[type=color] { min-height: var(--tap); }
+  /* 목록·행 안의 독립 링크(원문 단락 안 인라인 링크는 제외) */
+  .row > a:not(.btn):not(.icon-btn), .license-item a, a.small, a.chip { display: inline-flex; align-items: center; min-height: var(--tap); }
+  a.chip { min-width: var(--tap); justify-content: center; height: auto; }
+}

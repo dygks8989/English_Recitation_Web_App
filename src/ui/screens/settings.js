@@ -5,7 +5,7 @@
 import { h } from '../../core/dom.js';
 import { renderTicket } from '../../core/router.js';
 import { t } from '../../core/i18n.js';
-import { getSetting, setSetting, resetGroup, applyRecordingRetention, RECORDING_RETENTION, RECORDING_DAYS } from '../../data/index.js';
+import { getSetting, setSetting, resetGroup, applyRecordingRetention, RECORDING_RETENTION, RECORDING_DAYS, storageStatus, requestPersist } from '../../data/index.js';
 import { getTTSProvider, listTTSProviders, listSTTProviders, getSTTProvider, audioUsage } from '../../audio/index.js';
 import { sizeText } from './audioManager.js';
 import { voiceModelSection } from '../components/voiceModels.js';
@@ -184,6 +184,31 @@ export async function renderSettings(main) {
       h('select', { id: 'set-remind', class: 'select', onChange: (e) => setSetting('backup.remindDays', Number(e.target.value)) },
         days.map((n) => h('option', { value: n, selected: n === Number(getSetting('backup.remindDays')) }, t('settings.days', { n }))))));
 
+  // ---------- 저장 공간(SRS-REL-007) ----------
+  const storage = await storageStatus();
+  const pct = storage.ratio == null ? null : Math.round(storage.ratio * 100);
+  const storageGroup = h('section', { class: 'card', style: 'display: flex; flex-direction: column; gap: 10px', 'aria-labelledby': 'g-storage' },
+    h('h2', { id: 'g-storage', style: 'margin: 0; font-size: 16px' }, t('storage.title')),
+    h('div', { class: 'row', style: 'gap: 8px' },
+      h('span', { style: 'flex: 1' }, t('storage.mode')),
+      h('span', { id: 'storage-mode', class: 'chip ' + (storage.persisted ? 'ok' : 'warn') },
+        t(storage.persisted == null ? 'storage.unknown' : storage.persisted ? 'storage.persistent' : 'storage.besteffort'))),
+    storage.persisted === false ? h('div', { class: 'stack', style: 'gap: 6px' },
+      h('span', { class: 'small' }, t('storage.deniedHelp')),
+      h('button', { class: 'btn', style: 'align-self: flex-start', onClick: async () => {
+        const ok = await requestPersist();
+        toast(t(ok ? 'storage.granted' : 'storage.denied'));
+        rerender();
+      } }, t('storage.requestAgain'))) : null,
+    storage.usage != null ? h('div', { class: 'stack', style: 'gap: 6px' },
+      h('span', { class: 'small', id: 'storage-usage' }, t('storage.usage', { used: sizeText(storage.usage), quota: sizeText(storage.quota), pct })),
+      h('div', { class: 'track storage-track' + (storage.warn ? ' warn' : ''), role: 'progressbar', 'aria-label': t('storage.usageLabel'), 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': pct },
+        h('div', { style: `width: ${Math.min(100, pct)}%` }))) : null,
+    storage.warn ? h('div', { class: 'stack', role: 'alert', style: 'gap: 6px' },
+      h('strong', { class: 'small', style: 'color: var(--danger, #b3261e)' }, t('storage.warn', { pct })),
+      h('a', { class: 'btn', href: '#/settings/audio', style: 'align-self: flex-start' }, t('storage.cleanAudio'))) : null,
+    h('p', { class: 'small muted', style: 'margin: 0' }, t('storage.deleteNotice')));
+
   // ---------- 문서 등록 ----------
   const docGroup = group('settings.document', 'document', rerender,
     h('div', { class: 'field' }, h('label', { for: 'set-maxfile' }, t('settings.maxFile')),
@@ -213,6 +238,6 @@ export async function renderSettings(main) {
   if (!current()) return; // 그리는 동안 다른 화면으로 이동함
   main.replaceChildren(
     appBar({ title: t('settings.title'), root: true, actions: [h('span', { class: 'status-dot', style: 'padding-right: 8px' }, t('settings.autosave'))] }),
-    h('div', { class: 'page' }, display, voice, viewer, learning, pronGroup, backupGroup, docGroup, dictGroup, logGroup, aboutGroup),
+    h('div', { class: 'page' }, display, voice, viewer, learning, pronGroup, backupGroup, storageGroup, docGroup, dictGroup, logGroup, aboutGroup),
   );
 }

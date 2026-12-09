@@ -25,6 +25,8 @@ export const DEFAULTS = Object.freeze({
   'viewer.theme': 'app', // app(앱 화면 설정) | light | dark | sepia
   'viewer.font': 'serif', // serif | sans
   'viewer.showNumbers': false, // 문장 번호 표시
+  'viewer.repeatCount': 1, // 반복 횟수 1~99, 0 = 무한(SRS-AUD-009~011)
+  'viewer.repeatMode': 'each', // each(문장별 n회 후 다음) | range(범위 전체 n회)
   'learning.autoNextStep': true, // 단계 완료 시 다음 단계 자동 진행(SRS-LRN-007)
   'learning.strictWriting': false, // 쓰기 비교 엄격 모드: 대소문자·문장부호 비교(SRS-WRT-003)
   'learning.allowPaste': false, // 쓰기 입력란 붙여넣기 허용(SRS-WRT-001)
@@ -41,6 +43,9 @@ export const DEFAULTS = Object.freeze({
   'document.maxFileMB': 20, // 단일 파일 최대 크기 5~50MB(SRS-DOC-005)
   'backup.remindDays': 7, // 백업 알림 주기 1~30일(SRS-REL-004, P-23)
   'backup.includeAudioCache': false, // 백업에 음성 캐시 포함(기본 제외: 다시 합성 가능)
+  'library.sort': 'studied', // 패키지 목록 정렬(SRS-PKG-005): studied | name | created | progress
+  'library.view': 'card', // card | list
+  'library.pageSize': 20, // 20 | 50 | 100
   'notice.lastBackupAt': null, // 마지막 백업 시각(기기별, 백업·복원 대상 아님)
   'notice.installedAt': null, // 첫 실행 시각(백업한 적이 없을 때 알림 기준)
   'notice.pronConsent': false, // 발음 평가 외부 전송 동의(SRS-SEC-003). 기본값 복원 대상 아님.

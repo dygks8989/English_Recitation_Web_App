@@ -1,13 +1,16 @@
 /**
- * 라이브러리(홈): 학습 패키지 목록(SRS-PKG-005 기본 목록)과 문서 등록 진입.
+ * 라이브러리(홈): 학습 패키지 목록(SRS-PKG-005 카드·목록 보기, 정렬, 페이지)·검색(SRS-PKG-006)과 문서 등록·패키지 가져오기 진입.
+ * 패키지별 메뉴: 학습·편집, 내보내기(PKG-011), 삭제(PKG-010).
  */
 import { h } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
-import { getSetting } from '../../data/index.js';
-import { listPackages } from '../../document/index.js';
+import { getSetting, setSetting, storageStatus } from '../../data/index.js';
+import { listPackages, queryPackages, PACKAGE_SORTS, PACKAGE_PAGE_SIZES, PACKAGE_SEARCH_DEBOUNCE } from '../../document/index.js';
 import { appBar } from '../components/shell.js';
 import { icon } from '../components/icons.js';
-import { reviewCounts } from '../../learning/index.js';
+import { reviewCounts, packageProgress } from '../../learning/index.js';
+import { openSheet } from '../components/feedback.js';
+import { exportPackageFlow, deletePackageFlow, pickAndImport } from '../components/packageUi.js';
 import { openRecitationEntry } from './recitationEntry.js';
 import { runBackup, backupReminderDays } from '../components/backupUi.js';
 
@@ -16,7 +19,8 @@ const fmtDate = (iso) => new Date(iso).toLocaleDateString('ko-KR', { month: 'lon
 /** @param {HTMLElement} main */
 export async function renderLibrary(main) {
   const hash = location.hash;
-  const [items, due] = await Promise.all([listPackages(), reviewCounts().catch(() => null)]);
+  const [items, due, progress, storage] = await Promise.all([listPackages(), reviewCounts().catch(() => null), packageProgress().catch(() => new Map()), storageStatus().catch(() => null)]);
+  for (const it of items) it.progress = progress.get(it.pkg.id) ?? 0;
   // 읽는 동안 다른 화면으로 옮겼으면 그 화면을 덮어쓰지 않는다.
   if (location.hash !== hash) return;
   // 오늘의 복습(SRS-STA-006): 복습할 문장·단어가 있으면 홈 맨 위에 보인다.
@@ -39,24 +43,110 @@ export async function renderLibrary(main) {
           h('span', { class: 'small muted' }, getSetting('notice.lastBackupAt') ? t('home.backupBody', { n: overdue }) : t('home.backupNever'))),
         h('button', { class: 'btn primary small-btn', onClick: async () => { if (await runBackup()) renderLibrary(main); } }, t('home.backupGo'))))
     : null;
-  const list = items.length
-    ? h('section', { class: 'page', 'aria-labelledby': 'pk-h' },
-      h('h2', { id: 'pk-h', class: 'section-title' }, t('library.packages'), ' ', h('span', { class: 'muted' }, items.length)),
-      items.map(({ pkg, doc }) => h('article', { class: 'card pkg-card' },
-        h('a', { class: 'card-link', href: `#/doc/${doc.id}` },
-          h('span', { style: 'font-family: var(--font-read); font-size: 17px; font-weight: 600' }, pkg.name),
-          h('span', { class: 'muted small' }, t('library.meta', { count: doc.sentence_count, date: fmtDate(pkg.last_studied_at || pkg.updated_at) }))),
-        h('button', { class: 'btn small-btn', onClick: () => openRecitationEntry({ pkg, title: doc.title }) }, icon('recite', 18), t('viewer.recitation')),
-      )))
-    : h('div', { class: 'empty page' },
-      h('h2', null, t('library.empty.title')),
-      h('p', { class: 'muted', style: 'margin: 0' }, t('library.empty.body')),
-      h('a', { class: 'btn primary', href: '#/register', style: 'margin-top: 12px' }, icon('plus', 20), t('library.add')));
+  // 저장 공간 경고(SRS-REL-007 ③): 할당량의 80% 이상이면 음성 캐시 정리를 제안한다.
+  const storageCard = storage?.warn
+    ? h('section', { class: 'page', 'aria-labelledby': 'st-h', style: 'padding-bottom: 0' },
+      h('div', { class: 'card review-card backup-card', role: 'alert' },
+        h('div', { class: 'stack', style: 'gap: 4px' },
+          h('h2', { id: 'st-h', class: 'section-title', style: 'margin: 0' }, t('home.storageTitle')),
+          h('span', { class: 'small muted' }, t('home.storageBody', { pct: Math.round(storage.ratio * 100) }))),
+        h('a', { class: 'btn primary small-btn', href: '#/settings/audio' }, t('home.storageGo'))))
+    : null;
+  const list = items.length ? packageList(main, items) : h('div', { class: 'empty page' },
+    h('h2', null, t('library.empty.title')),
+    h('p', { class: 'muted', style: 'margin: 0' }, t('library.empty.body')),
+    // 최초 실행 안내(SRS-REL-007 ④): 사이트 데이터·앱 삭제 시 데이터도 삭제됨
+    h('p', { class: 'small muted', style: 'margin: 8px 0 0; max-width: 420px' }, t('library.empty.notice')),
+    h('div', { class: 'row', style: 'margin-top: 12px; gap: 8px; justify-content: center' },
+      h('a', { class: 'btn primary', href: '#/register' }, icon('plus', 20), t('library.add')),
+      h('button', { class: 'btn', onClick: () => importThen(main) }, icon('upload', 20), t('pkg.import'))));
   main.replaceChildren(...[
-    appBar({ title: t('library.title'), root: true, actions: [h('a', { class: 'icon-btn', href: '#/settings', 'aria-label': t('nav.settings') }, icon('settings'))] }),
+    appBar({ title: t('library.title'), root: true, actions: [
+      h('button', { class: 'icon-btn', 'aria-label': t('pkg.import'), onClick: () => importThen(main) }, icon('upload')),
+      h('a', { class: 'icon-btn', href: '#/settings', 'aria-label': t('nav.settings') }, icon('settings'))] }),
+    storageCard,
     backupCard,
     reviewCard,
     list,
     items.length ? h('a', { class: 'fab', href: '#/register' }, icon('plus', 20), t('library.add')) : null,
   ].filter(Boolean));
+}
+
+/** 가져오기 후 목록을 새로 그린다. */
+function importThen(main) {
+  pickAndImport(() => renderLibrary(main));
+}
+
+/** 목록 상태(화면을 다시 그려도 검색어·필터·페이지를 유지). */
+const state = { q: '', category: '', page: 1 };
+
+/**
+ * 패키지 목록 영역: 검색·분류 필터·정렬·보기·페이지 크기 + 목록 + 페이지 이동.
+ * @param {HTMLElement} main
+ * @param {{ pkg: any, doc: any, progress: number }[]} items
+ */
+function packageList(main, items) {
+  let timer = 0;
+  const body = h('div', { class: 'pkg-list-body' });
+  const count = h('span', { class: 'muted' });
+  const status = h('p', { class: 'small muted', role: 'status', 'aria-live': 'polite', style: 'margin: 0' });
+  const search = h('input', { class: 'input', type: 'search', placeholder: t('pkg.searchPh'), 'aria-label': t('pkg.search'), value: state.q,
+    onInput: () => {
+      // 입력 후 300ms 디바운스(PKG-006)
+      clearTimeout(timer);
+      timer = setTimeout(() => { state.q = search.value; state.page = 1; paint(); }, PACKAGE_SEARCH_DEBOUNCE);
+    } });
+  const select = (label, value, options, onChange) => h('label', { class: 'pkg-select' }, h('span', { class: 'visually-hidden' }, label),
+    h('select', { class: 'select', 'aria-label': label, onChange: (e) => onChange(e.currentTarget.value) },
+      options.map(([v, l]) => h('option', { value: v, selected: String(v) === String(value) }, l))));
+  const categories = [...new Set(items.map((it) => it.pkg.category || it.doc.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ko'));
+  if (state.category && !categories.includes(state.category)) state.category = '';
+  const view = () => getSetting('library.view');
+  const viewBtn = h('button', { class: 'icon-btn', 'aria-label': t('pkg.viewToggle'), 'aria-pressed': String(view() === 'list'), onClick: () => {
+    setSetting('library.view', view() === 'list' ? 'card' : 'list');
+    viewBtn.setAttribute('aria-pressed', String(view() === 'list'));
+    paint();
+  } }, icon('toc'));
+  const tools = h('div', { class: 'pkg-tools' },
+    h('div', { class: 'row', style: 'gap: 8px' }, search, viewBtn),
+    h('div', { class: 'row pkg-filters' },
+      categories.length ? select(t('pkg.category'), state.category, [['', t('pkg.allCategories')], ...categories.map((c) => [c, c])], (v) => { state.category = v; state.page = 1; paint(); }) : null,
+      select(t('pkg.sort'), getSetting('library.sort'), PACKAGE_SORTS.map((k) => [k, t(`pkg.sort.${k}`)]), (v) => { setSetting('library.sort', v); state.page = 1; paint(); }),
+      select(t('pkg.pageSize'), getSetting('library.pageSize'), PACKAGE_PAGE_SIZES.map((n) => [n, t('pkg.perPage', { n })]), (v) => { setSetting('library.pageSize', Number(v)); state.page = 1; paint(); })));
+  const card = ({ pkg, doc, progress }) => {
+    const list = view() === 'list';
+    return h('article', { class: 'card pkg-card' + (list ? ' compact' : '') },
+      h('a', { class: 'card-link', href: `#/doc/${doc.id}` },
+        h('span', { class: 'pkg-name' }, pkg.name),
+        list ? null : h('span', { class: 'muted small' }, t('library.meta', { count: doc.sentence_count, date: fmtDate(pkg.last_studied_at || pkg.updated_at) }),
+          progress ? ` · ${t('pkg.progress', { pct: progress })}` : ''),
+        list || !(pkg.category || doc.category) ? null : h('span', null, h('span', { class: 'chip plain' }, pkg.category || doc.category))),
+      list ? null : h('button', { class: 'btn small-btn', onClick: () => openRecitationEntry({ pkg, title: doc.title }) }, icon('recite', 18), t('viewer.recitation')),
+      h('button', { class: 'icon-btn', 'aria-label': t('pkg.menu', { name: pkg.name }), onClick: () => openSheet({
+        title: pkg.name,
+        items: [
+          { label: t('viewer.recitation'), icon: icon('recite', 20), onSelect: () => openRecitationEntry({ pkg, title: doc.title }) },
+          { label: t('pkg.export'), icon: icon('download', 20), onSelect: () => exportPackageFlow(pkg) },
+          { label: t('pkg.delete'), icon: icon('trash', 20), onSelect: async () => { if (await deletePackageFlow(pkg)) renderLibrary(main); } },
+        ],
+      }) }, icon('more')));
+  };
+  const pager = h('nav', { class: 'row pkg-pager', 'aria-label': t('pkg.pages') });
+  function paint() {
+    const r = queryPackages(items, { q: state.q, category: state.category, sort: getSetting('library.sort'), page: state.page, size: getSetting('library.pageSize') });
+    state.page = r.page;
+    count.textContent = (state.q || state.category) ? `${r.total} / ${items.length}` : String(items.length);
+    status.textContent = state.q || state.category ? t('pkg.found', { n: r.total }) : '';
+    body.className = 'pkg-list-body' + (view() === 'list' ? ' list' : '');
+    body.replaceChildren(...(r.items.length ? r.items.map(card) : [h('p', { class: 'muted' }, t('pkg.noMatch'))]));
+    pager.replaceChildren(...(r.pages > 1 ? [
+      h('button', { class: 'btn small-btn', disabled: r.page <= 1, onClick: () => { state.page--; paint(); window.scrollTo(0, 0); } }, t('pkg.prev')),
+      h('span', { class: 'small muted' }, t('pkg.pageOf', { page: r.page, pages: r.pages })),
+      h('button', { class: 'btn small-btn', disabled: r.page >= r.pages, onClick: () => { state.page++; paint(); window.scrollTo(0, 0); } }, t('pkg.next')),
+    ] : []));
+  }
+  paint();
+  return h('section', { class: 'page', 'aria-labelledby': 'pk-h' },
+    h('h2', { id: 'pk-h', class: 'section-title' }, t('library.packages'), ' ', count),
+    tools, status, body, pager);
 }

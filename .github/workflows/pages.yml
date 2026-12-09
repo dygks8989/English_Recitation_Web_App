@@ -1,0 +1,53 @@
+# GitHub Pages 배포(S8): 단위 시험 → 정적 파일 모음(tools/build-site.mjs) → Pages 배포 → HTTPS 응답 확인.
+# 처음 한 번 저장소 Settings → Pages → Build and deployment → Source를 "GitHub Actions"로 바꿔야 한다.
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Unit tests
+        run: npm test
+      - name: Collect static files
+        run: node tools/build-site.mjs _site
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
+      - name: Check HTTPS
+        run: |
+          url="${{ steps.deployment.outputs.page_url }}"
+          case "$url" in https://*) ;; *) echo "HTTPS 주소가 아닙니다: $url"; exit 1 ;; esac
+          for i in 1 2 3 4 5 6; do
+            if curl -sSf -o /dev/null "$url" && curl -sSf -o /dev/null "${url}sw.js" && curl -sSf -o /dev/null "${url}manifest.webmanifest"; then echo "OK $url"; exit 0; fi
+            sleep 10
+          done
+          echo "배포 확인 실패: $url"; exit 1

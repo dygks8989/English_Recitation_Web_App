@@ -5,6 +5,7 @@ import { t } from './core/i18n.js';
 import { startRouter } from './core/router.js';
 import {
   loadSettings, getSetting, setSetting, onSettingChange, installLifecycleFlush, flushAll, applyRecordingRetention, cleanupBackupTemp, now, log, trimLogs,
+  requestPersist,
 } from './data/index.js';
 import { toast } from './ui/components/feedback.js';
 import { initAudio } from './audio/index.js';
@@ -22,6 +23,7 @@ import { renderReview, renderReviewStudy } from './ui/screens/review.js';
 import { renderStats } from './ui/screens/stats.js';
 import { renderContentList } from './ui/screens/contentList.js';
 import { renderLearnList } from './ui/screens/learnList.js';
+import { renderWeakStudy } from './ui/screens/weakStudy.js';
 import { renderEditor } from './ui/screens/editor.js';
 import { renderStudy } from './ui/screens/study.js';
 import { renderQuizPlay } from './ui/screens/quizPlay.js';
@@ -67,7 +69,11 @@ async function main() {
   // 녹음 보존 정책(SRS-STA-004): 시작할 때 기한이 지난(또는 결과만 보존) 녹음을 정리한다.
   applyRecordingRetention(getSetting('learning.recordingRetention'), getSetting('learning.recordingDays')).catch(() => {});
   // 백업(SRS-REL-004): 첫 실행 시각(알림 기준)을 남기고, 지난 백업이 tmp/에 남긴 파일을 지운다.
-  if (!getSetting('notice.installedAt')) setSetting('notice.installedAt', now()).catch(() => {});
+  if (!getSetting('notice.installedAt')) {
+    setSetting('notice.installedAt', now()).catch(() => {});
+    // 저장소 보호(SRS-REL-007): 최초 실행 때 영구 저장을 요청한다. 결과는 설정 화면이 표시한다.
+    requestPersist().catch(() => {});
+  }
   cleanupBackupTemp().catch(() => {});
 
   const shell = createShell(root);
@@ -82,6 +88,7 @@ async function main() {
     { pattern: '/doc/:id/structure/:sid', render: (p) => { shell.setTab(null); return renderStructure(el, p.id, p.sid); } },
     { pattern: '/pkg/:id/edit', render: (p) => { shell.setTab(null); return renderContentList(el, p.id); } },
     { pattern: '/pkg/:id/learn', render: (p) => { shell.setTab(null); return renderLearnList(el, p.id); } },
+    { pattern: '/weak/:id', render: (p) => { shell.setTab(null); return renderWeakStudy(el, p.id); } },
     { pattern: '/content/:id/edit', render: (p) => { shell.setTab(null); return renderEditor(el, p.id); } },
     { pattern: '/study/:id/:from', render: (p) => { shell.setTab(null); return renderStudy(el, p.id, p.from); } },
     { pattern: '/quiz/:id/:from', render: (p) => { shell.setTab(null); return renderQuizPlay(el, p.id, p.from); } },

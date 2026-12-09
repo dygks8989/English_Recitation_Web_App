@@ -11,7 +11,8 @@ import { createAzurePronProvider, registerPronProvider } from './pron/provider.j
 import { createMp3Service } from './mp3/export.js';
 
 export { registerTTSProvider, getTTSProvider, listTTSProviders } from './tts/provider.js';
-export { Player } from './player.js';
+export { Player, REPEAT_LIMITS, normalizeRepeat, nextPosition } from './player.js';
+export { bindMediaSession, mediaTitle } from './mediaSession.js';
 export { MODEL_CATALOG, findModel, modelSize } from './models/catalog.js';
 export { installModel, deleteModel, listInstalledModels, getInstalledModel, readModelFile } from './models/manager.js';
 export { createRecorder, mapMicError, RecordingMonitor, rmsDb } from './recorder.js';

@@ -9,7 +9,7 @@ export {
 } from './compose.js';
 export {
   loadComposition, loadEditable, createContent, saveDraft, commitComposition, deleteContent, duplicateContent,
-  listContents, saveProgress, addHistory, listHistory, listAttempts, blankItemId,
+  listContents, saveProgress, packageProgress, addHistory, listHistory, listAttempts, blankItemId,
 } from './store.js';
 export { StepRunner, WAIT_TICK_MS } from './runner.js';
 export { ActivityClock, buildHistoryRecords, buildQuizHistory, IDLE_LIMIT_MS } from './history.js';
@@ -36,3 +36,8 @@ export { recordWordResults, getMastery, loadReview, reviewCounts, loadStatSummar
 export {
   STAT_METHODS, STAT_UNITS, STAT_PRESETS, bucketKey, presetRange, dayRange, filterStatData, aggregateStats, dailyRows, mergeDaily, aggregateDaily, completionRate, resultRows, toCsv,
 } from './stats.js';
+export {
+  PKG_FORMAT, PKG_FORMAT_VERSION, PKG_CHECKS, packageSummary, deletePackage, exportPackage, checkPackage, inspectPackage, importPackage,
+  discardImport, remapIds, idMap, packageFileName,
+} from './package.js';
+export { weakSpots, attemptErrorWords, loadWeakSpots, PRON_WEAK_SCORE } from './weakSpots.js';

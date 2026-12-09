@@ -474,3 +474,5 @@ export async function loadPackageText(packageId) {
     byId: new Map(data.sentences.map((s) => [s.id, s])),
   };
 }
+
+export { queryPackages, searchFields, categoryOf, PACKAGE_SORTS, PACKAGE_PAGE_SIZES, PACKAGE_SEARCH_DEBOUNCE } from './packageQuery.js';

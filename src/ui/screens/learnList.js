@@ -5,7 +5,7 @@
 import { h } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { loadPackageText } from '../../document/index.js';
-import { listContents, loadComposition } from '../../learning/index.js';
+import { listContents, loadComposition, loadWeakSpots } from '../../learning/index.js';
 import { appBar } from '../components/shell.js';
 import { icon } from '../components/icons.js';
 import { stepName, targetLabel } from '../components/steps.js';
@@ -31,6 +31,9 @@ export async function renderLearnList(main, packageId) {
   const done = (await listContents(packageId)).filter((x) => x.content.status === 'done');
   const comps = new Map();
   for (const x of done) comps.set(x.content.id, await loadComposition(x.content.id));
+  // 취약 부분 재학습(SRS-SPK-013): 말하기 결과에 재학습할 문장이 있는 콘텐츠
+  const weak = new Map();
+  for (const x of done) if (x.content.content_type === 'recitation') weak.set(x.content.id, (await loadWeakSpots(x.content.id).catch(() => [])).length);
   const byType = (type) => done.filter((x) => x.content.content_type === type)
     .sort((a, b) => (b.content.progress?.updated_at || '').localeCompare(a.content.progress?.updated_at || '') || b.content.updated_at.localeCompare(a.content.updated_at));
 
@@ -67,6 +70,7 @@ export async function renderLearnList(main, packageId) {
         h('div', { class: 'row', style: 'gap: 8px' },
           p ? h('a', { class: 'btn primary', style: 'flex: 1', href: `#/study/${c.id}/resume` }, t('learn.resume', { n: resumeAt })) : null,
           h('a', { class: 'btn' + (p ? '' : ' primary'), style: 'flex: 1', href: `#/study/${c.id}/restart` }, t('learn.restart'))),
+        weak.get(c.id) ? h('a', { class: 'btn', href: `#/weak/${c.id}` }, t('learn.weak', { n: weak.get(c.id) })) : null,
       ] : null,
       isOpen && c.content_type === 'quiz' ? [
         h('p', { class: 'small muted', style: 'margin: 0' }, quizMix(quizzes)),

@@ -283,10 +283,12 @@ export async function listAllContexts() {
  * @param {string} id
  */
 export async function getVocabDetail(id) {
-  return transaction([V, C, M, L, R], 'readonly', async (tx) => {
+  return transaction([V, C, M, L, R, STORES.sentences], 'readonly', async (tx) => {
     const vocab = await req(tx.objectStore(V).get(id));
     if (!vocab) return null;
     const contexts = (await req(tx.objectStore(C).index('vocabulary_id').getAll(id))).sort((a, b) => (a.created_at < b.created_at ? -1 : 1));
+    // 원문 문장이 지금도 있는지(패키지를 지우면 문맥 사본만 남는다. 다시 가져오면 같은 ID로 연결이 살아난다).
+    for (const c of contexts) c.source_exists = !!(c.sentence_id && await req(tx.objectStore(STORES.sentences).count(c.sentence_id)));
     const labelIds = (await req(tx.objectStore(M).index('vocabulary_id').getAll(id))).map((m) => m.label_id);
     const labels = (await req(tx.objectStore(L).getAll())).filter((l) => labelIds.includes(l.id));
     const results = await req(tx.objectStore(R).index('vocabulary_id').getAll(id));

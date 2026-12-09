@@ -41,6 +41,8 @@
 - 기기 내 음성 모델: 목록은 `audio/models/catalog.js`(무료·상업 이용 가능 라이선스만, URL·크기·SHA-256 고정), 내려받기·검증·삭제는 `manager.js`(OPFS `models/<id>/`, `voice_models`). TTS는 `tts/piper.js` 공급자 + `piperWorker.js`(classic 워커: `vendor/piper-phonemize` espeak-ng WASM(GPL-3.0, 영어 데이터만) + `vendor/onnxruntime-web`, 둘 다 수정 금지). 오디오 생성형 공급자의 합성 결과는 `tts/cache.js` 캐시 키로 `audio` 저장소 + OPFS `audio/`에 재사용하고, speak 핸들의 pause/resume으로 위치를 유지한다.
 - MP3: `audio/mp3/export.js`(문장 MP3 = 기기 내 TTS WAV → `mp3Worker.js`(classic, `vendor/lamejs` LGPL-3.0, 수정 금지) 64kbps 모노 → `audio` 캐시 형식 'mp3', 범위 = `frames.js`로 프레임 연결 + 무음 프레임, 결과도 `sentence_ids`와 캐시). 화면은 `ui/components/mp3Ui.js`, 저장·공유·위치 선택은 `saveFile.js`(백업과 공용). 음성 캐시 목록·삭제는 `audio/manage.js`(문서별 묶음, 원문 해시로 오래된 음성 판정)로만 한다(파일·레코드 함께 삭제).
 - 사용자 데이터 삭제(SEC-009): 이력은 `learning/erase.js` `deleteHistory`(한 트랜잭션에서 숙련도 `replayMastery`·stat_daily 재작성), 전체 초기화는 `data/reset.js`(`closeDb` → DB·OPFS·`recitation.*` 키 삭제).
+- 패키지(문서 1:1) 삭제·내보내기·가져오기는 `learning/package.js`로만 한다. `.rpkg` = `manifest.json`(파일별 SHA-256) + `data.json` + 선택 `audio/`·`history.json`(원본 파일·녹음 제외). 가져오기는 `checkPackage` 5항목(구조·버전·해시·스키마·참조) 통과 후 한 트랜잭션, 음성은 OPFS `tmp/rpkg-import`에 두었다가 새 파일 ID로 옮긴다. 이력을 함께 지우는 경로는 `erase.js` `writeDerivedInTx`로 숙련도·요약을 재작성한다. 목록 검색·정렬·페이지는 `document/packageQuery.js`(순수 함수).
+- 반복 재생은 `audio/player.js` `nextPosition`(문장별/범위 전체, 0 = 무한), 잠금 화면 정보는 `audio/mediaSession.js`. 저장소 영구 보호·사용량은 `data/storage.js`. 취약 부분(오류 단어) 선별은 `learning/weakSpots.js`, 화면은 `ui/screens/weakStudy.js`.
 - 숙련도·복습·통계: 규칙은 `learning/mastery.js`·`stats.js`(순수 함수), 저장은 `review.js`. 문장·단어 숙련도와 일별 요약(`stat_daily`)은 `addHistory`·`recordWordResults`와 같은 트랜잭션에서 갱신하므로 학습 결과는 반드시 이 둘로 저장한다. 통계 화면은 `stat_daily`만 집계하고, `_built` 행이 없으면 원자료로 `rebuildDaily()`.
 - 음성 인식은 `STTProvider`(live: Web Speech / file: 기기 내 모델) 어댑터로만 쓴다. 기기 내 인식은 `stt/device.js`(녹음 → `decodeTo16k` 16kHz 모노 → `sttWorker.js` 모듈 워커, Moonshine tiny + vendor onnxruntime-web, `stt/engine/`의 디코딩·토크나이저). 평가 시도는 단계 완료 시 이력과 한 트랜잭션(`addHistory(records, attempts)`)으로 저장한다.
 - 발음 평가는 `audio/pron/`(`limits.js` = 공급자 제한 설정 파일, `azure.js` 요청·응답 변환, `provider.js` 평가 흐름)만 거친다. 키는 `data/secrets.js`(추출 불가 AES-GCM, `api.<이름>`)로만 저장·복호화하고 공급자 요청 헤더에만 붙인다. 외부 API 호출은 `data/apiUsage.js`로 월 사용량을 더하고, 외부 호출·오류·주요 작업은 `data/log.js` `log(level, category, message, meta)`로 남긴다(메타에 키·녹음·원문 금지, sanitize가 비밀 이름 제거·자르기·가림). `api_usage`·`logs`는 기기별 저장소(백업 제외).
@@ -50,7 +52,8 @@
 ## 명령
 - 개발 서버: `npm start` (http://localhost:5173, 의존성 없음)
 - 단위 시험: `npm test` (node:test)
-- 스모크 시험: `npm run smoke -- <스크린샷 폴더>` (전역 Playwright·Chromium 사용, 가짜 브라우저 TTS·가짜 음성 인식 주입, Chromium 가짜 마이크 장치, 시험 파일은 `tests/helpers/fixtures.js`로 생성. 기기 내 TTS·STT는 실제 Piper·Moonshine 모델: 처음 한 번 Hugging Face에서 `.cache/piper/`로 받아 두고 이후 HF 요청은 그 파일로 응답. 실패 시 fail.png)
+- 배포 묶음: `npm run site` → `_site/`(`tools/build-site.mjs`, 앱 파일만 복사·크기·절대 경로 검사). GitHub Pages는 `.github/workflows/pages.yml`(main push → 시험 → 배포 → HTTPS 확인), 저장소 설정 Pages 소스를 "GitHub Actions"로 한 번 지정해야 한다.
+- 스모크 시험: `npm run smoke -- <스크린샷 폴더>` (전역 Playwright·Chromium 사용, 가짜 브라우저 TTS·가짜 음성 인식 주입, Chromium 가짜 마이크 장치, 시험 파일은 `tests/helpers/fixtures.js`로 생성. 기기 내 TTS·STT는 실제 Piper·Moonshine 모델: 처음 한 번 Hugging Face에서 `.cache/piper/`로 받아 두고 이후 HF 요청은 그 파일로 응답. 실패 시 fail.png. 접근성 점검 결과는 `<폴더>/a11y.txt`, 성능 참고값은 콘솔 출력 → `docs/perf.md`)
 - SRS 재생성: `node docs/srs_src/build_srs.js` (`docx` npm 패키지). 렌더 확인은 LibreOffice → PDF → `pdftoppm`.
 
 ## 문서

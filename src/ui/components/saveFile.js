@@ -21,6 +21,7 @@ const PICK_TYPES = {
   rbak: { 'application/zip': ['.rbak'] },
   zip: { 'application/zip': ['.zip'] },
   mp3: { 'audio/mpeg': ['.mp3'] },
+  rpkg: { 'application/zip': ['.rpkg'] },
 };
 
 /**

@@ -71,6 +71,11 @@ try {
   const external = [];
   page.on('request', (r) => { const u = new URL(r.url()); if (u.hostname !== 'localhost') external.push(u.hostname); });
   await page.addInitScript(() => {
+    // REL-007 ①: 영구 저장 요청 횟수를 기록한다(다시 불러와도 남도록 localStorage, 앱 초기화 대상 'recitation.*' 밖의 키).
+    if (navigator.storage?.persist) {
+      const realPersist = navigator.storage.persist.bind(navigator.storage);
+      navigator.storage.persist = () => { localStorage.setItem('smoke.persistCalls', String(Number(localStorage.getItem('smoke.persistCalls') || 0) + 1)); return realPersist(); };
+    }
     // 기기 내 TTS 재생에 쓰인 <audio>를 기록한다(일시정지·재개 위치 확인용).
     window.__audios = [];
     const RealAudio = window.Audio;
@@ -80,7 +85,7 @@ try {
     Object.defineProperty(window, 'speechSynthesis', { value: {
       getVoices: () => [{ voiceURI: 'v1', name: 'Test US', lang: 'en-US' }],
       addEventListener() {},
-      speak(u) { window.__spoken.push(u.text); setTimeout(() => u.onend && u.onend(), 30); },
+      speak(u) { window.__spoken.push(u.text); setTimeout(() => u.onend && u.onend(), window.__ttsDelay || 30); },
       cancel() {},
     } });
     // 가짜 음성 인식: 녹음 종료(stop) 시 window.__sttText를 확정 결과로 돌려준다.
@@ -103,6 +108,8 @@ try {
 
   await page.goto(base);
   await page.getByText('아직 등록한 문서가 없어요').waitFor();
+  // REL-007 ④: 최초 실행 안내에 사이트 데이터·앱 삭제 시 데이터 삭제 고지
+  await page.getByText('브라우저의 사이트 데이터를 지우거나 앱을 삭제하면 함께 삭제되니', { exact: false }).waitFor();
   await page.screenshot({ path: `${OUT}/01-empty.png` });
 
   await page.getByRole('link', { name: '문서 등록' }).first().click();
@@ -130,6 +137,69 @@ try {
   await page.waitForFunction(() => window.__spoken.length >= 4, null, { timeout: 5000 });
   const spoken = await page.evaluate(() => window.__spoken);
   if (!spoken.at(-1).startsWith('We have come')) fail('범위 재생 순서 오류: ' + spoken.join(' | '));
+
+  // ---------- 반복 재생(SRS-AUD-009~011)·잠금 화면 정보(AUD-014) ----------
+  // AUD-014 ③: 내장 TTS로 처음 재생하면 백그라운드 재생 비보장 안내(세션당 1회)
+  if (!(await page.evaluate(() => sessionStorage.getItem('recitation.bgNotice')))) fail('AUD-014 ③: 내장 TTS 안내 없음');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => document.querySelector('.playbtn')?.getAttribute('aria-label') === '재생');
+  const sents = await page.locator('.reader .s').allTextContents();
+  const setRepeat = async (mode, n) => {
+    await page.locator('.repeat-btn').click();
+    await page.getByRole('radio', { name: mode }).click();
+    const inf = page.getByLabel('무한 반복(∞, 정지할 때까지)');
+    if (n === 0) { if (!(await inf.isChecked())) await inf.check(); } else { if (await inf.isChecked()) await inf.uncheck(); await page.getByLabel('반복 횟수(1~99회)').fill(String(n)); }
+    await page.getByRole('alertdialog').getByRole('button', { name: '확인' }).click();
+    const want = n === 1 ? '반복 재생' : `반복 재생: ${mode} ${n === 0 ? '∞' : n}회`;
+    await page.waitForFunction((w) => document.querySelector('.repeat-btn')?.getAttribute('aria-label') === w, want);
+  };
+  const playOne = async (i) => {
+    await page.locator('.reader .s').nth(i).click();
+    await page.getByRole('dialog').getByRole('button', { name: '재생', exact: true }).click();
+  };
+  const idle = () => page.waitForFunction(() => document.querySelector('.playbtn')?.getAttribute('aria-label') === '재생', null, { timeout: 15000 });
+  // AUD-009: 문장 3회, 회차 표시
+  await setRepeat('문장별 반복', 3);
+  await page.evaluate(() => { window.__spoken = []; window.__ttsDelay = 600; });
+  await playOne(0);
+  await page.locator('.playerbar .round').filter({ hasText: '반복 2/3' }).waitFor();
+  const msMeta = await page.evaluate(() => ({ title: navigator.mediaSession?.metadata?.title, album: navigator.mediaSession?.metadata?.album, state: navigator.mediaSession?.playbackState }));
+  if (!msMeta.title || !sents[0].trim().startsWith(msMeta.title.replace(/…$/, '')) || msMeta.title.length > 80 || !msMeta.album.includes('2/3') || msMeta.state !== 'playing') fail('AUD-014 ②: 잠금 화면 정보 ' + JSON.stringify(msMeta));
+  await page.screenshot({ path: `${OUT}/03b-repeat.png` });
+  await idle();
+  await page.evaluate(() => { window.__ttsDelay = 0; });
+  let sp = await page.evaluate(() => window.__spoken);
+  if (sp.length !== 3 || sp.some((x) => x !== sents[0].trim())) fail('AUD-009 ①: 문장 반복 ' + JSON.stringify(sp));
+  // AUD-010: 범위 전체 반복(1·2 → 1·2)과 문장별 반복(1·1 → 2·2)
+  const playRange = async () => {
+    await page.evaluate(() => { window.__spoken = []; });
+    await page.locator('.reader .s').nth(1).click();
+    await page.getByRole('dialog').getByRole('button', { name: '범위 선택' }).click();
+    await page.locator('.reader .s').nth(2).click();
+    await page.locator('.selbar').getByRole('button', { name: '재생' }).click();
+    await page.waitForFunction(() => window.__spoken.length >= 1);
+    await idle();
+    await page.keyboard.press('Escape');
+    return page.evaluate(() => window.__spoken.map((x) => x.slice(0, 12)));
+  };
+  const k = (i) => sents[i].trim().slice(0, 12);
+  await setRepeat('범위 전체 반복', 2);
+  sp = await playRange();
+  if (sp.join('|') !== [k(1), k(2), k(1), k(2)].join('|')) fail('AUD-010 ①: 범위 전체 반복 ' + sp.join('|'));
+  await setRepeat('문장별 반복', 2);
+  sp = await playRange();
+  if (sp.join('|') !== [k(1), k(1), k(2), k(2)].join('|')) fail('AUD-010 ①: 문장별 반복 ' + sp.join('|'));
+  // AUD-011: 무한 반복 → 정지할 때까지 계속, 정지 후 멈춤
+  await setRepeat('문장별 반복', 0);
+  await page.evaluate(() => { window.__spoken = []; });
+  await playOne(3);
+  await page.waitForFunction(() => window.__spoken.length >= 6, null, { timeout: 15000 });
+  await page.locator('.playerbar .round').filter({ hasText: '/∞' }).waitFor();
+  await page.getByRole('button', { name: '정지', exact: true }).click();
+  const stopped = await page.evaluate(() => window.__spoken.length);
+  await page.waitForTimeout(800);
+  if ((await page.evaluate(() => window.__spoken.length)) !== stopped) fail('AUD-011: 정지 후에도 재생');
+  await setRepeat('문장별 반복', 1);
 
   await page.goto(base + '#/settings');
   await page.getByRole('radio', { name: '다크' }).click();
@@ -328,7 +398,8 @@ try {
   // ---------- 스프린트 4: ⑨ 빈칸 채우기 단계 ----------
   const idb = (fn, arg) => page.evaluate(([src, a]) => new Promise((resolve) => {
     const req = indexedDB.open('recitation');
-    req.onsuccess = () => resolve(new Function('db', 'arg', `return (${src})(db, arg)`)(req.result, a));
+    // 쓰고 나면 연결을 닫는다(열린 연결이 남으면 전체 초기화의 deleteDatabase가 막힌다)
+    req.onsuccess = () => resolve(Promise.resolve(new Function('db', 'arg', `return (${src})(db, arg)`)(req.result, a)).finally(() => req.result.close()));
   }), [fn.toString(), arg]);
   const quizRows = (cid) => idb((db, id) => new Promise((res) => {
     db.transaction('quizzes').objectStore('quizzes').index('content_id').getAll(id).onsuccess = (e) => res(e.target.result.sort((a, b) => a.order_no - b.order_no));
@@ -1566,6 +1637,27 @@ try {
   if (await idb((db) => new Promise((res) => { db.transaction('settings').objectStore('settings').get('api.azureSpeech').onsuccess = (e) => res(!!e.target.result); }))) fail('SEC-001 ⑤: 키 삭제 안 됨');
   console.log('발음 평가: 요청', azCalls.length, '음성 초', pronUse.amount, '로그', logLines.length);
 
+  // ---------- 저장소 보호(SRS-REL-007) ----------
+  await page.goto(base + '#/settings');
+  await page.getByRole('heading', { name: '저장 공간' }).waitFor();
+  const stMode = (await page.locator('#storage-mode').textContent()) || '';
+  if (!['영구 저장', '일반 저장'].includes(stMode)) fail('REL-007 ①: 상태 ' + stMode);
+  if (stMode === '일반 저장') await page.getByText('홈 화면에 설치하고 정기적으로 백업하세요', { exact: false }).waitFor(); // ②
+  await page.locator('#storage-usage').filter({ hasText: /^사용 .+ \/ 할당 .+ \(\d+%\)$/ }).waitFor(); // ③
+  await page.getByText('브라우저의 사이트 데이터를 지우거나 앱을 삭제하면 이 기기의', { exact: false }).waitFor(); // ④
+  const persistCalls = Number(await page.evaluate(() => localStorage.getItem('smoke.persistCalls')));
+  if (persistCalls < 1) fail('REL-007 ①: 최초 실행 영구 저장 요청 없음');
+  // ③ 80% 도달: 사용량을 85%로 바꿔 홈 카드와 설정 경고(음성 캐시 정리 제안)를 확인한다.
+  await page.evaluate(() => { navigator.storage.estimate = async () => ({ usage: 85 * 1048576, quota: 100 * 1048576 }); });
+  await page.goto(base + '#/');
+  await page.getByRole('heading', { name: '저장 공간이 거의 찼습니다' }).waitFor();
+  await page.goto(base + '#/settings');
+  await page.getByText('저장 공간을 85% 사용했습니다.', { exact: false }).waitFor();
+  await page.getByRole('link', { name: '음성 파일 정리' }).waitFor();
+  await page.getByRole('heading', { name: '저장 공간' }).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${OUT}/75-storage.png` });
+  await page.reload();
+
   // ---------- S8 오픈 소스 라이선스(SRS-MNT-005) ----------
   await page.goto(base + '#/settings');
   await page.getByRole('link', { name: /오픈 소스 라이선스/ }).click();
@@ -1585,6 +1677,420 @@ try {
     if (txt.trim().length < 200) fail('MNT-005 ②: 라이선스 전문 짧음 ' + (await b.textContent()));
     await page.getByRole('dialog').getByRole('button', { name: '닫기' }).click();
   }
+
+  // ---------- 패키지 목록·검색·내보내기·삭제·가져오기(SRS-PKG-005/006/010~014, ERR-011) ----------
+  const pkgSnap = (pid) => page.evaluate(async (id) => {
+    const P = await import('/src/learning/package.js');
+    const r = await P.readPackage(id, { history: true });
+    if (!r) return null;
+    const strip = (o, ks) => { const c = { ...o }; for (const k of ks) delete c[k]; return c; };
+    const sorted = (a) => a.map((x) => JSON.stringify(x)).sort();
+    const out = {};
+    for (const [k, rows] of Object.entries(r.data)) {
+      let rs = rows;
+      if (k === 'documents') rs = rows.map((x) => strip(x, ['original_path', 'original_file_id']));
+      if (k === 'audio') rs = rows.map((x) => strip(x, ['id', 'file_id', 'opfs_path']));
+      if (k === 'file_meta') rs = rows.map((x) => strip(x, ['id', 'opfs_path', 'owner_id']));
+      out[k] = sorted(rs);
+    }
+    for (const [k, rows] of Object.entries(r.history)) out[`h.${k}`] = sorted(rows);
+    // 음성 파일 실제 크기 = 메타 크기
+    const root = await navigator.storage.getDirectory();
+    for (const m of r.data.file_meta) {
+      const [d, n] = m.opfs_path.split('/');
+      const f = await (await (await root.getDirectoryHandle(d)).getFileHandle(n)).getFile().catch(() => null);
+      if (!f || f.size !== m.size) out.__badFile = m.opfs_path;
+    }
+    return JSON.stringify(out);
+  }, pid);
+  // 일별 요약(원자료로 다시 만든 값). 숙련도는 시험 데이터 일부를 저장소에 직접 넣어 증분 값과 재계산 값이 다를 수 있어 비교하지 않는다.
+  const derived = () => idb((db) => new Promise((res) => {
+    db.transaction('stat_daily').objectStore('stat_daily').getAll().onsuccess = (e) => res(JSON.stringify(e.target.result.filter((r) => r.key !== '_built')));
+  }));
+  const tmpLeft = () => page.evaluate(async () => {
+    try { const t = await (await navigator.storage.getDirectory()).getDirectoryHandle('tmp'); await t.getDirectoryHandle('rpkg-import'); return true; } catch { return false; }
+  });
+  await page.goto(base + '#/');
+  await page.locator('.pkg-card').first().waitFor();
+  const tpk = await page.evaluate(async () => {
+    const P = await import('/src/learning/package.js');
+    const D = await import('/src/document/index.js');
+    let best = null;
+    for (const { pkg } of await D.listPackages()) {
+      const s = await P.packageSummary(pkg.id);
+      const score = (s.audio && s.history ? 1e9 : 0) + s.history + s.audio; // 음성·이력이 모두 있는 패키지 우선
+      if (!best || score > best.score) best = { id: pkg.id, doc: pkg.document_id, name: pkg.name, score, ...s };
+    }
+    return best;
+  });
+  if (!tpk || !tpk.history || !tpk.contents) fail('PKG: 이력 있는 패키지 없음 ' + JSON.stringify(tpk));
+  if (!tpk.audio) {
+    // 이력 있는 패키지에 음성 캐시가 없으면 문장 1개의 음성 캐시를 만든다(음성 포함 내보내기 확인용).
+    await page.evaluate(async (pk) => {
+      const C = await import('/src/audio/tts/cache.js');
+      const D = await import('/src/data/index.js');
+      const s = (await D.getAll('sentences', { index: 'document_id', query: pk.doc }))[0];
+      const wav = new Uint8Array(44 + 200); wav.set([82, 73, 70, 70]);
+      await C.dbAudioCache.put(`smoke-pkg|${s.id}`, new Blob([wav], { type: 'audio/wav' }), { text: s.text, provider: 'piper', voice: 'smoke', locale: 'en-US', rate: 1, format: 'wav', durationMs: 10, sentenceId: s.id, documentId: pk.doc });
+    }, tpk);
+    tpk.audio = 1;
+  }
+  const pkgCount = () => idb((db) => new Promise((res) => { db.transaction('packages').objectStore('packages').count().onsuccess = (e) => res(e.target.result); }));
+  const nPkg0 = await pkgCount();
+  // PKG-006: 제목 부분 일치 검색(대소문자 무시) → 디바운스 후 결과
+  const pkTerm = tpk.name.slice(0, Math.min(6, tpk.name.length)).toUpperCase();
+  await page.getByRole('searchbox', { name: '패키지 검색' }).fill(pkTerm);
+  await page.getByText(/개 찾음$/).waitFor();
+  const pkShown = await page.locator('.pkg-card .pkg-name').allTextContents();
+  if (!pkShown.length || pkShown.some((n) => !n.toLowerCase().includes(pkTerm.toLowerCase()))) fail('PKG-006: 검색 결과 ' + JSON.stringify({ pkTerm, pkShown }));
+  await page.screenshot({ path: `${OUT}/70-library-search.png` });
+  await page.getByRole('searchbox', { name: '패키지 검색' }).fill('zzz-no-such-package');
+  await page.getByText('조건에 맞는 패키지가 없습니다.').waitFor();
+  await page.getByRole('searchbox', { name: '패키지 검색' }).fill('');
+  await page.waitForFunction((n) => document.querySelectorAll('.pkg-card').length === n, Math.min(nPkg0, 20));
+  const cardOf = () => page.locator('.pkg-card', { has: page.locator(`a[href="#/doc/${tpk.doc}"]`) });
+  const snap0 = await pkgSnap(tpk.id);
+  const derived0 = await derived();
+  if (JSON.parse(snap0).__badFile) fail('PKG: 시험 전 음성 파일 불일치');
+  // PKG-011: 내보내기(음성·이력 포함) → 다운로드
+  await cardOf().getByRole('button', { name: /메뉴$/ }).click();
+  await page.getByRole('button', { name: '내보내기(.rpkg)' }).click();
+  await page.getByRole('heading', { name: '패키지 내보내기' }).waitFor();
+  await page.getByText('음성 파일 포함').click();
+  await page.getByText('학습 이력 포함').click();
+  await page.getByRole('button', { name: '만들기' }).click();
+  await page.getByRole('heading', { name: '패키지 파일을 만들었습니다' }).waitFor({ timeout: 60000 });
+  const [pdl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '다운로드' }).click()]);
+  if (!/\.rpkg$/.test(pdl.suggestedFilename())) fail('PKG-011: 파일 이름 ' + pdl.suggestedFilename());
+  const RPKG = `${OUT}/files/smoke.rpkg`;
+  writeFileSync(RPKG, readFileSync(await pdl.path()));
+  await page.getByRole('button', { name: '닫기' }).click();
+  const rpkg = readFileSync(RPKG);
+  const zp = await openZipBlob(new Blob([rpkg]));
+  const pm = JSON.parse(await zp.text('manifest.json'));
+  for (const k of ['format', 'format_version', 'app_version', 'created_at', 'files']) if (pm[k] == null) fail('PKG-011: manifest ' + k);
+  if (!zp.names.includes('data.json') || !zp.names.includes('history.json') || !zp.names.some((n) => n.startsWith('audio/'))) fail('PKG-011: 구성 ' + zp.names.join(','));
+  for (const f of pm.files) if (createHash('sha256').update(await zp.bytes(f.path)).digest('hex') !== f.sha256) fail('PKG-011: SHA-256 ' + f.path);
+  if (zp.names.some((n) => !/^(manifest\.json|data\.json|history\.json|audio\/[^/]+)$/.test(n))) fail('PKG-011: 규격 외 항목');
+  // 포함 옵션 반영(PKG-011 ②): 음성·이력 없이 만들면 data.json만
+  const plainFiles = await page.evaluate(async (id) => {
+    const P = await import('/src/learning/package.js');
+    const r = await P.exportPackage(id, {});
+    return r.manifest.files.map((f) => f.path);
+  }, tpk.id);
+  if (plainFiles.join() !== 'data.json') fail('PKG-011 ②: 옵션 미반영 ' + plainFiles.join());
+  // PKG-010: 삭제 확인(콘텐츠·이력 수) → 이력도 함께 삭제
+  await cardOf().getByRole('button', { name: /메뉴$/ }).click();
+  await page.getByRole('button', { name: '패키지 삭제' }).click();
+  await page.getByText(`콘텐츠 ${tpk.contents}개, 학습 이력 ${tpk.history}건`).waitFor();
+  await page.getByText('이력도 함께 삭제').click();
+  await page.screenshot({ path: `${OUT}/71-pkg-delete.png` });
+  await page.getByRole('button', { name: '삭제', exact: true }).click();
+  await page.getByText(`패키지와 학습 이력 ${tpk.history}건을 삭제했습니다.`).waitFor();
+  await cardOf().waitFor({ state: 'detached' });
+  if (await pkgSnap(tpk.id) !== null) fail('PKG-010: 삭제 후 패키지 남음');
+  const pkgGone = await idb((db, id) => new Promise((res) => {
+    const out = {};
+    const tx = db.transaction(['contents', 'learning_history', 'audio']);
+    tx.objectStore('contents').index('package_id').count(id.id).onsuccess = (e) => { out.c = e.target.result; };
+    tx.objectStore('audio').index('document_id').count(id.doc).onsuccess = (e) => { out.a = e.target.result; };
+    tx.objectStore('learning_history').getAll().onsuccess = (e) => { out.h = e.target.result.length; };
+    tx.oncomplete = () => res(out);
+  }), tpk);
+  if (pkgGone.c || pkgGone.a) fail('PKG-010 ①: 삭제 범위 ' + JSON.stringify(pkgGone));
+  // PKG-012 ①: 가져오기 → 삭제 전과 100% 일치(원본 파일 참조·음성 파일 ID 제외)
+  const importWith = async (path) => {
+    await page.getByText(/패키지를 가져왔습니다\.$/).waitFor({ state: 'detached', timeout: 15000 }).catch(() => {});
+    await page.goto(base + '#/');
+    await page.getByRole('heading', { name: '라이브러리' }).waitFor();
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: '패키지 가져오기' }).first().click()]);
+    await chooser.setFiles(path);
+  };
+  await importWith(RPKG);
+  await page.getByRole('heading', { name: '패키지 가져오기' }).waitFor({ timeout: 60000 });
+  await page.getByRole('button', { name: '가져오기', exact: true }).click();
+  await page.getByText(/패키지를 가져왔습니다\.$/).waitFor({ timeout: 60000 });
+  await cardOf().waitFor();
+  const snap1 = await pkgSnap(tpk.id);
+  if (snap1 !== snap0) {
+    const a = JSON.parse(snap1), b = JSON.parse(snap0);
+    fail('PKG-012 ①: 가져오기 결과 불일치 ' + Object.keys({ ...a, ...b }).filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])).join(','));
+  }
+  if (await derived() !== derived0) fail('PKG-012 ①: 일별 요약 불일치');
+  if (await tmpLeft()) fail('PKG-014 ②: 임시 파일 남음');
+  // PKG-012 ②: 충돌 — 취소(변경 없음)
+  const full0 = await dumpAll();
+  await importWith(RPKG);
+  await page.getByRole('heading', { name: '같은 패키지가 이미 있습니다' }).waitFor({ timeout: 60000 });
+  await page.screenshot({ path: `${OUT}/72-pkg-conflict.png` });
+  await page.getByRole('dialog').getByRole('button', { name: '취소' }).click();
+  await page.waitForTimeout(300);
+  if (await dumpAll() !== full0 || await tmpLeft()) fail('PKG-012 ②: 취소 후 변경');
+  // 덮어쓰기 → 같은 ID, 내용 일치, 패키지 수 불변
+  await importWith(RPKG);
+  await page.getByRole('heading', { name: '같은 패키지가 이미 있습니다' }).waitFor({ timeout: 60000 });
+  await page.getByRole('button', { name: /^덮어쓰기/ }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: '덮어쓰기' }).click();
+  await page.getByText(/패키지를 가져왔습니다\.$/).waitFor({ timeout: 60000 });
+  if (await pkgSnap(tpk.id) !== snap0 || await pkgCount() !== nPkg0) fail('PKG-012 ②: 덮어쓰기 결과');
+  // 새 패키지로 가져오기 → ID 재부여, 패키지 +1, 원래 패키지 불변
+  const idsBeforeCopy = await idb((db) => new Promise((res) => { db.transaction('packages').objectStore('packages').getAllKeys().onsuccess = (e) => res(e.target.result); }));
+  await importWith(RPKG);
+  await page.getByRole('heading', { name: '같은 패키지가 이미 있습니다' }).waitFor({ timeout: 60000 });
+  await page.getByRole('button', { name: /^새 패키지로 가져오기/ }).click();
+  await page.getByText(/패키지를 가져왔습니다\.$/).waitFor({ timeout: 60000 });
+  for (let i = 0; i < 100 && await pkgCount() !== nPkg0 + 1; i++) await page.waitForTimeout(200);
+  if (await pkgCount() !== nPkg0 + 1) fail('PKG-012 ②: 새 패키지 수 ' + await pkgCount() + ' (기대 ' + (nPkg0 + 1) + ')');
+  if (await pkgSnap(tpk.id) !== snap0) fail('PKG-012 ②: 새 패키지 가져오기 후 원래 패키지 변경');
+  const pkgIds = () => idb((db) => new Promise((res) => { db.transaction('packages').objectStore('packages').getAllKeys().onsuccess = (e) => res(e.target.result); }));
+  const copyId = (await pkgIds()).find((id) => !idsBeforeCopy.includes(id));
+  const copySnap = JSON.parse(await pkgSnap(copyId));
+  if (copySnap.sentences.length !== JSON.parse(snap0).sentences.length || copySnap.sentences.some((s) => JSON.parse(snap0).sentences.includes(s))) fail('PKG-012 ②: 새 패키지 ID 재부여');
+  await page.evaluate(async (id) => (await import('/src/learning/package.js')).deletePackage(id, { keepHistory: false }), copyId);
+  // PKG-013/014, ERR-011: 손상 패키지(SHA-256 불일치, 참조 오류) → 보고서·거부, 기존 데이터·OPFS 불변, 임시 파일 0
+  const full1 = await dumpAll();
+  const badP = Buffer.from(rpkg);
+  const de = zp.entries.get('data.json');
+  badP[de.offset + 30 + Buffer.byteLength('data.json') + 5] ^= 0xff;
+  writeFileSync(`${OUT}/files/bad-hash.rpkg`, badP);
+  const { ZipWriter } = await import('../src/data/zip.js');
+  const rebuild = async (mutate) => {
+    const parts = [];
+    const zw = new ZipWriter({ write: (b) => { parts.push(b.slice()); } });
+    const files = [];
+    const data = JSON.parse(await zp.text('data.json'));
+    mutate(data);
+    for (const n of zp.names.filter((x) => x !== 'manifest.json')) {
+      const bytes = n === 'data.json' ? Buffer.from(JSON.stringify(data)) : await zp.bytes(n);
+      await zw.add(n, bytes, { compress: true });
+      files.push({ path: n, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') });
+    }
+    await zw.add('manifest.json', JSON.stringify({ ...pm, files }));
+    await zw.finish();
+    return Buffer.concat(parts.map((p) => Buffer.from(p)));
+  };
+  writeFileSync(`${OUT}/files/bad-ref.rpkg`, await rebuild((d) => { d.stores.content_sentences[0].sentence_id = 'missing-sentence'; }));
+  await importWith(`${OUT}/files/bad-hash.rpkg`);
+  await page.getByText('패키지 파일이 손상되었습니다(E-PKG-001). 검사 결과:').waitFor({ timeout: 60000 });
+  await page.getByText(/^(SHA-256이 맞지 않습니다\(손상 또는 변조\)|파일을 읽을 수 없습니다\(CRC 오류 등\)): data\.json$/).waitFor();
+  await page.screenshot({ path: `${OUT}/73-pkg-report.png` });
+  await page.getByRole('button', { name: '확인' }).click();
+  await importWith(`${OUT}/files/bad-ref.rpkg`);
+  await page.getByText('content_sentences → sentences 참조가 맞지 않습니다.').waitFor({ timeout: 60000 });
+  await page.getByRole('button', { name: '확인' }).click();
+  if (await dumpAll() !== full1 || await tmpLeft()) fail('PKG-014: 손상 패키지 후 데이터 변경·임시 파일');
+  // PKG-014 ①: 단계별 오류 주입(덮어쓰기·새 패키지 × 파일 복사·트랜잭션 전·트랜잭션 중·커밋 직전) → 불변·임시 파일 0
+  const b64 = rpkg.toString('base64');
+  for (const mode of ['overwrite', 'new']) {
+    for (const at of ['file', 'beforeTx', 'inTx', 'endTx']) {
+      const r = await page.evaluate(async ([s, m, a]) => {
+        const P = await import('/src/learning/package.js');
+        const bytes = Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+        const x = await P.inspectPackage(new File([bytes], 'smoke.rpkg'));
+        try { await P.importPackage(x, { mode: m, failAt: a }); return 'no-error'; } catch (e) { return e.key || String(e); }
+      }, [b64, mode, at]);
+      if (r !== 'pkg.err.importFailed') fail(`PKG-014: 오류 주입 ${mode}/${at} → ${r}`);
+      if (await dumpAll() !== full1 || await tmpLeft()) fail(`PKG-014 ①: 오류 주입 ${mode}/${at} 후 데이터 변경·임시 파일`);
+    }
+  }
+  // PKG-005: 패키지 1,000개 목록 표시 ≤ 1초(페이지당 100개), 4개 정렬 기준
+  await idb((db) => new Promise((res) => {
+    const tx = db.transaction(['packages', 'documents'], 'readwrite');
+    for (let i = 0; i < 1000; i++) {
+      const d = `bulk-doc-${i}`, iso = new Date(Date.UTC(2025, 0, 1, 0, i)).toISOString();
+      tx.objectStore('documents').put({ id: d, title: `Bulk ${String(i).padStart(4, '0')}`, author: i % 7 ? '' : 'Lincoln', description: '', category: i % 3 ? 'Bulk' : 'Speech', sentence_count: 3, created_at: iso, updated_at: iso });
+      tx.objectStore('packages').put({ id: `bulk-pkg-${i}`, document_id: d, name: `Bulk ${String(i).padStart(4, '0')}`, description: i === 500 ? 'needle description' : '', category: i % 3 ? 'Bulk' : 'Speech', tags: i === 700 ? ['needletag'] : [], settings_json: {}, created_at: iso, updated_at: iso, last_studied_at: null });
+    }
+    tx.oncomplete = () => res(true);
+  }));
+  await setS('library.pageSize', 100);
+  const tl = Date.now();
+  await page.goto(base + '#/');
+  await page.reload();
+  await page.waitForFunction(() => document.querySelectorAll('.pkg-card').length === 100);
+  const listMs = Date.now() - tl;
+  if (listMs > 1000) fail('PKG-005: 1,000개 목록 ' + listMs + 'ms');
+  await page.getByRole('combobox', { name: '정렬' }).selectOption('name');
+  const pkNames = await page.locator('.pkg-card .pkg-name').allTextContents();
+  if (pkNames.slice(0, 3).join() !== 'Bulk 0000,Bulk 0001,Bulk 0002') fail('PKG-005: 이름순 ' + pkNames.slice(0, 3));
+  await page.getByRole('combobox', { name: '정렬' }).selectOption('created');
+  if ((await page.locator('.pkg-card .pkg-name').first().textContent()) === 'Bulk 0000') fail('PKG-005: 생성일순');
+  // PKG-006: 설명·태그·저자·분류 필터, 디바운스 후 결과 ≤ 0.5초
+  // 기존(대량 입력 외) 패키지 중 일치하는 수를 더한다
+  const extra = await page.evaluate(async () => {
+    const M = await import('/src/document/index.js');
+    const own = (await M.listPackages()).filter((x) => !x.pkg.id.startsWith('bulk-'));
+    return { lincoln: M.queryPackages(own, { q: 'lincoln' }).total, speech: M.queryPackages(own, { category: 'Speech' }).total };
+  });
+  const searchMs = [];
+  for (const [q, n] of [['needle desc', 1], ['NEEDLETAG', 1], ['lincoln', 143 + extra.lincoln]]) {
+    // 페이지 안에서: 입력 이벤트 → 목록 다시 그림(+다음 프레임) 시간에서 디바운스 300ms를 뺀다
+    searchMs.push(await page.evaluate((qq) => new Promise((res) => {
+      const inp = document.querySelector('input[type=search]');
+      const list = document.querySelector('.pkg-list-body');
+      const t0 = performance.now();
+      const ob = new MutationObserver(() => { ob.disconnect(); requestAnimationFrame(() => setTimeout(() => res(Math.round(performance.now() - t0 - 300)))); });
+      ob.observe(list, { childList: true });
+      inp.value = qq;
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+    }), q));
+    await page.getByText(`${n}개 찾음`).waitFor();
+  }
+  if (Math.max(...searchMs) > 500) fail('PKG-006: 검색 시간 ' + searchMs);
+  await page.getByRole('searchbox', { name: '패키지 검색' }).fill('');
+  await page.getByRole('combobox', { name: '분류' }).selectOption('Speech');
+  await page.getByText(`${334 + extra.speech}개 찾음`).waitFor();
+  await page.screenshot({ path: `${OUT}/74-library-1000.png` });
+  await page.getByRole('combobox', { name: '분류' }).selectOption('');
+  await idb((db) => new Promise((res) => {
+    const tx = db.transaction(['packages', 'documents'], 'readwrite');
+    for (let i = 0; i < 1000; i++) { tx.objectStore('documents').delete(`bulk-doc-${i}`); tx.objectStore('packages').delete(`bulk-pkg-${i}`); }
+    tx.oncomplete = () => res(true);
+  }));
+  await setS('library.pageSize', 20);
+  await setS('library.sort', 'studied');
+  console.log(`  패키지: 1,000개 목록 ${listMs}ms, 검색 ${searchMs.join('/')}ms(디바운스 제외)`);
+
+  // ---------- 취약 부분 재학습(SRS-SPK-013) ----------
+  await setS('learning.sttProvider', 'webspeech');
+  const weakC = await page.evaluate(async () => {
+    const D = await import('/src/data/index.js');
+    const L = await import('/src/learning/index.js');
+    const c = (await D.getAll('contents')).find((x) => x.status === 'done' && x.content_type === 'recitation' && !x.draft_of);
+    const link = (await D.getAll('content_sentences', { index: 'content_id', query: c.id }))[0];
+    const s = await D.get('sentences', link.sentence_id);
+    const words = s.text.split(' ');
+    const res = L.compareTexts([s.text], [...words.slice(1), 'banana'].join(' '), {});
+    await D.put('speech_attempts', { id: 'smoke-weak', kind: 'speak', content_id: c.id, history_id: 'smoke-none', sentence_id: s.id, sentence_ids: [s.id], stt_text: '',
+      diff_json: L.diffJson(res), match_rate: res.rate, passed: res.rate >= 80, practice: false, created_at: new Date().toISOString(), pron_scores_json: null });
+    return { cid: c.id, pkg: c.package_id, name: c.name, words: L.attemptErrorWords({ diff_json: L.diffJson(res) }).map((w) => w.text) };
+  });
+  if (!weakC.words.includes('banana')) fail('SPK-013: 오류 단어 ' + weakC.words);
+  await page.goto(base + `#/pkg/${weakC.pkg}/learn`);
+  await page.locator('.learn-head', { hasText: weakC.name }).first().click();
+  const weakLink = page.getByRole('link', { name: /^취약 부분 재학습 \(\d+\)$/ });
+  if (!(await weakLink.count())) await page.locator('.learn-head', { hasText: weakC.name }).first().click();
+  await weakLink.first().click();
+  await page.getByRole('heading', { name: '취약 부분 재학습' }).waitFor();
+  const missWord = weakC.words.find((w) => w !== 'banana');
+  await page.getByRole('button', { name: new RegExp(`^${missWord} 반복 연습`) }).first().click();
+  await page.getByRole('heading', { name: '단어 반복' }).waitFor();
+  await page.evaluate((w) => { window.__sttText = w; }, missWord);
+  await page.locator('.weak-drill').getByRole('button', { name: '말하기' }).click();
+  await page.locator('.weak-drill').getByRole('button', { name: '녹음 끝' }).click();
+  await page.locator('.weak-drill').getByText('맞음', { exact: true }).waitFor();
+  await page.evaluate(() => { window.__sttText = 'something else'; });
+  await page.locator('.weak-drill').getByRole('button', { name: '말하기' }).click();
+  await page.locator('.weak-drill').getByRole('button', { name: '녹음 끝' }).click();
+  await page.locator('.weak-drill').getByText('연습 2회 · 맞음 1회').waitFor();
+  await page.screenshot({ path: `${OUT}/76-weak-study.png` });
+  await page.getByRole('button', { name: /^문장 다시 말하기/ }).click();
+  await page.getByRole('heading', { name: /말하기/ }).first().waitFor();
+  await idb((db) => new Promise((res) => { const tx = db.transaction('speech_attempts', 'readwrite'); tx.objectStore('speech_attempts').delete('smoke-weak'); tx.oncomplete = () => res(true); }));
+  await page.goto(base + '#/');
+
+  // ---------- S8 접근성·사용성 점검(USA-003/004/007, 외부 도구 없음) ----------
+  // 화면마다: 이름 없는 조작 요소, 모바일 터치 대상 48×48px 미만(USA-004 ①), 글자 대비 4.5:1(큰 글자 3:1) 미만(USA-007 ④), 중복 id, lang.
+  const audit = (label) => page.evaluate((screen) => {
+    const out = [];
+    const vis = (el) => { const r = el.getBoundingClientRect(); const cs = getComputedStyle(el); return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none' && !el.closest('[hidden],[aria-hidden="true"]'); };
+    const desc = (el) => `${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''}${el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\\s+/).join('.') : ''} "${(el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 30)}"`;
+    const nameOf = (el) => {
+      if (el.getAttribute('aria-label')) return el.getAttribute('aria-label');
+      const lb = el.getAttribute('aria-labelledby');
+      if (lb) return lb.split(' ').map((id) => document.getElementById(id)?.textContent || '').join(' ').trim();
+      if (el.labels?.length) return [...el.labels].map((l) => l.textContent).join(' ').trim();
+      if (el.closest('label')) return el.closest('label').textContent.trim();
+      return (el.textContent || el.getAttribute('title') || el.getAttribute('alt') || '').trim();
+    };
+    const ctrls = [...document.querySelectorAll('button, a[href], input:not([type=hidden]), select, textarea, [role=button], [role=tab], [role=radio], summary')].filter(vis);
+    for (const el of ctrls) if (!nameOf(el)) out.push(['name', desc(el)]);
+    // 터치 대상: 체크박스·라디오는 감싼 label 크기, 문장 안 링크(인라인 텍스트)는 제외
+    for (const el of ctrls) {
+      let t = el;
+      if (el.matches('input[type=checkbox], input[type=radio]')) t = el.closest('label') || el;
+      if (t.matches('a') && getComputedStyle(t).display === 'inline') continue;
+      if (t.closest('.reader')) continue; // 원문 문장(읽기 영역)은 문장 단위 대상
+      if (t.matches('.pw, .blank-input')) continue; // 문장 안 단어 단위 버튼(인라인 대상, app.css 예외)
+      const r = t.getBoundingClientRect();
+      if (r.width < 47.5 || r.height < 47.5) out.push(['target', `${desc(t)} ${Math.round(r.width)}×${Math.round(r.height)}`]);
+    }
+    // 대비
+    const rgb = (c) => { const m = c.match(/rgba?\\(([^)]+)\\)/); if (!m) return null; const p = m[1].split(/[ ,/]+/).filter(Boolean).map(Number); return { r: p[0], g: p[1], b: p[2], a: p[3] ?? 1 }; };
+    const lum = ({ r, g, b }) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+    const bgOf = (el) => { for (let e = el; e; e = e.parentElement) { const c = rgb(getComputedStyle(e).backgroundColor); if (c && c.a > 0.9) return c; } return rgb(getComputedStyle(document.body).backgroundColor) || { r: 255, g: 255, b: 255 }; };
+    const seen = new Set();
+    for (const el of document.querySelectorAll('body *')) {
+      if (!vis(el) || el.closest('svg')) continue;
+      const own = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+      if (!own) continue;
+      const cs = getComputedStyle(el);
+      if (el.disabled || el.closest('[disabled],[aria-disabled="true"]')) continue;
+      const fg = rgb(cs.color); if (!fg) continue;
+      const bg = bgOf(el);
+      const a = fg.a ?? 1;
+      const mix = { r: fg.r * a + bg.r * (1 - a), g: fg.g * a + bg.g * (1 - a), b: fg.b * a + bg.b * (1 - a) };
+      const [l1, l2] = [lum(mix), lum(bg)].sort((x, y) => y - x);
+      const ratio = (l1 + 0.05) / (l2 + 0.05);
+      const size = parseFloat(cs.fontSize); const bold = Number(cs.fontWeight) >= 700;
+      const need = size >= 24 || (bold && size >= 18.66) ? 3 : 4.5;
+      if (ratio < need - 0.01) { const k = desc(el) + ratio.toFixed(2); if (!seen.has(k)) { seen.add(k); out.push(['contrast', `${desc(el)} ${ratio.toFixed(2)}`]); } }
+    }
+    const ids = new Map();
+    for (const el of document.querySelectorAll('[id]')) ids.set(el.id, (ids.get(el.id) || 0) + 1);
+    for (const [id, n] of ids) if (n > 1) out.push(['dupId', id]);
+    if (document.documentElement.lang !== 'ko') out.push(['lang', document.documentElement.lang]);
+    return out.map(([k, v]) => `${screen} ${k}: ${v}`);
+  }, label);
+  const a11y = [];
+  const auditAt = async (hash, label, ready) => {
+    await page.goto(base + hash);
+    await ready();
+    await page.waitForTimeout(200);
+    a11y.push(...await audit(label));
+  };
+  const firstDoc = await page.evaluate(async () => (await (await import('/src/document/index.js')).listPackages())[0]);
+  const screensA11y = [
+    ['#/', 'home', () => page.getByRole('heading', { name: '라이브러리' }).waitFor()],
+    ['#/settings', 'settings', () => page.getByRole('heading', { name: '저장 공간' }).waitFor()],
+    [`#/doc/${firstDoc.doc.id}`, 'viewer', () => page.locator('.reader .s').first().waitFor()],
+    [`#/pkg/${firstDoc.pkg.id}/learn`, 'learn', () => page.locator('#main .learn-card, #main .empty').first().waitFor()],
+    [`#/pkg/${firstDoc.pkg.id}/edit`, 'contents', () => page.locator('#main .card, #main .page').first().waitFor()],
+    ['#/review', 'review', () => page.getByRole('heading', { name: '복습' }).first().waitFor()],
+    ['#/stats', 'stats', () => page.locator('.card').first().waitFor()],
+    ['#/words', 'words', () => page.locator('.vocab-list').waitFor()],
+    ['#/register', 'register', () => page.locator('#reg-text').waitFor()],
+    ['#/settings/data', 'erase', () => page.locator('.card').first().waitFor()],
+    ['#/settings/audio', 'audio', () => page.locator('.page').first().waitFor()],
+    ['#/settings/licenses', 'licenses', () => page.locator('.license-item').first().waitFor()],
+  ];
+  for (const modeA of ['light', 'dark']) {
+    await setS('display.colorMode', modeA);
+    for (const [hash, label, ready] of screensA11y) await auditAt(hash, `${modeA}/${label}`, ready);
+  }
+  await setS('display.colorMode', 'system');
+  // PRF-001 ①(PC 참고값): 주요 화면 12종 × 5회 전환. 이전 화면 요소가 사라지고 새 화면의 준비 요소가 보일 때까지.
+  const navMs = [], navBy = {};
+  writeFileSync(`${OUT}/a11y.txt`, a11y.join('\n'));
+  for (let r = 0; r < 5; r++) {
+    for (const [hash, label, ready] of screensA11y) {
+      await page.evaluate(() => document.querySelector('#main')?.firstElementChild?.setAttribute('data-stale', ''));
+      const t0 = Date.now();
+      await page.evaluate((hh) => { location.hash = hh; }, hash);
+      await page.waitForFunction(() => !document.querySelector('#main [data-stale]'));
+      await ready();
+      navMs.push(Date.now() - t0);
+      (navBy[label] ||= []).push(Date.now() - t0);
+    }
+  }
+  navMs.sort((x, y) => x - y);
+  const navP95 = navMs[Math.ceil(navMs.length * 0.95) - 1];
+  console.log(`화면 전환(PC, ${navMs.length}회): 중앙값 ${navMs[navMs.length >> 1]}ms, 95백분위 ${navP95}ms`);
+  console.log('  화면별 최대 ms:', Object.entries(navBy).map(([k, v]) => `${k} ${Math.max(...v)}`).join(', '));
+  if (navP95 > 1000) fail('PRF-001 ①: 화면 전환 95백분위 ' + navP95 + 'ms');
+  writeFileSync(`${OUT}/a11y.txt`, a11y.join('\n'));
+  console.log(`접근성 점검: 화면 ${screensA11y.length}×2, 위반 ${a11y.length}`);
+  if (a11y.length) fail(`접근성 위반 ${a11y.length}건(a11y.txt): ` + a11y.slice(0, 8).join(" | "));
 
   // ---------- S7 데이터 삭제(SRS-SEC-009) ----------
   const countAll = (names) => idb((db, ns) => new Promise((res) => {
@@ -1662,7 +2168,7 @@ try {
   if (H2.stat_daily.some((r) => r.key !== '_built') || H2.vocabulary.some((v) => v.mastery !== 0 || v.next_review_at !== v.created_at)) fail('SEC-009: 통계·단어 숙련도 초기화');
   console.log('데이터 삭제: 녹음', recs0.length, '이력', H0.learning_history.length, '(콘텐츠별', goneH.size, ')');
   // ④ 전체 초기화: 2단계 확인(문구 틀리면 진행 안 함) → 다시 불러오기 → 저장소 0건·OPFS 비어 있음(SEC-009 ②)
-  // 시험 도우미(idb)가 연 연결은 닫히지 않아 삭제를 막으므로, 다시 불러와 앱 연결만 남긴다(앱 연결은 onversionchange로 닫힘).
+  // 다시 불러와 앱 연결만 남긴다(앱 연결은 onversionchange로 닫힘, 시험 도우미 idb는 쓸 때마다 닫는다).
   await page.reload();
   await page.getByRole('heading', { name: '전체 데이터 초기화' }).waitFor();
   await page.getByRole('button', { name: '전체 데이터 초기화' }).click();

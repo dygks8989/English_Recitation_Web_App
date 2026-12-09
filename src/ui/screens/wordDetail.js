@@ -99,7 +99,7 @@ export async function renderWordDetail(main, id) {
     h('p', { lang: 'en' }, highlight(c.sentence_snapshot, v)),
     h('div', { class: 'row small' },
       h('span', { class: 'muted' }, fmtDate(c.created_at)), h('span', { class: 'spacer' }),
-      c.document_id && c.sentence_id ? h('a', { class: 'link', href: `#/doc/${c.document_id}/s/${c.sentence_id}` }, t('wbk.gotoSource')) : null,
+      c.document_id && c.sentence_id && c.source_exists ? h('a', { class: 'link', href: `#/doc/${c.document_id}/s/${c.sentence_id}` }, t('wbk.gotoSource')) : null,
       h('button', { class: 'icon-btn sm', 'aria-label': t('wbk.removeContext'), onClick: async () => {
         await removeContext(c.id);
         contexts.splice(contexts.indexOf(c), 1);

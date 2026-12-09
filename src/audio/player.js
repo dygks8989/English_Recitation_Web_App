@@ -1,16 +1,53 @@
 /**
- * 문장 재생기(SRS-AUD-002~007, SRS-AUD-012).
+ * 문장 재생기(SRS-AUD-002~007/009~012).
  * 문장 목록을 순서대로 재생하고 상태 변화를 알린다. 실제 소리는 TTSProvider.speak()가 낸다.
+ *
+ * 반복(AUD-009~011): count 1~99 또는 0(무한), mode 'each'(문장별 n회 반복 후 다음 문장) | 'range'(범위 전체를 n회).
+ * 문장 하나만 재생하면 두 방식이 같다(AUD-009 문장 반복). 회차(round)는 1부터 세어 onChange로 알린다.
+ * 무한 반복은 사용자가 정지할 때까지 계속하며, 회차마다 새 상태를 쌓지 않는다(메모리 일정, AUD-011).
  */
 
 /** @typedef {{ id: string, text: string }} PlayItem */
 /** @typedef {'idle'|'playing'|'paused'} PlayState */
+/** @typedef {{ count: number, mode: 'each'|'range' }} RepeatOpt count 0 = 무한 */
+
+/** 반복 횟수 범위(AUD-009/010). 0은 무한(AUD-011). */
+export const REPEAT_LIMITS = Object.freeze({ min: 1, max: 99, infinite: 0 });
+
+/**
+ * 반복 설정을 정리한다(범위 밖 값은 가까운 값으로, 숫자가 아니면 1회).
+ * @param {Partial<RepeatOpt>} [r]
+ * @returns {RepeatOpt}
+ */
+export function normalizeRepeat(r = {}) {
+  const n = Math.round(Number(r.count));
+  const count = n === REPEAT_LIMITS.infinite ? 0 : Number.isFinite(n) ? Math.max(REPEAT_LIMITS.min, Math.min(REPEAT_LIMITS.max, n)) : 1;
+  return { count, mode: r.mode === 'range' ? 'range' : 'each' };
+}
+
+/**
+ * 한 문장을 끝낸 뒤 다음 재생 위치(순수 함수). 끝이면 null.
+ * @param {{ index: number, round: number }} pos
+ * @param {number} length 목록 길이
+ * @param {RepeatOpt} repeat
+ * @returns {{ index: number, round: number } | null}
+ */
+export function nextPosition(pos, length, repeat) {
+  const more = repeat.count === 0 || pos.round < repeat.count;
+  const last = pos.index >= length - 1;
+  if (repeat.mode === 'each') {
+    if (more) return { index: pos.index, round: pos.round + 1 };
+    return last ? null : { index: pos.index + 1, round: 1 };
+  }
+  if (!last) return { index: pos.index + 1, round: pos.round };
+  return more ? { index: 0, round: pos.round + 1 } : null;
+}
 
 export class Player {
   /**
    * @param {{ getProvider: () => import('./tts/provider.js').TTSProvider | null,
    *           getOptions: () => { locale: string, voiceId?: string, rate: number, volume: number, gapMs: number },
-   *           onChange?: (s: { state: PlayState, index: number, item: PlayItem | null }) => void,
+   *           onChange?: (s: { state: PlayState, index: number, item: PlayItem | null, round: number, rounds: number }) => void,
    *           onError?: (err: Error) => void,
    *           wait?: (ms: number) => Promise<void> }} deps
    */
@@ -25,6 +62,19 @@ export class Player {
     this.handle = null;
     this.heldHandle = false;
     this.runId = 0;
+    /** @type {RepeatOpt} */
+    this.repeat = { count: 1, mode: 'each' };
+    this.round = 1;
+  }
+
+  /**
+   * 반복 설정(AUD-009~011). 재생 중에 바꾸면 다음 문장 경계부터 따른다(회차는 1부터 다시 센다).
+   * @param {Partial<RepeatOpt>} r
+   */
+  setRepeat(r) {
+    this.repeat = normalizeRepeat(r);
+    this.round = 1;
+    if (this.state !== 'idle') this.set(this.state);
   }
 
   /**
@@ -36,6 +86,7 @@ export class Player {
     this.stopSpeech();
     this.items = items;
     this.index = Math.max(0, Math.min(startIndex, items.length - 1));
+    this.round = 1;
     this.run();
   }
 
@@ -65,6 +116,7 @@ export class Player {
   stop() {
     this.stopSpeech();
     this.index = 0;
+    this.round = 1;
     this.set('idle');
   }
 
@@ -74,6 +126,7 @@ export class Player {
     const was = this.state;
     this.stopSpeech();
     this.index = Math.max(0, Math.min(this.items.length - 1, this.index + delta));
+    if (this.repeat.mode === 'each') this.round = 1;
     if (was === 'playing') this.run(); else this.set(was === 'idle' ? 'paused' : was);
   }
 
@@ -87,7 +140,7 @@ export class Player {
   /** @param {PlayState} state */
   set(state) {
     this.state = state;
-    this.deps.onChange?.({ state, index: this.index, item: state === 'idle' ? null : this.current });
+    this.deps.onChange?.({ state, index: this.index, item: state === 'idle' ? null : this.current, round: this.round, rounds: this.repeat.count });
   }
 
   stopSpeech() {
@@ -105,8 +158,9 @@ export class Player {
       this.set('playing');
       const opt = this.deps.getOptions();
       this.handle = provider.speak(this.current.text, { ...opt, sentenceId: this.current.id });
-      const next = this.items[this.index + 1];
-      if (next && provider.prefetch) provider.prefetch(next.text, { ...opt, sentenceId: next.id }); // 다음 문장 미리 합성
+      const following = nextPosition({ index: this.index, round: this.round }, this.items.length, this.repeat);
+      const next = following && this.items[following.index];
+      if (next && next !== this.current && provider.prefetch) provider.prefetch(next.text, { ...opt, sentenceId: next.id }); // 다음 문장 미리 합성
       try {
         await this.handle.done;
         if (id === this.runId) this.handle = null; // 끝난 핸들: 문장 사이 대기 중 일시정지는 루프를 멈춘다
@@ -115,11 +169,14 @@ export class Player {
         return;
       }
       if (id !== this.runId) return; // 일시정지·정지·이동으로 중단됨
-      if (this.index >= this.items.length - 1) break;
+      // 반복 설정이 재생 중 바뀌었을 수 있어 끝난 뒤 다시 계산한다.
+      const pos = nextPosition({ index: this.index, round: this.round }, this.items.length, this.repeat);
+      if (!pos) break;
       if (opt.gapMs > 0) await this.wait(opt.gapMs);
       if (id !== this.runId) return;
-      this.index++;
+      this.index = pos.index;
+      this.round = pos.round;
     }
-    if (id === this.runId) { this.index = 0; this.set('idle'); }
+    if (id === this.runId) { this.index = 0; this.round = 1; this.set('idle'); }
   }
 }

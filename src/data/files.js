@@ -111,3 +111,55 @@ export async function applyRecordingRetention(policy, days) {
   for (const id of ids) await deleteFile(id);
   return ids.length;
 }
+
+// ---------------------------------------------------------------------------
+// 경로 단위 OPFS 도우미(패키지 가져오기처럼 file_meta를 트랜잭션 안에서 따로 쓰는 경우용).
+
+/** 경로의 디렉터리 핸들과 파일 이름(create면 중간 디렉터리를 만든다). */
+async function dirOf(path, create) {
+  const parts = path.split('/');
+  let dir = await navigator.storage.getDirectory();
+  for (const p of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(p, { create });
+  return { dir, name: parts[parts.length - 1] };
+}
+
+/**
+ * OPFS 경로의 파일을 읽는다(없으면 null).
+ * @param {string} path 예: audio/<id>.wav
+ * @returns {Promise<File | null>}
+ */
+export async function opfsRead(path) {
+  try {
+    const { dir, name } = await dirOf(path, false);
+    return await (await dir.getFileHandle(name)).getFile();
+  } catch { return null; }
+}
+
+/**
+ * OPFS 경로에 쓴다(중간 디렉터리 생성, 기존 내용 교체).
+ * @param {string} path
+ * @param {Blob | BufferSource} data
+ */
+export async function opfsWrite(path, data) {
+  const { dir, name } = await dirOf(path, true);
+  const w = await (await dir.getFileHandle(name, { create: true })).createWritable();
+  try {
+    await w.write(data);
+    await w.close();
+  } catch (e) {
+    await w.abort?.().catch(() => {});
+    throw e;
+  }
+}
+
+/**
+ * OPFS 경로의 파일(recursive면 디렉터리)을 지운다. 없으면 무시한다.
+ * @param {string} path
+ * @param {boolean} [recursive]
+ */
+export async function opfsRemove(path, recursive = false) {
+  try {
+    const { dir, name } = await dirOf(path, false);
+    await dir.removeEntry(name, { recursive });
+  } catch { /* 없음 */ }
+}

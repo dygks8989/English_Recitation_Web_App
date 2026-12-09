@@ -12,7 +12,8 @@ import { appBar } from '../components/shell.js';
 import { toast, confirmDialog } from '../components/feedback.js';
 
 /** 용량 표시: 1MB 미만은 KB, 이상은 MB(소수 한 자리). @param {number} n 바이트 */
-export const sizeText = (n) => (n < 1048576 ? t('audioMgr.kb', { n: Math.max(n ? 1 : 0, Math.round(n / 1024)) }) : t('audioMgr.mb', { n: (n / 1048576).toFixed(1) }));
+export const sizeText = (n) => (n < 1048576 ? t('audioMgr.kb', { n: Math.max(n ? 1 : 0, Math.round(n / 1024)) })
+  : n < 1073741824 ? t('audioMgr.mb', { n: (n / 1048576).toFixed(1) }) : t('audioMgr.gb', { n: (n / 1073741824).toFixed(1) }));
 
 /** 문장 텍스트 미리보기(최대 60자). */
 const excerpt = (s) => (s.length > 60 ? s.slice(0, 59) + '…' : s);
