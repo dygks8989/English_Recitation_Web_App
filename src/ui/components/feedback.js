@@ -22,13 +22,15 @@ export function toast(message, ms = 2600) {
 /**
  * 하단 시트를 연다. Esc·바깥 탭으로 닫힌다.
  * 항목은 label(필수)·desc(보조 설명)·group(앞에 붙는 그룹 제목)을 가질 수 있다.
- * @param {{ title?: string, sub?: string, items: { label: string, desc?: string, group?: string, icon?: Node, onSelect: () => void, disabled?: boolean, primary?: boolean }[] }} opt
+ * onDismiss는 항목을 고르지 않고 닫았을 때(취소·Esc·바깥 탭)만 불린다.
+ * @param {{ title?: string, sub?: string, items: { label: string, desc?: string, group?: string, icon?: Node, onSelect: () => void, disabled?: boolean, primary?: boolean }[], onDismiss?: () => void }} opt
  * @returns {() => void} 닫기 함수
  */
 export function openSheet(opt) {
   const prevFocus = document.activeElement;
   const close = () => { scrim.remove(); document.removeEventListener('keydown', onKey); prevFocus?.focus?.(); };
-  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  const dismiss = () => { close(); opt.onDismiss?.(); };
+  const onKey = (e) => { if (e.key === 'Escape') dismiss(); };
   const sheet = h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': opt.title || '' },
     opt.title && h('h2', null, opt.title),
     opt.sub && h('p', { class: 'small muted sheet-sub' }, opt.sub),
@@ -39,9 +41,9 @@ export function openSheet(opt) {
         onClick: () => { close(); it.onSelect(); },
       }, it.icon || null, it.desc ? h('span', { class: 'sheet-text' }, h('span', { class: 'sheet-label' }, it.label), h('span', { class: 'sheet-desc' }, it.desc)) : it.label),
     ]),
-    h('button', { class: 'sheet-item muted', onClick: close }, t('common.cancel')),
+    h('button', { class: 'sheet-item muted', onClick: dismiss }, t('common.cancel')),
   );
-  const scrim = h('div', { class: 'sheet-scrim', onClick: (e) => { if (e.target === scrim) close(); } }, sheet);
+  const scrim = h('div', { class: 'sheet-scrim', onClick: (e) => { if (e.target === scrim) dismiss(); } }, sheet);
   document.body.append(scrim);
   document.addEventListener('keydown', onKey);
   sheet.querySelector('button')?.focus();

@@ -23,10 +23,12 @@ export const DEFAULTS = Object.freeze({
   'learning.silenceStop': true, // 무음 자동 종료(SRS-SPK-003, P-16)
   'learning.silenceSec': 3, // 무음 지속 기준(초)
   'learning.sttProvider': 'webspeech', // 음성 인식 공급자(SRS-ITF-006)
+  'document.maxFileMB': 20, // 단일 파일 최대 크기 5~50MB(SRS-DOC-005)
+  'notice.copyrightAck': false, // 저작권 고지 최초 확인(SRS-DOC-008). GROUPS에 넣지 않아 기본값 복원 대상이 아니다.
 });
 
 /** 그룹 이름 목록(기본값 복원 단위). */
-export const GROUPS = ['display', 'voice', 'viewer', 'learning'];
+export const GROUPS = ['display', 'voice', 'viewer', 'learning', 'document'];
 
 export const DISPLAY_MIRROR_KEY = 'recitation.display';
 

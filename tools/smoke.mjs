@@ -1,9 +1,11 @@
 // 브라우저 스모크 시험: 서버 기동 → 문서 등록 → 뷰어 → 설정(다크 모드) → 새로고침 후 유지 확인
 // → 암송 콘텐츠 편집·학습(S2) → 쓰기·말하기 암송 평가(S3, 가짜 마이크·가짜 음성 인식)
-// → 빈칸 채우기 단계(⑨)·퀴즈 자동 생성 → 풀이 → 결과(S4).
+// → 빈칸 채우기 단계(⑨)·퀴즈 자동 생성 → 풀이 → 결과(S4)
+// → 파일 등록(S5: DOCX·PDF·HWPX·미지원 형식, 미리보기 선택, 중복 확인, 공유 수신).
 // 사용: node tools/smoke.mjs [스크린샷 폴더]
 import { spawn } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { makeDocx, makeHwpx, makePdf } from '../tests/helpers/fixtures.js';
 import { createRequire } from 'node:module';
 
 // 전역 설치된 playwright는 ESM import로 찾지 못하므로 require로 불러온다.
@@ -65,6 +67,8 @@ try {
   await page.getByText('문단 2 · 문장 4').waitFor();
   await page.getByRole('button', { name: '첫 줄로 채우기' }).click();
   await page.locator('#reg-title').fill('The Gettysburg Address');
+  if (!(await page.getByRole('button', { name: '등록', exact: true }).isDisabled())) fail('DOC-008: 저작권 확인 전 등록 버튼 활성');
+  await page.locator('#rp-text label.toggle input').check();
   await page.screenshot({ path: `${OUT}/02-register.png` });
   await page.getByRole('button', { name: '등록', exact: true }).click();
 
@@ -424,6 +428,99 @@ try {
   }));
   if (JSON.stringify(qh.hs.sort()) !== JSON.stringify([[100, 1], [80, 5]]) || qh.results !== 6) fail('CNT-019: 퀴즈 이력 이상: ' + JSON.stringify(qh));
   void sentenceTexts;
+
+  // ---------- S5 파일 등록 ----------
+  const FD = `${OUT}/files`;
+  mkdirSync(FD, { recursive: true });
+  writeFileSync(`${FD}/lincoln.docx`, makeDocx([
+    { h: 1, t: 'Lincoln Reader' }, { p: 'Abraham Lincoln gave a short speech. It became famous.' },
+    { table: [['Year', 'Event'], ['1863', 'The speech was given at Gettysburg.']] }, { h: 2, t: 'Notes' }, { li: 'Read it aloud every day.' },
+  ], { header: 'Lincoln Reader', footnote: 'Source: public domain.' }));
+  const pdfPage = (n) => [[72, 770, 9, 'Speech Collection'], [72, 700, 12, `Page ${n} begins with a clear sentence about history.`], [72, 686, 12, 'The second line keeps the same paragraph going.'], [300, 30, 9, String(n)]];
+  writeFileSync(`${FD}/speeches.pdf`, makePdf([pdfPage(1), pdfPage(2), pdfPage(3)]));
+  writeFileSync(`${FD}/old.hwp`, 'HWP Document File');
+  writeFileSync(`${FD}/korean.hwpx`, makeHwpx([[{ h: 1, t: 'HWPX Sample' }, { p: 'This text came from a Hancom file. It has two sentences.' }]]));
+
+  await page.goto(base + '#/register/file');
+  await page.getByText('파일을 여기에 끌어다 놓거나 선택하세요').waitFor();
+  await page.locator('#reg-files').setInputFiles([`${FD}/lincoln.docx`, `${FD}/speeches.pdf`, `${FD}/old.hwp`]);
+  // 1) DOCX 미리보기: 블록 유형·요약·표 제외 반영
+  await page.getByRole('heading', { name: /추출 결과 미리보기.*lincoln\.docx/ }).waitFor();
+  if (await page.locator('#fp-h').count() !== 1) fail('EXT-007: 미리보기 없음');
+  await page.getByText('등록하면 문단 6 · 문장 7').waitFor();
+  if ((await page.locator('.block-item .chip', { hasText: '제목 1' }).count()) !== 1) fail('EXT-007: 제목 블록 표시');
+  await page.getByText('표 포함 (1개)').click();
+  await page.getByText('등록하면 문단 4 · 문장 3').waitFor();
+  await page.getByText('각주 포함 (1개)').click();
+  await page.getByText('등록하면 문단 5 · 문장 4').waitFor();
+  if ((await page.locator('#f0-title').inputValue()) !== 'Lincoln Reader') fail('DOC-006: 제목 자동 제안');
+  await page.screenshot({ path: `${OUT}/23-file-preview.png`, fullPage: true });
+  await page.locator('.file-preview').getByRole('button', { name: '등록', exact: true }).click();
+  // 2) PDF: 반복 머리글·쪽 번호 후보 6개 제거
+  await page.getByRole('heading', { name: /speeches\.pdf/ }).waitFor();
+  await page.getByText('쪽 번호·반복 머리글/바닥글 제거 (6개)').waitFor();
+  await page.getByText(/페이지 3/).first().waitFor();
+  await page.getByText('등록하면 문단 3 · 문장 6').waitFor();
+  await page.locator('.file-preview').getByRole('button', { name: '등록', exact: true }).click();
+  // 3) .hwp: 변환 안내(E-DOC-001), 전체 결과·재등록/직접 입력
+  await page.getByText('파일 3개 중 2개를 등록했어요.').waitFor();
+  await page.getByText('구형 .hwp 형식은 지원하지 않아요.').waitFor();
+  await page.getByText(/HWPX 형식으로 다시 저장한 뒤/).waitFor();
+  if ((await page.locator('.file-item.done').count()) !== 2) fail('DOC-002: 파일별 결과');
+  await page.getByRole('button', { name: '텍스트 직접 입력' }).waitFor();
+  await page.screenshot({ path: `${OUT}/24-file-results.png`, fullPage: true });
+  const stored = await idb((db) => new Promise((res) => {
+    const tx = db.transaction(['documents', 'paragraphs', 'file_meta']);
+    tx.objectStore('documents').getAll().onsuccess = (e) => {
+      const docs = e.target.result.filter((d) => d.file_name);
+      tx.objectStore('paragraphs').getAll().onsuccess = (e2) => {
+        tx.objectStore('file_meta').getAll().onsuccess = (e3) => res({
+          docs: docs.map((d) => [d.file_name, !!d.original_path, d.file_hash?.length, d.sentence_count]).sort(),
+          headings: e2.target.result.filter((p) => p.block_type === 'heading').map((p) => [p.level, p.content]).sort(),
+          originals: e3.target.result.filter((f) => f.owner_type === 'document').length,
+        });
+      };
+    };
+  }));
+  if (JSON.stringify(stored.docs) !== JSON.stringify([['lincoln.docx', true, 64, 4], ['speeches.pdf', true, 64, 6]])) fail('DOC/DAT-009: 저장 이상 ' + JSON.stringify(stored));
+  if (!stored.headings.some((x) => x[1] === 'Lincoln Reader') || stored.originals !== 2) fail('EXT-006: 제목 블록·원본 저장 ' + JSON.stringify(stored));
+  // 4) 같은 PDF 재등록 → 동일 문서 경고 → 기존 문서 열기(저장 0건)
+  await page.goto(base + '#/register/file');
+  await page.locator('#reg-files').setInputFiles([`${FD}/speeches.pdf`]);
+  await page.locator('.file-preview').getByRole('button', { name: '등록', exact: true }).click();
+  await page.getByText(/동일 문서: speeches/).waitFor();
+  await page.screenshot({ path: `${OUT}/25-duplicate.png` });
+  await page.getByRole('dialog').getByRole('button', { name: '기존 문서 열기' }).click();
+  await page.locator('.reader .s').first().waitFor();
+  const docCount = await idb((db) => new Promise((res) => { db.transaction('documents').objectStore('documents').count().onsuccess = (e) => res(e.target.result); }));
+  if (docCount !== 3) fail('DOC-007: 중복 문서 저장됨 ' + docCount);
+  // 5) DOCX 뷰어: 제목 스타일 표시
+  await page.goto(base + '#/');
+  await page.getByRole('link', { name: /Lincoln Reader/ }).click();
+  await page.locator('.reader .rh1', { hasText: 'Lincoln Reader' }).waitFor();
+  await page.screenshot({ path: `${OUT}/26-docx-viewer.png` });
+  // 6) 11개 선택 제한, HWPX 단일 파일은 등록 후 바로 뷰어
+  await page.goto(base + '#/register/file');
+  await page.locator('#reg-files').setInputFiles(Array.from({ length: 11 }, () => `${FD}/korean.hwpx`));
+  await page.getByText('한 번에 10개까지 등록할 수 있어요. 11개를 골랐어요.').waitFor();
+  await page.locator('#reg-files').setInputFiles([`${FD}/korean.hwpx`]);
+  await page.locator('.file-preview').getByRole('button', { name: '등록', exact: true }).click();
+  await page.locator('.reader .rh1', { hasText: 'HWPX Sample' }).waitFor();
+  if ((await page.locator('.reader .s').count()) !== 2) fail('EXT-004: HWPX 문장 수');
+  // 7) 공유 수신(Web Share Target): 서비스 워커가 받은 파일을 등록 화면으로 넘긴다
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.reload();
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  const shareStatus = await page.evaluate(async () => {
+    const fd = new FormData();
+    fd.append('files', new File(['Shared from another app. It arrives through the share menu.'], 'shared.txt', { type: 'text/plain' }));
+    const r = await fetch('./share-target', { method: 'POST', body: fd });
+    return r.url;
+  });
+  if (!shareStatus.includes('index.html') && !shareStatus.endsWith('/')) fail('DOC-002: 공유 수신 리디렉션 ' + shareStatus);
+  await page.goto(base + '#/register/shared');
+  await page.getByRole('heading', { name: /shared\.txt/ }).waitFor();
+  await page.getByText('등록하면 문단 1 · 문장 2').waitFor();
 
   if (errors.length) fail('콘솔 오류: ' + errors.join('\n'));
   console.log('SMOKE OK', { spoken: spoken.length });

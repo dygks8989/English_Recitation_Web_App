@@ -3,10 +3,14 @@
  * - 같은 출처 파일: stale-while-revalidate. 첫 방문 때 불러온 모든 모듈이 캐시되고, 다음 방문 때 새 버전을 받아 둔다.
  * - Google Fonts: 캐시 우선.
  * - 외부 API(TTS·STT 등)는 캐시하지 않는다.
+ * - 공유 수신(SRS-DOC-002, Web Share Target): POST ./share-target의 파일·텍스트를 share-inbox 캐시에 넣고
+ *   등록 화면(#/register/shared)으로 보낸다. 화면이 캐시에서 꺼내 처리한 뒤 지운다.
  * 캐시 구조를 바꿀 때만 CACHE 이름을 올린다(파일 수정만으로는 올릴 필요 없음).
  */
 const CACHE = 'recitation-v1';
-const SHELL = ['./', './index.html', './manifest.webmanifest', './styles/app.css', './src/main.js', './assets/icons/icon.svg'];
+const SHARE_CACHE = 'share-inbox';
+const SHELL = ['./', './index.html', './manifest.webmanifest', './styles/app.css', './src/main.js', './assets/icons/icon.svg',
+  './vendor/pdfjs/pdf.min.mjs', './vendor/pdfjs/pdf.worker.min.mjs']; // PDF 등록도 오프라인에서 되도록 미리 받는다(cmaps·글꼴은 쓸 때 캐시).
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -15,13 +19,33 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== SHARE_CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });
 
+/** 공유받은 파일·텍스트를 share-inbox에 넣는다. */
+async function receiveShare(req) {
+  const form = await req.formData();
+  const cache = await caches.open(SHARE_CACHE);
+  for (const old of await cache.keys()) await cache.delete(old);
+  let n = 0;
+  const key = () => new Request(`./share-inbox/${Date.now()}-${n++}`);
+  for (const f of form.getAll('files')) {
+    if (typeof f === 'string') continue;
+    await cache.put(key(), new Response(f, { headers: { 'content-type': f.type || 'application/octet-stream', 'x-kind': 'file', 'x-name': encodeURIComponent(f.name) } }));
+  }
+  const text = ['title', 'text', 'url'].map((k) => form.get(k)).filter((v) => typeof v === 'string' && v.trim()).join('\n\n');
+  if (text) await cache.put(key(), new Response(text, { headers: { 'content-type': 'text/plain; charset=utf-8', 'x-kind': 'text' } }));
+  return Response.redirect('./#/register/shared', 303);
+}
+
 self.addEventListener('fetch', (e) => {
   const req = e.request;
+  if (req.method === 'POST' && new URL(req.url).pathname.endsWith('/share-target')) {
+    e.respondWith(receiveShare(req).catch(() => Response.redirect('./#/register/file', 303)));
+    return;
+  }
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   const isFont = url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com';

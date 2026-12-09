@@ -1,0 +1,1 @@
+pdfjs-dist 6.4.299 (Apache-2.0). legacy/build/pdf.min.mjs, legacy/build/pdf.worker.min.mjs, cmaps/, standard_fonts/ 원본 그대로(legacy: Node 시험과 브라우저 공용).

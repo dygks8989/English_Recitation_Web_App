@@ -30,13 +30,14 @@
 - 콘텐츠 초안/완료: 완료본 편집은 편집본(`draft_of`)에 자동 저장하고 "저장" 때 완료본 ID로 덮어쓴다(단계는 `source_step_id`로 원래 ID 유지 → 진도·이력 연결 보존). 쓰기는 `learning/store.js`의 한 트랜잭션으로만.
 - 단계 유형의 흐름(원문 표시·대기·자동 진행·평가)은 `learning/stepTypes.js` 데이터로 정의한다. 실행 로직은 ①~⑤ `StepRunner`(시계·음성 주입), 평가형 ⑥⑦⑧⑨ `EvalSession`(+화면 `ui/screens/studyEval.js`). 텍스트 비교·일치율은 `learning/compare.js` 하나로 쓰기·말하기·퀴즈가 공유한다.
 - 빈칸은 `learning/blanks.js`(토큰 위치 [s,e], 시드 난수 → 같은 시드 = 같은 문제), 품사는 `pos.js`, 퀴즈 생성·채점은 `quiz.js`. 퀴즈 문항과 ⑨ 단계 빈칸 문제는 같은 `quizzes` 저장소(⑨는 step_id, ID = `단계ID:문장ID`), 결과는 `quiz_results`. 편집본 문항은 `source_quiz_id`로 원래 ID를 유지한다.
+- 파일 등록: `document/extract/`(sniff 검증 → txt·docx·hwpx·pdf 추출 → 블록 중간 구조) → `structureBlocks` → `registerDocument`. 검증(크기·확장자·시그니처)을 통과하기 전에는 파서를 부르지 않는다. ZIP·XML은 자체 구현(DecompressionStream), PDF만 `vendor/pdfjs/`(pdfjs-dist legacy 빌드, 수정 금지, 필요 시에만 동적 import)를 쓴다. 오류는 `DocError(code, cause)` → ko.json `doc.err.*`/`doc.cause.*`/`doc.action.*`.
 - 음성 인식은 `STTProvider`(live: Web Speech / file: 클라우드) 어댑터로만 쓴다. 평가 시도는 단계 완료 시 이력과 한 트랜잭션(`addHistory(records, attempts)`)으로 저장한다.
 - 공개 함수에는 JSDoc을 단다. 주요 알고리즘에는 처리 로직 주석을 단다(SRS-MNT-002).
 
 ## 명령
 - 개발 서버: `npm start` (http://localhost:5173, 의존성 없음)
 - 단위 시험: `npm test` (node:test)
-- 스모크 시험: `npm run smoke -- <스크린샷 폴더>` (전역 Playwright·Chromium 사용, 가짜 TTS·가짜 음성 인식 주입, Chromium 가짜 마이크 장치. 실패 시 fail.png)
+- 스모크 시험: `npm run smoke -- <스크린샷 폴더>` (전역 Playwright·Chromium 사용, 가짜 TTS·가짜 음성 인식 주입, Chromium 가짜 마이크 장치, 시험 파일은 `tests/helpers/fixtures.js`로 생성. 실패 시 fail.png)
 - SRS 재생성: `node docs/srs_src/build_srs.js` (`docx` npm 패키지). 렌더 확인은 LibreOffice → PDF → `pdftoppm`.
 
 ## 문서

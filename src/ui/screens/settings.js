@@ -120,8 +120,14 @@ export async function renderSettings(main) {
       h('select', { id: 'set-silence', class: 'select', disabled: !getSetting('learning.silenceStop'), onChange: (e) => setSetting('learning.silenceSec', Number(e.target.value)) },
         [2, 3, 4, 5, 7, 10].map((n) => h('option', { value: n, selected: n === Number(getSetting('learning.silenceSec')) }, t('settings.seconds', { n }))))));
 
+  // ---------- 문서 등록 ----------
+  const docGroup = group('settings.document', 'document', rerender,
+    h('div', { class: 'field' }, h('label', { for: 'set-maxfile' }, t('settings.maxFile')),
+      h('select', { id: 'set-maxfile', class: 'select', onChange: (e) => setSetting('document.maxFileMB', Number(e.target.value)) },
+        [5, 10, 15, 20, 25, 30, 35, 40, 45, 50].map((n) => h('option', { value: n, selected: n === Number(getSetting('document.maxFileMB')) }, t('settings.mb', { n }))))));
+
   main.replaceChildren(
     appBar({ title: t('settings.title'), root: true, actions: [h('span', { class: 'status-dot', style: 'padding-right: 8px' }, t('settings.autosave'))] }),
-    h('div', { class: 'page' }, display, voice, viewer, learning, h('p', { class: 'small muted', style: 'margin: 0' }, t('settings.more'))),
+    h('div', { class: 'page' }, display, voice, viewer, learning, docGroup, h('p', { class: 'small muted', style: 'margin: 0' }, t('settings.more'))),
   );
 }

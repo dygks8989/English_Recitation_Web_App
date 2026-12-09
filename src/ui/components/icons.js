@@ -21,6 +21,8 @@ const PATHS = {
   replay: 'M4 12a8 8 0 1 0 2.3-5.7L4 8.6M4 4v4.6h4.6',
   eye: 'M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z',
   recite: 'M12 3v10M8 9a4 4 0 0 0 8 0M6 11a6 6 0 0 0 12 0M12 17v4',
+  file: 'M6 3h8l4 4v14H6zM14 3v4h4',
+  upload: 'M12 16V4M7 9l5-5 5 5M5 20h14',
 };
 const FILLED = {
   play: 'M7 4v16l13-8z',

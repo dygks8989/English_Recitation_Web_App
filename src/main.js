@@ -53,6 +53,7 @@ async function main() {
   startRouter([
     { pattern: '/', render: () => { shell.setTab('library'); return renderLibrary(el); } },
     { pattern: '/register', render: () => { shell.setTab(null); return renderRegister(el); } },
+    { pattern: '/register/:mode', render: (p) => { shell.setTab(null); return renderRegister(el, /** @type {any} */ (p.mode)); } },
     { pattern: '/doc/:id', render: (p) => { shell.setTab(null); return renderViewer(el, p.id); } },
     { pattern: '/pkg/:id/edit', render: (p) => { shell.setTab(null); return renderContentList(el, p.id); } },
     { pattern: '/pkg/:id/learn', render: (p) => { shell.setTab(null); return renderLearnList(el, p.id); } },

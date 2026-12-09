@@ -46,10 +46,11 @@ export async function renderViewer(main, documentId) {
   // ---------- 본문 ----------
   /** @type {HTMLElement[]} */
   const spans = [];
+  let pno = 0;
   const reader = h('article', { class: 'reader', lang: 'en', 'aria-label': doc.title },
-    paragraphs.map((p, pi) => [
-      h('div', { class: 'pno', 'aria-hidden': 'true' }, t('viewer.paragraph', { n: pi + 1 })),
-      h('p', null, p.sentences.flatMap((s) => {
+    paragraphs.map((p) => p.block_type === 'heading' ? h(`h${Math.min((p.level || 1) + 1, 6)}`, { class: `rh rh${Math.min(p.level || 1, 3)}` }, p.content) : [
+      h('div', { class: 'pno', 'aria-hidden': 'true' }, t('viewer.paragraph', { n: ++pno })),
+      h('p', { class: p.block_type === 'list' ? 'li' : p.block_type === 'table' ? 'tr' : null }, p.sentences.flatMap((s) => {
         const i = indexOf.get(s.id);
         const el = h('span', { class: 's', tabindex: 0, role: 'button', 'aria-label': `${t('viewer.sentenceLabel', { n: i + 1 })}: ${s.text}`, dataset: { i } }, s.text);
         spans[i] = el;
