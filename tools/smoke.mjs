@@ -1566,6 +1566,26 @@ try {
   if (await idb((db) => new Promise((res) => { db.transaction('settings').objectStore('settings').get('api.azureSpeech').onsuccess = (e) => res(!!e.target.result); }))) fail('SEC-001 ⑤: 키 삭제 안 됨');
   console.log('발음 평가: 요청', azCalls.length, '음성 초', pronUse.amount, '로그', logLines.length);
 
+  // ---------- S8 오픈 소스 라이선스(SRS-MNT-005) ----------
+  await page.goto(base + '#/settings');
+  await page.getByRole('link', { name: /오픈 소스 라이선스/ }).click();
+  await page.getByRole('heading', { name: '앱에 포함된 구성 요소' }).waitFor();
+  const licN = await page.locator('.license-item').count();
+  const licExpect = await page.evaluate(async () => (await import('/src/ui/screens/licenses.js')).THIRD_PARTY.length + (await import('/src/audio/index.js')).MODEL_CATALOG.length);
+  if (licN !== licExpect) fail('MNT-005 ①: 고지 항목 수 ' + JSON.stringify({ licN, licExpect }));
+  await page.getByText('이 앱은 MP3 인코딩에 LAME(lame.sourceforge.io)을 사용합니다', { exact: false }).waitFor();
+  await page.screenshot({ path: `${OUT}/68-licenses.png` });
+  await page.getByRole('button', { name: 'LGPL-3.0 전문 보기' }).click();
+  await page.locator('.license-text').filter({ hasText: 'GNU LESSER GENERAL PUBLIC LICENSE' }).waitFor();
+  await page.screenshot({ path: `${OUT}/69-license-text.png` });
+  await page.getByRole('dialog').getByRole('button', { name: '닫기' }).click();
+  for (const b of await page.getByRole('button', { name: /전문 보기$/ }).all()) {
+    await b.click();
+    const txt = (await page.locator('.license-text').textContent()) || '';
+    if (txt.trim().length < 200) fail('MNT-005 ②: 라이선스 전문 짧음 ' + (await b.textContent()));
+    await page.getByRole('dialog').getByRole('button', { name: '닫기' }).click();
+  }
+
   // ---------- S7 데이터 삭제(SRS-SEC-009) ----------
   const countAll = (names) => idb((db, ns) => new Promise((res) => {
     const out = {};

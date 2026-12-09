@@ -647,3 +647,14 @@ label.vocab-item input { grid-area: chk; width: 22px; height: 22px; accent-color
 .erase-period { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .erase-contents { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .erase-contents legend { padding: 0 0 4px; color: var(--sub); }
+
+/* 오픈 소스 라이선스(SRS-MNT-005) */
+.license-group { margin: 8px 0 0; font-size: 15px; }
+.license-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.license-item { display: flex; flex-direction: column; gap: 10px; }
+.license-item h2 { margin: 0; font-size: 16px; }
+.license-meta { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; font-size: 13px; }
+.license-meta dt { color: var(--sub); }
+.license-meta dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.license-links { display: flex; flex-direction: column; gap: 2px; }
+.license-text { margin: 0 0 8px; max-height: 60vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.5; background: var(--surface-2); padding: 12px; border-radius: 12px; }

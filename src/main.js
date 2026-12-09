@@ -17,6 +17,7 @@ import { renderStructure } from './ui/screens/structure.js';
 import { renderSettings } from './ui/screens/settings.js';
 import { renderAudioManager } from './ui/screens/audioManager.js';
 import { renderDataErase } from './ui/screens/dataErase.js';
+import { renderLicenses } from './ui/screens/licenses.js';
 import { renderReview, renderReviewStudy } from './ui/screens/review.js';
 import { renderStats } from './ui/screens/stats.js';
 import { renderContentList } from './ui/screens/contentList.js';
@@ -85,6 +86,7 @@ async function main() {
     { pattern: '/study/:id/:from', render: (p) => { shell.setTab(null); return renderStudy(el, p.id, p.from); } },
     { pattern: '/quiz/:id/:from', render: (p) => { shell.setTab(null); return renderQuizPlay(el, p.id, p.from); } },
     { pattern: '/settings', render: () => { shell.setTab('settings'); return renderSettings(el); } },
+    { pattern: '/settings/licenses', render: () => { shell.setTab('settings'); return renderLicenses(el); } },
     { pattern: '/settings/data', render: () => { shell.setTab('settings'); return renderDataErase(el); } },
     { pattern: '/settings/audio', render: () => { shell.setTab('settings'); return renderAudioManager(el); } },
     { pattern: '/words', render: () => { shell.setTab('words'); return renderWords(el); } },

@@ -202,9 +202,17 @@ export async function renderSettings(main) {
   const pronGroup = group('settings.pron', 'pron', rerender, ...(await pronSettingsBody(rerender)));
   const logGroup = await logSection();
 
+  // ---------- 정보: 오픈 소스 라이선스(SRS-MNT-005) ----------
+  const aboutGroup = h('section', { class: 'card', style: 'display: flex; flex-direction: column; gap: 8px', 'aria-labelledby': 'g-about' },
+    h('h2', { id: 'g-about', style: 'margin: 0; font-size: 16px' }, t('settings.about')),
+    h('a', { class: 'row', href: '#/settings/licenses', style: 'gap: 8px; min-height: 44px; color: inherit; text-decoration: none' },
+      h('span', { style: 'flex: 1' }, h('span', { style: 'display: block' }, t('settings.licenses')),
+        h('span', { class: 'small muted' }, t('settings.licensesMeta'))),
+      icon('chevron', 20)));
+
   if (!current()) return; // 그리는 동안 다른 화면으로 이동함
   main.replaceChildren(
     appBar({ title: t('settings.title'), root: true, actions: [h('span', { class: 'status-dot', style: 'padding-right: 8px' }, t('settings.autosave'))] }),
-    h('div', { class: 'page' }, display, voice, viewer, learning, pronGroup, backupGroup, docGroup, dictGroup, logGroup),
+    h('div', { class: 'page' }, display, voice, viewer, learning, pronGroup, backupGroup, docGroup, dictGroup, logGroup, aboutGroup),
   );
 }

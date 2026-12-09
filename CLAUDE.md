@@ -12,7 +12,7 @@
 - **구조**: 서버 없는 정적 PWA(HTML/CSS/Vanilla JS, ES 모듈, 빌드 도구 없음). HTTPS 정적 호스팅(예: GitHub Pages).
 - **저장**: IndexedDB(구조화 데이터) + OPFS(음성·녹음·원본 파일). 참조 무결성은 Repository 계층에서 보장(FK 없음).
 - **플랫폼**: Android Chrome 우선, PC Chrome/Edge 지원, iOS 미지원.
-- **무료 원칙**: 사용자 비용이 생기는 유료 API는 쓰지 않는다(SRS v1.5 DEC-002).
+- **무료 원칙**: 사용자 비용이 생기는 유료 API는 쓰지 않는다(SRS DEC-002).
 - **음성**: TTS·STT는 브라우저 Web Speech 기본 + 무료 라이선스 기기 내 모델(선택 다운로드 → OPFS, 오프라인, SRS-ITF-016). 발음 평가만 무료 등급 온라인 API(Azure AI Speech F0, 본인 무료 키, 앱 내부 한도 ≤ 월 5시간). 무료 등급에서 안 되면 발음 평가는 제외. 공급자 어댑터(TTSProvider 등)로 추상화.
 - **API 키**(발음 평가용): 사용자가 본인 키 입력 → Web Crypto(non-extractable AES-GCM)로 암호화해 기기에만 저장. 소스·백업·로그에 포함 금지.
 - **사전**: 내장 영한 사전(`vendor/dict/`, CC BY-SA 4.0, 오프라인 기본) + 외부 사전 API(Free Dictionary, 무료·키 없음, 설정에서 끔 가능)·번역 어댑터 보강. 출처 표시 필수.
@@ -44,6 +44,7 @@
 - 숙련도·복습·통계: 규칙은 `learning/mastery.js`·`stats.js`(순수 함수), 저장은 `review.js`. 문장·단어 숙련도와 일별 요약(`stat_daily`)은 `addHistory`·`recordWordResults`와 같은 트랜잭션에서 갱신하므로 학습 결과는 반드시 이 둘로 저장한다. 통계 화면은 `stat_daily`만 집계하고, `_built` 행이 없으면 원자료로 `rebuildDaily()`.
 - 음성 인식은 `STTProvider`(live: Web Speech / file: 기기 내 모델) 어댑터로만 쓴다. 기기 내 인식은 `stt/device.js`(녹음 → `decodeTo16k` 16kHz 모노 → `sttWorker.js` 모듈 워커, Moonshine tiny + vendor onnxruntime-web, `stt/engine/`의 디코딩·토크나이저). 평가 시도는 단계 완료 시 이력과 한 트랜잭션(`addHistory(records, attempts)`)으로 저장한다.
 - 발음 평가는 `audio/pron/`(`limits.js` = 공급자 제한 설정 파일, `azure.js` 요청·응답 변환, `provider.js` 평가 흐름)만 거친다. 키는 `data/secrets.js`(추출 불가 AES-GCM, `api.<이름>`)로만 저장·복호화하고 공급자 요청 헤더에만 붙인다. 외부 API 호출은 `data/apiUsage.js`로 월 사용량을 더하고, 외부 호출·오류·주요 작업은 `data/log.js` `log(level, category, message, meta)`로 남긴다(메타에 키·녹음·원문 금지, sanitize가 비밀 이름 제거·자르기·가림). `api_usage`·`logs`는 기기별 저장소(백업 제외).
+- 오픈 소스 고지(SRS-MNT-005): vendor 구성 요소를 추가·갱신하면 `ui/screens/licenses.js` `THIRD_PARTY`와 `vendor/<폴더>/VERSION.txt`를 함께 고친다(`tests/licenses.test.js`가 폴더·버전·라이선스 파일 누락을 잡는다). 음성 모델은 카탈로그에서 자동 표시.
 - 공개 함수에는 JSDoc을 단다. 주요 알고리즘에는 처리 로직 주석을 단다(SRS-MNT-002).
 
 ## 명령
@@ -54,7 +55,7 @@
 
 ## 문서
 - SSRS 원문: `docs/ssrs/SSRS_v1.1.txt`(수정 금지, 필요한 ID만 grep). 추적용 ID 목록: `docs/srs_src/ssrs_ids.txt`.
-- SRS: `docs/SRS_영어발음암송학습웹앱_v1.5.docx`는 생성 산출물이므로 직접 편집 금지. 원본은 `docs/srs_src/reqs_1~4.txt`(DSL)와 `build_srs.js`(1~3장·5장 이후 표·부록).
+- SRS: `docs/SRS_영어발음암송학습웹앱_v1.6.docx`는 생성 산출물이므로 직접 편집 금지. 원본은 `docs/srs_src/reqs_1~4.txt`(DSL)와 `build_srs.js`(1~3장·5장 이후 표·부록).
   - DSL 한 줄: `ID | 명칭 | 상세 | 합격기준(①②…) | 검증(T/A/I/D) | 상위 SSRS ID(쉼표) | [우선순위]`. 절 헤더는 `## 4.x 제목 (SRS-XXX)`, `@ 우선순위`는 기본 우선순위. 본문에 `|` 사용 금지.
   - 빌드 시 ID 중복, 상위 ID 존재, SSRS 전 항목 추적을 검증한다(실패 시 빌드 중단).
 - UI 시안: claude.ai 디자인 캔버스 https://claude.ai/artifact/E45aToYNUuV65nnXkkDNeg (저장소 밖. 화면을 추가·변경하면 함께 갱신).

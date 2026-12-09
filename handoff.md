@@ -4,7 +4,7 @@
 
 ## 현재 상태 (2026-12-09)
 - 클라우드 환경 `English_Recitation_Web_App`(개인): huggingface.co·HF CDN 허용. 스모크는 시험 모델을 `.cache/piper/`(gitignore)에 한 번 내려받아 Hugging Face 요청을 그 파일로 응답한다.
-- SRS v1.5 확정(v1.5: 무료 원칙 — 유료 API 미사용. TTS·STT = 브라우저 내장 + 무료 기기 내 모델 선택 다운로드(ITF-016), 발음 평가 = 무료 등급 온라인 API만(Azure F0, 본인 무료 키, 월 5시간 상한), 무료로 안 되면 제외. v1.4: 내장 영한 사전). UI 시안: https://claude.ai/artifact/E45aToYNUuV65nnXkkDNeg — S7 화면 61~64(음성 파일 관리·선택 삭제·데이터 삭제·초기화 2단계 확인)까지 갱신됨, 49번 저장·백업에 "음성 파일 관리"·"데이터 삭제" 줄 추가. 다음 스프린트 화면도 같은 방식(라이트·파랑 강조, 390px 프레임, 새 행 + 구현 메모 스티커)으로 추가.
+- SRS v1.6(v1.6: 오픈 소스 고지 SRS-MNT-005 추가, SEC-009 이력 삭제 시 재계산 명확화. v1.5: 무료 원칙 — 유료 API 미사용. TTS·STT = 브라우저 내장 + 무료 기기 내 모델 선택 다운로드(ITF-016), 발음 평가 = 무료 등급 온라인 API만(Azure F0, 본인 무료 키, 월 5시간 상한), 무료로 안 되면 제외. v1.4: 내장 영한 사전). UI 시안: https://claude.ai/artifact/E45aToYNUuV65nnXkkDNeg — S8 화면 65(오픈 소스 라이선스)까지 갱신됨, 49번 저장·백업에 "음성 파일 관리"·"데이터 삭제" 줄 추가. 다음 스프린트 화면도 같은 방식(라이트·파랑 강조, 390px 프레임, 새 행 + 구현 메모 스티커)으로 추가.
 - **스프린트 1~3 완료**: PWA 골격·등록·뷰어·재생·설정·테마, 암송 콘텐츠 학습·편집(①~⑤), 평가형 ⑥⑦⑧(쓰기·말하기, compare.js).
 - **스프린트 4 완료**: 빈칸 채우기 단계 ⑨ + 퀴즈 콘텐츠(문장 기반 5종).
   - `learning/pos.js` 규칙 기반 품사 태거 + 불용어(100개 이상). `learning/blanks.js` 빈칸 토큰화·자동 생성(개수/비율, 형태 4종, 난이도 3단계, 시드)·직접 지정(탭 토글, 구간 2~5단어, 문장당 10개)·채점(BLK-006)·힌트.
@@ -73,8 +73,12 @@
   - 느린 화면이 이동 뒤 늦게 끝나 새 화면을 덮어쓰던 경쟁(설정 → 홈) 수정: `core/router.js` `renderTicket()`으로 그리기 직전 주소 확인(설정·음성 관리·데이터 삭제).
   - 검증: `npm test` 209건(`tests/erase.test.js`), 스모크 65~67(녹음 개별·기간 삭제 후 file_meta·OPFS 없음, 콘텐츠별 이력 → 해당 이력·시도만 삭제·단어 결과 유지·통계 요약 재작성, 기간 = 오늘 시작분만, 전체 → 이력·시도·숙련도 0·단어 숙련도 초기화, 초기화 문구 틀리면 진행 안 함 → 초기화 후 29개 저장소 비어 있음(새 DB의 stat_daily `_built`·첫 실행 시각 제외)·OPFS 파일 0).
 
+- **S8 ① 오픈 소스 고지 완료**(SRS-MNT-005, SRS v1.6에서 추가).
+  - 화면 `#/settings/licenses`(`ui/screens/licenses.js`): 설정 맨 아래 "정보" 그룹에서 진입. 앱 포함 구성 요소 7개(`THIRD_PARTY`: eSpeak NG·piper-phonemize/wasm·LAME(lamejs)·ONNX Runtime Web·PDF.js·사전 2종)는 버전·라이선스·저작권자·원본 링크 + vendor 원본 라이선스 파일을 fetch해 시트에 그대로(`<pre>` textContent) 표시. 음성 모델은 `MODEL_CATALOG`에서 라이선스·출처·모델 카드 링크. `openSheet`에 `content`·`closeLabel` 선택 인자 추가.
+  - 검증: `npm test` 211건(`tests/licenses.test.js`: vendor 폴더마다 항목, 버전 = VERSION.txt/README, vendor의 LICENSE·COPYING·USAGE 파일 전부 고지, GPL·LGPL 소스 위치·LAME 링크), 스모크 68·69(항목 수 = 구성 요소 + 카탈로그, LAME 고지 문구, 전문 보기 전부 200자 이상).
+
 ## 다음 작업 (순서 확정 — 사용자에게 다시 묻지 않는다)
-S7 모두 완료. S8 품질(이 순서로): 1. 오픈 소스 고지 화면(설정 맨 아래 "오픈 소스 라이선스": espeak-ng GPL-3.0·소스 위치, LAME/lamejs LGPL-3.0 사용 고지·링크, onnxruntime-web MIT, pdf.js Apache-2.0, 사전 CC BY-SA 4.0 출처, Piper·Moonshine 모델 라이선스 — 각 vendor VERSION.txt·catalog.js에서 모아 `src/ui/screens/licenses.js` 정적 목록) 2. 배포(GitHub Pages + Actions: 정적 파일 그대로, `.cache/`·tests·docs 제외, HTTPS 확인) 3. 성능 기준(PRF, 기기 내 모델 합성·인식 시간, MP3 100문장 병합 ≤ 30초, 500MB 백업 ≤ 3분·추가 메모리 ≤ 300MB 포함): 기준 Android 기기 실측이 필요한 항목은 측정 절차·Node/PC 참고값을 정리하고, PC에서 잴 수 있는 것은 스모크에 시간 출력 추가 4. 접근성·사용성 점검(키보드 이동·포커스·대비·터치 대상 44px·스크린 리더 이름, 스모크에 axe 같은 외부 도구 없이 기본 점검).
+S8 품질(이 순서로): 2. 배포(GitHub Pages + Actions: 정적 파일 그대로, `.cache/`·tests·docs 제외, HTTPS 확인) 3. 성능 기준(PRF, 기기 내 모델 합성·인식 시간, MP3 100문장 병합 ≤ 30초, 500MB 백업 ≤ 3분·추가 메모리 ≤ 300MB 포함): 기준 Android 기기 실측이 필요한 항목은 측정 절차·Node/PC 참고값을 정리하고, PC에서 잴 수 있는 것은 스모크에 시간 출력 추가 4. 접근성·사용성 점검(키보드 이동·포커스·대비·터치 대상 44px·스크린 리더 이름, 스모크에 axe 같은 외부 도구 없이 기본 점검).
 
 ## 알려진 제약·기술 부채
 - 사전 해석: 내장 사전에 있으면 그것을 주 결과로, 온라인 영영 풀이는 접힌 "영영 풀이·예문"으로 보인다(뜻 대응 매칭 없음). 예문(DIC-005)은 온라인 보강에서만 나온다. 번역 어댑터는 인터페이스만 있고 등록된 구현 없음(무료 원칙상 무료 번역 공급자를 찾지 못하면 두지 않음) → 내장 사전에 없는 단어는 영영 풀이만, 비숙어 구 직역은 단어별 첫 뜻 이어 붙이기. 내장 데이터 중 출처 'ai' 항목은 "AI가 작성한 뜻"으로 표시. 원형 후보가 여럿이면(lives → life·live) 첫 후보를 보이고 칩으로 전환(문맥 품사로 고르지 않음).
