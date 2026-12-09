@@ -144,7 +144,7 @@ export async function runRestore(file) {
     await restoreBackup(file, { inspected, onProgress: p.update });
   } catch (err) {
     p.close();
-    console.error(err);
+    if (!err.key || err.key === 'backup.err.failed') console.error(err.cause || err); // 검증 거부(예상된 오류)는 기록하지 않는다.
     await confirmDialog({ title: t('backup.restoreFail'), body: (err.key ? t(err.key, err.params) : t('backup.err.failed')) + ' ' + t('backup.unchanged'), confirmLabel: t('common.ok') });
     return;
   }

@@ -1292,6 +1292,7 @@ try {
   if (!(await page.evaluate(() => document.documentElement.dataset.mode || getComputedStyle(document.documentElement).colorScheme))) fail('복원 후 테마');
   // 백업 알림(REL-004 ③): 마지막 백업이 10일 전이면 홈에 1탭 백업 카드
   await setS('notice.lastBackupAt', new Date(Date.now() - 10 * 86400000).toISOString());
+  await page.goto(base + '#/settings');
   await page.goto(base + '#/');
   await page.getByRole('heading', { name: '백업할 때가 됐어요' }).waitFor();
   await page.getByText('마지막 백업 후 10일이 지났습니다.').waitFor();
