@@ -5,7 +5,8 @@
 import { h } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { getSetting, setSetting, resetGroup, applyRecordingRetention, RECORDING_RETENTION, RECORDING_DAYS } from '../../data/index.js';
-import { getTTSProvider, listTTSProviders, listSTTProviders, getSTTProvider } from '../../audio/index.js';
+import { getTTSProvider, listTTSProviders, listSTTProviders, getSTTProvider, audioUsage } from '../../audio/index.js';
+import { sizeText } from './audioManager.js';
 import { voiceModelSection } from '../components/voiceModels.js';
 import { THEME_PRESETS, computeTheme } from '../theme.js';
 import { appBar } from '../components/shell.js';
@@ -158,6 +159,7 @@ export async function renderSettings(main) {
   // ---------- 저장·백업(SRS-REL-004/005) ----------
   const days = [];
   for (let n = BACKUP_REMIND_DAYS.min; n <= BACKUP_REMIND_DAYS.max; n++) days.push(n);
+  const au = await audioUsage().catch(() => ({ count: 0, size: 0 }));
   const backupGroup = group('settings.backup', 'backup', rerender,
     h('div', { class: 'stack', style: 'gap: 8px' },
       h('span', { class: 'small', id: 'bk-last' }, lastBackupText()),
@@ -166,6 +168,11 @@ export async function renderSettings(main) {
         h('button', { class: 'btn', onClick: () => pickAndRestore() }, t('backup.restore'))),
       h('span', { class: 'small muted' }, t('settings.backupHint'))),
     toggle('backup.includeAudioCache', 'settings.backupAudio', t('settings.backupAudioHint')),
+    // 음성 파일 관리(SRS-MP3-007)
+    h('a', { class: 'row', href: '#/settings/audio', style: 'gap: 8px; min-height: 44px; color: inherit; text-decoration: none' },
+      h('span', { style: 'flex: 1' }, h('span', { style: 'display: block' }, t('settings.audioManage')),
+        h('span', { class: 'small muted', id: 'audio-usage' }, t('settings.audioManageMeta', { n: au.count, size: sizeText(au.size) }))),
+      icon('chevron', 20)),
     h('div', { class: 'field' }, h('label', { for: 'set-remind' }, t('settings.backupRemind')),
       h('select', { id: 'set-remind', class: 'select', onChange: (e) => setSetting('backup.remindDays', Number(e.target.value)) },
         days.map((n) => h('option', { value: n, selected: n === Number(getSetting('backup.remindDays')) }, t('settings.days', { n }))))));

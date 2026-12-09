@@ -19,7 +19,8 @@ export { registerSTTProvider, getSTTProvider, listSTTProviders, STT_TIMEOUT_MS }
 export { createWebSpeechSTT, mapSpeechError } from './stt/webspeech.js';
 
 export { createPiperProvider, PIPER_ID, warmPiperEngine } from './tts/piper.js';
-export { cacheKey, normalizeText } from './tts/cache.js';
+export { cacheKey, normalizeText, textHash } from './tts/cache.js';
+export { buildAudioInventory, listAudioInventory, deleteAudio, audioUsage, audioKind } from './manage.js';
 
 export { getPronunciationProvider, pronProvider, registerPronProvider, createAzurePronProvider, AZURE_SECRET, quotaError } from './pron/provider.js';
 export { parseAzureResult, assessmentHeader, azureEndpoint, azureErrorKey, isValidRegion, AZURE_ID } from './pron/azure.js';

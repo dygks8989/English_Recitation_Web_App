@@ -1070,6 +1070,74 @@ try {
   if (oi && (Number(oi.sample_rate) < 22050 || oi.decodeErr)) fail('MP3-001 ①: 단일 ' + JSON.stringify(oi));
   console.log('MP3: 범위', rangeRec.duration_ms, 'ms, ZIP', mz.names.length, '개');
 
+  // ---------- S7 음성 파일 관리(SRS-MP3-007, SEC-009 음성 캐시, TXT-011 ③) ----------
+  const audioAll = () => idb((db) => new Promise((res) => { db.transaction('audio').objectStore('audio').getAll().onsuccess = (e) => res(e.target.result); }));
+  const opfsAudio = () => page.evaluate(async () => {
+    const out = {};
+    try { for await (const [n, hd] of (await (await navigator.storage.getDirectory()).getDirectoryHandle('audio')).entries()) out[`audio/${n}`] = (await hd.getFile()).size; } catch { /* 없음 */ }
+    return out;
+  });
+  const metaIds = () => idb((db) => new Promise((res) => { db.transaction('file_meta').objectStore('file_meta').getAllKeys().onsuccess = (e) => res(e.target.result); }));
+  const sizeLabel = (n) => (n < 1048576 ? `${Math.max(n ? 1 : 0, Math.round(n / 1024))}KB` : `${(n / 1048576).toFixed(1)}MB`);
+  let arecs = await audioAll();
+  let afiles = await opfsAudio();
+  // 용량 합계 정확(MP3-007 ②): 표시 = 레코드 size 합 = OPFS 실제 파일 크기 합
+  const recSum = arecs.reduce((s, r) => s + r.size, 0);
+  const fileSum = arecs.reduce((s, r) => s + (afiles[r.opfs_path] ?? -1e9), 0);
+  if (recSum !== fileSum) fail('MP3-007 ②: 레코드·파일 크기 불일치 ' + JSON.stringify({ recSum, fileSum }));
+  await page.goto(base + '#/settings');
+  await page.locator('#audio-usage').filter({ hasText: `저장된 음성 ${arecs.length}개 · ${sizeLabel(recSum)}` }).waitFor();
+  // 문장 2 원문 수정(TXT-011 ③): 그 문장의 음성과 문장 2를 포함한 범위 MP3가 "오래된 음성"
+  const docSents = await idb((db, id) => new Promise((res) => { db.transaction('sentences').objectStore('sentences').index('document_id').getAll(id).onsuccess = (e) => res(e.target.result.filter((s) => !s.deleted_at && !s.merged_into).sort((a, b) => a.order_no - b.order_no)); }), gid);
+  const s2 = docSents[1];
+  const putSentence = (s) => idb((db, row) => new Promise((res) => { const tx = db.transaction('sentences', 'readwrite'); tx.objectStore('sentences').put(row); tx.oncomplete = res; }), s);
+  await putSentence({ ...s2, text: s2.text + ' Edited.' });
+  const staleIds = arecs.filter((r) => r.sentence_id === s2.id || r.sentence_ids?.includes(s2.id)).map((r) => r.id);
+  if (staleIds.length < 2) fail('TXT-011 ③: 준비 — 문장 2 음성 ' + staleIds.length);
+  await page.locator('a[href="#/settings/audio"]').click();
+  await page.locator('#audio-total').filter({ hasText: `저장된 음성 ${arecs.length}개 · ${sizeLabel(recSum)}` }).waitFor();
+  const staleSize = arecs.filter((r) => staleIds.includes(r.id)).reduce((s, r) => s + r.size, 0);
+  await page.locator('#audio-stale').filter({ hasText: `오래된 음성 ${staleIds.length}개 · ${sizeLabel(staleSize)}` }).waitFor();
+  await page.locator('.audio-group summary').first().click();
+  await page.screenshot({ path: `${OUT}/62-audio-manage.png`, fullPage: true });
+  await page.getByRole('button', { name: '오래된 음성 삭제' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: '삭제' }).click();
+  await page.getByText(`음성 ${staleIds.length}개(${sizeLabel(staleSize)})를 삭제했어요.`).waitFor();
+  await putSentence(s2); // 원문 복구(이후 시험용)
+  // 삭제 후 파일·레코드 모두 제거(MP3-007 ①, SEC-009 ①)
+  const gone = arecs.filter((r) => staleIds.includes(r.id));
+  arecs = await audioAll(); afiles = await opfsAudio();
+  let metas = await metaIds();
+  for (const r of gone) if (arecs.some((x) => x.id === r.id) || afiles[r.opfs_path] != null || metas.includes(r.file_id)) fail('MP3-007 ①: 오래된 음성 남음 ' + r.id);
+  // 개별 선택 삭제
+  for (const sm of await page.locator('.audio-group summary').all()) await sm.click();
+  const pick = arecs[0];
+  await page.locator(`.audio-item input[value="${pick.id}"]`).check();
+  await page.locator('.selbar').filter({ hasText: `1개 선택 · ${sizeLabel(pick.size)}` }).waitFor();
+  await page.screenshot({ path: `${OUT}/63-audio-select.png` });
+  await page.getByRole('button', { name: '선택 삭제' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: '삭제' }).click();
+  await page.getByText(`음성 1개(${sizeLabel(pick.size)})를 삭제했어요.`).waitFor();
+  arecs = await audioAll(); afiles = await opfsAudio(); metas = await metaIds();
+  if (arecs.some((x) => x.id === pick.id) || afiles[pick.opfs_path] != null || metas.includes(pick.file_id)) fail('MP3-007 ①: 선택 삭제 남음');
+  await page.locator('#audio-total').filter({ hasText: `저장된 음성 ${arecs.length}개 · ${sizeLabel(arecs.reduce((s, r) => s + r.size, 0))}` }).waitFor();
+  // 전체 삭제 → 레코드·파일 0
+  await page.getByRole('button', { name: '전체 삭제' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: '삭제' }).click();
+  await page.getByRole('heading', { name: '저장된 음성이 없어요' }).waitFor();
+  await page.screenshot({ path: `${OUT}/64-audio-empty.png` });
+  if ((await audioAll()).length || Object.keys(await opfsAudio()).length) fail('MP3-007 ①: 전체 삭제 후 남음');
+  // 다음 재생 시 재생성(MP3-007 ③): 같은 문장 합성 → 합성 횟수 증가, 새 레코드
+  const regen = await page.evaluate(async (s) => {
+    const a = await import('./src/audio/index.js');
+    const n = a.piperProvider.stats.synthCount;
+    const blob = await a.piperProvider.synthesize(s.text, { locale: 'en-US', rate: 1, volume: 1, sentenceId: s.id });
+    return { size: blob.size, synth: a.piperProvider.stats.synthCount - n };
+  }, { id: s2.id, text: s2.text });
+  const regenRecs = await audioAll();
+  if (regen.synth !== 1 || regenRecs.length !== 1 || regenRecs[0].sentence_id !== s2.id) fail('MP3-007 ③: 재생성 ' + JSON.stringify({ regen, n: regenRecs.length }));
+  console.log('음성 관리: 오래된', staleIds.length, '개 삭제, 재생성', regen.size, 'B');
+
   // ---------- S7 ② 기기 내 STT(SRS-ITF-006/007/011/016) ----------
   await page.goto(base + '#/settings');
   const msRow = page.locator('[data-model="moonshine-tiny-en-q8"]');
