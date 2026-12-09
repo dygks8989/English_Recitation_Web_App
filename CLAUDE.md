@@ -36,13 +36,14 @@
 - 문서 구조: 장·절은 `chapters`(최대 3단계), 문단은 `parent_id/parent_type`로 장·절에 속한다. 구조 편집은 `document/structure.js`의 평면 모델(문서 순 chapter/para 항목)에서 조작하고 `toRecords`로 부모·순서를 계산, `saveStructure`가 바뀐 레코드만 한 트랜잭션으로 쓴다. 문장 ID는 병합 시 첫 ID 유지(`merged_into`), 수정·병합·분리는 `sentence_revisions`.
 - 사전: `vendor/dict/`는 npm `@langle/en-ko`·`@langle/en` 파일 원본(수정 금지, 형식·버전은 그 README). 검색은 `words/lookup.js` `createDictionaryService`(원형 복원 `lemma.js` → 내장 `bundled.js` → 온라인 보강 `freeDictionary.js`, 결과 30일 `dict_cache`)로만 한다. 단어·구 선택은 `ui/components/wordPick.js`(길게 누르기·더블클릭·끌기, CSS Highlight로 표시해 DOM 불변), 팝업은 `dictPopup.js`. 시험은 vendor 파일을 fs로 읽어 실제 데이터로 한다.
 - 단어장 쓰기는 `words/vocab.js`, 단어 학습 출제·채점·세션은 `words/wordQuiz.js`(순수 함수). 퀴즈 콘텐츠 ②③(wordBased)도 이 채점을 쓰고, 문항에 표제어·뜻을 복사해 둔다(sentence_ids 빈 배열, payload.vocabulary_id).
+- 기기 내 음성 모델: 목록은 `audio/models/catalog.js`(무료·상업 이용 가능 라이선스만, URL·크기·SHA-256 고정), 내려받기·검증·삭제는 `manager.js`(OPFS `models/<id>/`, `voice_models`). TTS는 `tts/piper.js` 공급자 + `piperWorker.js`(classic 워커: `vendor/piper-phonemize` espeak-ng WASM(GPL-3.0, 영어 데이터만) + `vendor/onnxruntime-web`, 둘 다 수정 금지). 오디오 생성형 공급자의 합성 결과는 `tts/cache.js` 캐시 키로 `audio` 저장소 + OPFS `audio/`에 재사용하고, speak 핸들의 pause/resume으로 위치를 유지한다.
 - 음성 인식은 `STTProvider`(live: Web Speech / file: 기기 내 모델) 어댑터로만 쓴다. 평가 시도는 단계 완료 시 이력과 한 트랜잭션(`addHistory(records, attempts)`)으로 저장한다.
 - 공개 함수에는 JSDoc을 단다. 주요 알고리즘에는 처리 로직 주석을 단다(SRS-MNT-002).
 
 ## 명령
 - 개발 서버: `npm start` (http://localhost:5173, 의존성 없음)
 - 단위 시험: `npm test` (node:test)
-- 스모크 시험: `npm run smoke -- <스크린샷 폴더>` (전역 Playwright·Chromium 사용, 가짜 TTS·가짜 음성 인식 주입, Chromium 가짜 마이크 장치, 시험 파일은 `tests/helpers/fixtures.js`로 생성. 실패 시 fail.png)
+- 스모크 시험: `npm run smoke -- <스크린샷 폴더>` (전역 Playwright·Chromium 사용, 가짜 브라우저 TTS·가짜 음성 인식 주입, Chromium 가짜 마이크 장치, 시험 파일은 `tests/helpers/fixtures.js`로 생성. 기기 내 TTS는 실제 Piper 모델: 처음 한 번 Hugging Face에서 `.cache/piper/`로 받아 두고 이후 HF 요청은 그 파일로 응답. 실패 시 fail.png)
 - SRS 재생성: `node docs/srs_src/build_srs.js` (`docx` npm 패키지). 렌더 확인은 LibreOffice → PDF → `pdftoppm`.
 
 ## 문서

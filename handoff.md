@@ -3,7 +3,7 @@
 > 매 작업이 끝날 때 갱신한다. "다음 작업"은 바로 시작할 수 있을 만큼 구체적으로 쓰고, 끝난 항목은 지운다(기록은 git log).
 
 ## 현재 상태 (2026-12-09)
-- 클라우드 환경 `English_Recitation_Web_App`(개인): huggingface.co·HF CDN 허용(모델 확인·시험용).
+- 클라우드 환경 `English_Recitation_Web_App`(개인): huggingface.co·HF CDN 허용. 스모크는 시험 모델을 `.cache/piper/`(gitignore)에 한 번 내려받아 Hugging Face 요청을 그 파일로 응답한다.
 - SRS v1.5 확정(v1.5: 무료 원칙 — 유료 API 미사용. TTS·STT = 브라우저 내장 + 무료 기기 내 모델 선택 다운로드(ITF-016), 발음 평가 = 무료 등급 온라인 API만(Azure F0, 본인 무료 키, 월 5시간 상한), 무료로 안 되면 제외. v1.4: 내장 영한 사전). UI 시안: https://claude.ai/artifact/E45aToYNUuV65nnXkkDNeg — S6 구현 반영 화면 36~41(사전 팝업, 단어장, 단어 상세, 단어 학습 설정·문제·결과)까지 갱신됨. 다음 스프린트 화면도 같은 방식(라이트·파랑 강조, 390px 프레임, 새 행 + 구현 메모 스티커)으로 추가.
 - **스프린트 1~3 완료**: PWA 골격·등록·뷰어·재생·설정·테마, 암송 콘텐츠 학습·편집(①~⑤), 평가형 ⑥⑦⑧(쓰기·말하기, compare.js).
 - **스프린트 4 완료**: 빈칸 채우기 단계 ⑨ + 퀴즈 콘텐츠(문장 기반 5종).
@@ -23,18 +23,20 @@
   - ③ 단어 학습: `words/wordQuiz.js`(대상 선택·문제 생성·채점·`WordQuizSession` 순수 함수), 화면 `#/words/study`(단어장 앱바 "단어 학습", 목록의 레이블 필터를 시작값으로). 뜻(입력·4지선다)·단어(발음 힌트)·문맥 빈칸(문맥 → 사전 예문 → 다른 유형), 정답으로 인정, 말미 재출제(설정 `learning.wordRetry` 0~3), 결과·오답만 다시. 시도마다 `word_quiz_results` 저장. 퀴즈 콘텐츠 ②뜻·③단어 맞히기 활성화(`learning/quiz.js` wordBased: 단어장 단어 대상, 자동 생성 시 레이블 선택, 직접 제작 시 단어 선택, 표제어·뜻은 문항에 복사).
   - 검증: `npm test` 145건, `npm run smoke` 통과(32~41번 스크린샷: 사전·단어장·단어 학습·단어 퀴즈).
 
+- **스프린트 7 ① 기기 내 TTS 완료**(ITF-001/016, AUD-005, MP3-005/006).
+  - 모델: `src/audio/models/catalog.js` Piper LJSpeech·Norman(en-US)·Cori(en-GB), 모델 카드상 퍼블릭 도메인 데이터·처음부터 학습(lessac 미세 조정 모델 제외). URL·크기·SHA-256은 HF LFS oid와 실제 파일로 대조. `manager.js` 내려받기(스트림 → OPFS `models/<id>/`, 진행률·취소, SHA-256 대조, 실패 시 삭제) → DB v7 `voice_models`.
+  - 엔진: `src/audio/tts/piperWorker.js`(classic 워커) = `vendor/piper-phonemize`(espeak-ng WASM, 영어 데이터만 0.8MB, `$ww: true`로 18MB .data 생략) + `vendor/onnxruntime-web`(WASM, 단일 스레드). 음소 변환은 모델 설정의 espeak voice('en')를 따른다.
+  - 공급자 `tts/piper.js`(producesAudio): 캐시 키(SHA-256) → DB v8 `audio` + OPFS `audio/`(WAV), 진행 중 요청 공유, 다음 문장 미리 합성(Player), 일시정지 핸들 유지로 위치 재개. 억양에 맞는 모델이 없으면 브라우저 음성으로 대체(DEC-003). 모델 설치 후 엔진 파일을 미리 받아 서비스 워커 캐시.
+  - 설정 > 음성: 음성 엔진 선택, 모델 목록(5정보)·동의·진행률·취소·삭제·사용 용량, Android 오프라인 음성 설치 안내. UI 시안 42·43번 + 구현 메모 추가.
+  - 검증: `npm test` 155건, `npm run smoke`(42~44번: 해시 불일치 폐기, 설치, 뷰어 재생·일시정지 재개 위치 오차 ≤ 0.1초, 합성 중 외부 요청 0건, Audio 레코드, 오프라인 합성, 캐시 재사용). PC Chromium 20단어 합성 약 1.3초(모델 적재 약 2.5초 별도).
+
 ## 다음 작업 (순서 확정 — 사용자에게 다시 묻지 않는다)
-S7 관리는 아래 순서로 진행한다. 사용자 결정: 비용이 생기면 안 됨(SRS v1.5 무료 원칙).
-1. **기기 내 TTS(ITF-001/016)** — 진행 중.
-   - 완료: 모델 목록 `src/audio/models/catalog.js`(Piper ljspeech·norman = en-US, cori = en-GB, 모두 모델 카드상 퍼블릭 도메인 데이터·처음부터 학습. lessac 미세 조정 모델은 제외. URL·크기·SHA-256은 HF LFS oid와 실제 파일로 대조), 내려받기 `manager.js`(스트림 → OPFS `models/<id>/`, 진행률·취소, SHA-256 대조, 실패 시 디렉터리 삭제, `voice_models` 레코드), DB v7 `voice_models`, 단위 시험 `tests/voiceModel.test.js`.
-   - **막힌 점(사용자 확인 대기)**: 외부 패키지 코드 실행(espeak-ng WASM 시험)이 자동 모드 분류기에 거부됨. 사용자가 허용하면 아래를 진행.
-   - 엔진 계획: 음소 변환 = npm `@diffusionstudio/piper-wasm` 1.0.0(MIT 래퍼, espeak-ng는 GPL-3.0, rhasspy 포크)의 `piper_phonemize.js/.wasm`을 `vendor/piper-phonemize/`에 그대로 두고, 18MB `.data` 대신 영어 파일만(phontab·phonindex·phondata·intonations·en_dict·lang/gmw/en·en-US·en-GB-x-rp, 약 0.8MB, `.data`의 메타데이터 offset으로 추출 → `vendor/piper-phonemize/espeak-ng-data/`) 둔다. 모듈 생성 시 `{ $ww: true }`로 내장 패키지 로더를 건너뛰고 `preRun`에서 FS.writeFile로 넣은 뒤 `callMain(['-l', voice, '--input', JSON, '--espeak_data', '/espeak-ng-data'])` → print JSON의 phoneme_ids. 추론 = npm `onnxruntime-web` 1.31.1(`ort.wasm.min.js` + `ort-wasm-simd-threaded.wasm`, numThreads 1 — GitHub Pages는 COOP/COEP 불가). 입력 input(int64)·input_lengths·scales[noise 0.667, length(=1/속도), noise_w 0.8] → output Float32 PCM 22.05kHz. classic Web Worker(importScripts)로 실행.
-   - 남은 일: 워커·`TTSProvider` 어댑터(producesAudio, synthesize + `<audio>` 재생 → 일시정지·재개 ±100ms), OPFS 음성 캐시(MP3-006 키, Audio 레코드), 설정 > 음성 모델 관리 화면(목록 5정보·동의·진행률·취소·삭제·용량, Android 오프라인 음성 설치 안내), sw.js가 vendor 엔진 파일을 오프라인 캐시하는지 확인, SRS(라이선스 표·GPL 고지) 반영, UI 시안 갱신.
-2. **기기 내 STT(ITF-006/007/016)**: Whisper tiny.en 또는 Moonshine(transformers.js 계열) 중 PC에서 속도·정확도를 비교해 하나 선택. 녹음 → WAV 16kHz 모노 변환(ITF-007) → `STTProvider` file 어댑터. 인식 실패 시 녹음 유지 재시도(ITF-011 ②).
-3. **통계·복습(STA, DEC-011)**: 문장 숙련도 0~5·복습 간격, 단어 숙련도(vocabulary.mastery·next_review_at, 지금 0/null 고정)에 word_quiz_results 반영, 빈칸·퀴즈 결과 반영(CNT-019 ④), 복습 탭·통계 탭 화면.
-4. **백업·복원(REL-004/005, DAT-011)**: .rbak(ZIP 스트리밍), 백업 알림, 1탭 백업, 복원 검증(SEC-005/006).
-5. **발음 평가(SPK-010/011, ITF-009/010/015, SEC-001)**: Azure Speech REST 단문(≤60초) + Pronunciation-Assessment 헤더를 브라우저에서 호출하는 `PronunciationProvider`, 키 암호화 저장, 앱 내부 한도 ≤ 월 5시간. 사용자 무료(F0) 키가 없으면 모의 응답으로 구현·시험하고, 실제 확인은 사용자가 키를 넣었을 때. F0에서 거부되면 기능 제외(SRS 개정).
-6. **MP3(MP3-001~006)**: 기기 내 TTS 음성을 Web Worker로 MP3 인코딩, 저장·공유.
+S7 관리는 아래 순서로 진행한다(① 기기 내 TTS 완료). 사용자 결정: 비용이 생기면 안 됨(SRS v1.5 무료 원칙).
+1. **기기 내 STT(ITF-006/007/016)**: Whisper tiny.en 또는 Moonshine(transformers.js 계열) 중 PC에서 속도·정확도를 비교해 하나 선택. 녹음 → WAV 16kHz 모노 변환(ITF-007) → `STTProvider` file 어댑터. 인식 실패 시 녹음 유지 재시도(ITF-011 ②). 모델 목록·내려받기는 `audio/models`(kind stt)를 그대로 쓰고, onnxruntime-web은 `vendor/`의 1.31.1을 재사용할 수 있는지부터 확인.
+2. **통계·복습(STA, DEC-011)**: 문장 숙련도 0~5·복습 간격, 단어 숙련도(vocabulary.mastery·next_review_at, 지금 0/null 고정)에 word_quiz_results 반영, 빈칸·퀴즈 결과 반영(CNT-019 ④), 복습 탭·통계 탭 화면.
+3. **백업·복원(REL-004/005, DAT-011)**: .rbak(ZIP 스트리밍), 백업 알림, 1탭 백업, 복원 검증(SEC-005/006).
+4. **발음 평가(SPK-010/011, ITF-009/010/015, SEC-001)**: Azure Speech REST 단문(≤60초) + Pronunciation-Assessment 헤더를 브라우저에서 호출하는 `PronunciationProvider`, 키 암호화 저장, 앱 내부 한도 ≤ 월 5시간. 사용자 무료(F0) 키가 없으면 모의 응답으로 구현·시험하고, 실제 확인은 사용자가 키를 넣었을 때. F0에서 거부되면 기능 제외(SRS 개정).
+5. **MP3(MP3-001~006)**: 기기 내 TTS 음성을 Web Worker로 MP3 인코딩, 저장·공유.
 그다음 S8 품질: 성능 기준(PRF, 기기 내 모델 합성·인식 시간 포함) 측정, 접근성·사용성 점검, 배포(GitHub Pages + Actions).
 
 ## 알려진 제약·기술 부채
@@ -59,7 +61,9 @@ S7 관리는 아래 순서로 진행한다. 사용자 결정: 비용이 생기�
 - ④ 듣고 따라 읽기는 대기 후 사용자가 "다음 문장"을 눌러 진행, ③·⑤는 자동 진행(유형 구분을 위한 해석, `stepTypes.js` autoAdvance).
 - ESLint 미설정(SRS-MNT-002). 다음에 의존성을 추가할 때 `eslint` 설정과 `npm run lint` 추가.
 - 학습 화면 평가 결과는 하단 고정 바(단계 이동)에 가려지지 않도록 `.study-main` 아래 여백(210px)에 의존한다. 결과가 길면 스크롤 필요.
-- 브라우저 TTS는 일시정지 후 재개 시 문장 처음부터 읽는다(SRS-AUD-005 ±100ms는 기기 내 TTS 모델에서 충족). 미리 생성(prefetch)도 기기 내 TTS 모델에서 구현.
+- 브라우저 TTS는 일시정지 후 재개 시 문장 처음부터 읽는다(AUD-005는 기기 내 음성에서만 충족).
+- 기기 내 TTS 해석: Bryce Beattie 음성 3종의 설정 파일이 espeak voice 'en'(영국식 음소)이라 그대로 따른다(Piper 동작과 동일). 미국식 모델에 'en-us'가 나은지는 실기기 청취로 확인 필요. 속도는 length_scale로 합성에 반영(캐시 키에 속도 포함). 캐시는 텍스트 키라 문장 수정 시 새로 합성되고 옛 파일은 남는다(저장소 관리에서 정리, TXT-011 ③). 합성 시간 기준(ITF-016 ⑤ 20단어 ≤ 3초)과 모델 적재 시간·메모리는 기준 Android 기기에서 S8 측정. 기기 내 음성의 백그라운드 재생·Media Session(AUD-014)은 미구현.
+- 라이선스: espeak-ng(GPL-3.0-or-later)를 vendor/piper-phonemize에 원본 그대로 포함(COPYING·소스 위치는 VERSION.txt). onnxruntime-web MIT. 음성 모델은 퍼블릭 도메인 데이터.
 - 패키지 목록 정렬·페이지 크기(SRS-PKG-005), 별도 패키지 상세 화면 미구현. 패키지 진입점은 라이브러리 카드의 "암송 콘텐츠" 버튼.
 - 서비스 워커는 stale-while-revalidate라 배포 후 첫 실행은 이전 버전, 두 번째 실행부터 새 버전이 뜬다. 업데이트 안내 UI는 S8에서.
 - 파일 등록 해석: 표는 행 하나 = 문단 하나, 셀마다 문장을 나눈다(머리글 셀 "Year" 같은 짧은 문장도 생김 → 구조 편집에서 의심 문장으로 표시). 여러 파일을 고르면 파일마다 미리보기를 차례로 확인한다(일괄 등록 버튼 없음). 원본 파일은 OPFS 저장 후 트랜잭션이 실패하면 고아 파일이 남을 수 있다(저장소 관리 S7에서 정리).
