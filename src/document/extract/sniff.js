@@ -75,7 +75,7 @@ export async function verifySignature(ext, bytes) {
   }
   if (!isZip(bytes)) throw mismatch();
   let zip;
-  try { zip = openZip(bytes); } catch (e) { throw new DocError('E-DOC-003', e instanceof ZipError && e.cause === 'encrypted' ? 'encrypted' : 'corrupt'); }
+  try { zip = openZip(bytes); } catch (e) { throw new DocError('E-DOC-003', e instanceof ZipError && ['encrypted', 'unsafe'].includes(e.cause) ? e.cause : 'corrupt'); }
   if (ext === 'docx') {
     if (!zip.has('[Content_Types].xml') || !zip.has('word/document.xml')) throw mismatch();
   } else {

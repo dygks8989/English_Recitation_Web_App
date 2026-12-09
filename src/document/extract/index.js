@@ -45,7 +45,7 @@ export async function extractFile(file, opts) {
     return { format, bytes, ...result };
   } catch (e) {
     if (e instanceof DocError) throw e;
-    if (e instanceof ZipError) throw new DocError('E-DOC-003', e.cause === 'encrypted' ? 'encrypted' : 'corrupt');
+    if (e instanceof ZipError) throw new DocError('E-DOC-003', ['encrypted', 'unsafe'].includes(e.cause) ? e.cause : 'corrupt');
     throw new DocError('E-DOC-003', 'corrupt');
   } finally {
     clearTimeout(timer);

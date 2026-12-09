@@ -27,7 +27,8 @@
   - 다른 모듈은 반드시 그 모듈의 `index.js`로만 import한다. ui는 각 모듈의 index만 사용한다.
 - UI 문자열은 전부 `src/i18n/ko.json`에 두고 `t('키')`로 쓴다(SRS-SYS-007). 도메인 오류는 data의 `KeyedError(key, params)`로 던지고 화면이 번역한다. `tests/core.test.js`가 리터럴 누락 키를 잡는다(템플릿 리터럴 키는 직접 확인).
 - DOM은 `core/dom.js`의 `h()`로 만든다. innerHTML 금지(원문 XSS 방지).
-- DB 스키마 변경: `src/data/db.js`의 `DB_VERSION`을 올리고 `upgrade()`에 새 버전 분기를 추가한다(기존 분기 수정 금지).
+- DB 스키마 변경: `src/data/db.js`의 `DB_VERSION`을 올리고 `upgrade()`에 `if (to(N))` 분기를 추가한다(기존 분기 수정 금지). 목표 버전까지만 올리는 구조라 복원이 이전 버전 백업을 그 버전 임시 DB에서 마이그레이션한다.
+- 백업·복원: `data/backup.js`(.rbak = `manifest.json` + `db/<저장소>/NNNN.json` + `files/<OPFS 경로>`), ZIP 쓰기·Blob 읽기·SEC-006 한도는 `data/zip.js`(문서 ZIP 리더도 같은 한도), 압축·해시는 `zipWorker.js`. 새 저장소는 자동 포함되므로 기기별 저장소는 `BACKUP_EXCLUDED_STORES`에 넣고, 비밀 설정(API 키)은 `isSecretSetting`에 걸리는 이름(`api.`/`secret.` 그룹, `...Key`)으로 짓는다.
 - 편집 화면의 저장은 `AutoSaver`(1초 디바운스, 최대 5초, 이탈·백그라운드 시 즉시)를 쓴다. 미저장 이탈 확인은 `core/router.js`의 `setLeaveGuard`.
 - 콘텐츠 초안/완료: 완료본 편집은 편집본(`draft_of`)에 자동 저장하고 "저장" 때 완료본 ID로 덮어쓴다(단계는 `source_step_id`로 원래 ID 유지 → 진도·이력 연결 보존). 쓰기는 `learning/store.js`의 한 트랜잭션으로만.
 - 단계 유형의 흐름(원문 표시·대기·자동 진행·평가)은 `learning/stepTypes.js` 데이터로 정의한다. 실행 로직은 ①~⑤ `StepRunner`(시계·음성 주입), 평가형 ⑥⑦⑧⑨ `EvalSession`(+화면 `ui/screens/studyEval.js`). 텍스트 비교·일치율은 `learning/compare.js` 하나로 쓰기·말하기·퀴즈가 공유한다.

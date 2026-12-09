@@ -3,7 +3,10 @@
  */
 import { t } from './core/i18n.js';
 import { startRouter } from './core/router.js';
-import { loadSettings, getSetting, onSettingChange, installLifecycleFlush, flushAll, applyRecordingRetention } from './data/index.js';
+import {
+  loadSettings, getSetting, setSetting, onSettingChange, installLifecycleFlush, flushAll, applyRecordingRetention, cleanupBackupTemp, now,
+} from './data/index.js';
+import { toast } from './ui/components/feedback.js';
 import { initAudio } from './audio/index.js';
 import { applyTheme, computeTheme } from './ui/theme.js';
 import { createShell } from './ui/components/shell.js';
@@ -55,6 +58,9 @@ async function main() {
   installLifecycleFlush();
   // 녹음 보존 정책(SRS-STA-004): 시작할 때 기한이 지난(또는 결과만 보존) 녹음을 정리한다.
   applyRecordingRetention(getSetting('learning.recordingRetention'), getSetting('learning.recordingDays')).catch(() => {});
+  // 백업(SRS-REL-004): 첫 실행 시각(알림 기준)을 남기고, 지난 백업이 tmp/에 남긴 파일을 지운다.
+  if (!getSetting('notice.installedAt')) setSetting('notice.installedAt', now()).catch(() => {});
+  cleanupBackupTemp().catch(() => {});
 
   const shell = createShell(root);
   const { main: el } = shell;
@@ -82,6 +88,11 @@ async function main() {
   ], {
     beforeLeave: async () => { await flushAll(); window.scrollTo(0, 0); },
   });
+
+  if (sessionStorage.getItem('recitation.restored')) {
+    sessionStorage.removeItem('recitation.restored');
+    toast(t('backup.restored'));
+  }
 
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js').catch((err) => console.warn('service worker', err));

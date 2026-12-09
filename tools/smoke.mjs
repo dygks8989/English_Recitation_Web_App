@@ -3,7 +3,8 @@
 // → 빈칸 채우기 단계(⑨)·퀴즈 자동 생성 → 풀이 → 결과(S4)
 // → 파일 등록(S5: DOCX·PDF·HWPX·미지원 형식, 미리보기 선택, 중복 확인, 공유 수신)
 // → 사전·숙어 검색(S6: 더블클릭·끌기·문장 메뉴, 온라인 사전은 가짜 응답) → 단어장·레이블(S6)
-// → 기기 내 TTS·STT(S7: 실제 Piper·Moonshine 모델. Hugging Face 요청은 .cache/piper의 파일로 응답, 없으면 한 번 내려받아 둔다).
+// → 기기 내 TTS·STT(S7: 실제 Piper·Moonshine 모델. Hugging Face 요청은 .cache/piper의 파일로 응답, 없으면 한 번 내려받아 둔다)
+// → 통계·복습 → 백업·복원(S7 ④: 왕복 일치, 손상·위조 백업 거부, 백업 알림).
 // 사용: node tools/smoke.mjs [스크린샷 폴더]
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
@@ -1184,6 +1185,133 @@ try {
   await page.locator('#set-retain-days').waitFor();
   await page.locator('#set-retain').selectOption('keep');
   console.log('통계 요약 읽기 ms:', statMs, '복습 문장:', reviewed.length, '취약:', weakCount, '삭제한 녹음:', recBefore);
+
+
+  // ---------- S7 ④ 백업·복원(REL-004/005, DAT-011, SEC-005/006) ----------
+  // 현재 상태 전체(음성 모델 제외 모든 저장소 + OPFS 원본·녹음·음성 파일)를 문자열로 떠서 비교한다.
+  const dumpAll = () => page.evaluate(async () => {
+    const db = await new Promise((res) => { const r = indexedDB.open('recitation'); r.onsuccess = () => res(r.result); });
+    const names = [...db.objectStoreNames].filter((n) => n !== 'voice_models');
+    const out = {};
+    await new Promise((res) => {
+      const tx = db.transaction(names);
+      for (const n of names) tx.objectStore(n).getAll().onsuccess = (e) => { out[n] = e.target.result; };
+      tx.oncomplete = res;
+    });
+    db.close();
+    out.settings = out.settings.filter((r) => !['notice.lastBackupAt', 'notice.installedAt'].includes(r.key)).map(({ updated_at, ...r }) => r);
+    const root = await navigator.storage.getDirectory();
+    const files = [];
+    for (const d of ['originals', 'recordings', 'audio']) {
+      try { for await (const [n, hd] of (await root.getDirectoryHandle(d)).entries()) files.push(`${d}/${n}:${(await hd.getFile()).size}`); } catch { /* 없음 */ }
+    }
+    out.__files = files.sort();
+    return JSON.stringify(out);
+  });
+  const setS = (k, v) => page.evaluate(([k2, v2]) => import('/src/data/index.js').then((m) => m.setSetting(k2, v2)), [k, v]);
+  // API 키 대용 비밀 설정(백업에 들어가면 안 됨, DAT-011 ②)
+  const SECRET = 'SMOKE-SECRET-KEY-7Q4Z';
+  await setS('api.azureKey', SECRET);
+  await page.goto(base + '#/settings');
+  await page.getByRole('heading', { name: '저장 · 백업' }).waitFor();
+  await page.getByText('아직 백업한 적이 없습니다.').waitFor();
+  // 음성 캐시 포함(기기 내 TTS 시험에서 만든 audio/ 파일)
+  await page.getByText('음성 캐시 포함').click();
+  await page.waitForFunction(() => import('/src/data/index.js').then((m) => m.getSetting('backup.includeAudioCache') === true));
+  await page.getByRole('heading', { name: '저장 · 백업' }).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${OUT}/51-settings-backup.png` });
+  const before = await dumpAll();
+  const counts0 = JSON.parse(before);
+  if (!counts0.__files.some((f) => f.startsWith('audio/')) || !counts0.__files.some((f) => f.startsWith('originals/'))) fail('백업 시험 전 파일 부족 ' + counts0.__files.length);
+  const tb = Date.now();
+  await page.getByRole('button', { name: '지금 백업' }).click();
+  await page.getByRole('heading', { name: '백업 파일을 만들었습니다' }).waitFor({ timeout: 60000 });
+  const backupMs = Date.now() - tb;
+  await page.screenshot({ path: `${OUT}/52-backup-ready.png` });
+  const [bdl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '다운로드' }).click()]);
+  if (!/^recitation-backup-\d{8}-\d{4}\.rbak$/.test(bdl.suggestedFilename())) fail('REL-004: 파일 이름 ' + bdl.suggestedFilename());
+  const RBAK = `${OUT}/files/smoke.rbak`;
+  writeFileSync(RBAK, readFileSync(await bdl.path()));
+  await page.getByText('다운로드를 시작했습니다').waitFor();
+  await page.getByRole('button', { name: '닫기' }).click();
+  await page.locator('#bk-last').filter({ hasText: '마지막 백업:' }).waitFor();
+  // 백업 파일 구성(DAT-011 ①②): manifest 항목, 저장소 조각, 파일, 비밀 설정 없음
+  const { openZipBlob } = await import('../src/data/zip.js');
+  const rbak = readFileSync(RBAK);
+  const zipR = await openZipBlob(new Blob([rbak]));
+  const mf = JSON.parse(await zipR.text('manifest.json'));
+  for (const k of ['format', 'app_version', 'schema_version', 'created_at', 'files', 'stores']) if (mf[k] == null) fail('DAT-011: manifest ' + k);
+  if (mf.stores.learning_history !== counts0.learning_history.length || mf.stores.voice_models !== undefined) fail('DAT-011: 저장소 건수 ' + JSON.stringify(mf.stores));
+  const media = mf.files.filter((f) => f.path.startsWith('files/'));
+  if (media.length !== counts0.__files.length) fail(`DAT-011: 파일 ${media.length} ≠ ${counts0.__files.length}`);
+  let allText = '';
+  for (const n of zipR.names) allText += Buffer.from(await zipR.bytes(n)).toString('latin1');
+  if (allText.includes(SECRET) || rbak.includes(SECRET)) fail('DAT-011 ②: 백업에 API 키 포함');
+  // 데이터 변경: 이력 일부 삭제, 설정 변경, 녹음 파일 하나 삭제
+  await idb((db) => new Promise((res) => { const tx = db.transaction(['learning_history', 'vocabulary'], 'readwrite'); tx.objectStore('learning_history').clear(); tx.objectStore('vocabulary').put({ id: 'smoke-new', lemma: 'zzzsmoke', created_at: new Date().toISOString() }); tx.oncomplete = () => res(true); }));
+  await setS('display.colorMode', 'light');
+  await page.evaluate(async () => { const r = await navigator.storage.getDirectory(); const d = await r.getDirectoryHandle('originals'); for await (const [n] of d.entries()) { await d.removeEntry(n); break; } });
+  if ((await dumpAll()) === before) fail('REL-005: 변경이 반영되지 않음');
+  // 손상 백업(SEC-005, REL-005 ②): 파일 항목 데이터 1바이트 변조 → 체크섬 거부, 데이터 불변
+  const changed = await dumpAll();
+  const bad = Buffer.from(rbak);
+  const victim = zipR.entries.get(media[0].path);
+  const dataAt = victim.offset + 30 + Buffer.byteLength(media[0].path) + 10;
+  bad[dataAt] ^= 0xff;
+  writeFileSync(`${OUT}/files/bad.rbak`, bad);
+  writeFileSync(`${OUT}/files/fake.rbak`, 'not a zip');
+  const restoreWith = async (path) => {
+    await page.goto(base + '#/settings');
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: '백업 파일로 복원' }).click()]);
+    await chooser.setFiles(path);
+  };
+  await restoreWith(`${OUT}/files/fake.rbak`);
+  await page.getByText('ZIP 시그니처 불일치').waitFor();
+  await page.getByRole('button', { name: '확인' }).click();
+  await restoreWith(`${OUT}/files/bad.rbak`);
+  await page.getByRole('heading', { name: '백업으로 복원할까요?' }).waitFor();
+  await page.getByRole('button', { name: '복원', exact: true }).click();
+  await page.getByText('체크섬이 맞지 않습니다').waitFor({ timeout: 60000 });
+  await page.getByText('기존 데이터는 바뀌지 않았습니다.').waitFor();
+  await page.getByRole('button', { name: '확인' }).click();
+  if ((await dumpAll()) !== changed) fail('REL-005 ②: 손상 백업 복원 시도 후 데이터 변경됨');
+  // 정상 복원(REL-005 ①): 백업 시점과 100% 일치, 비밀 설정은 기기 값 유지
+  await restoreWith(RBAK);
+  await page.getByRole('heading', { name: '백업으로 복원할까요?' }).waitFor();
+  await page.screenshot({ path: `${OUT}/53-restore-confirm.png` });
+  const tr = Date.now();
+  await page.getByRole('button', { name: '복원', exact: true }).click();
+  await page.getByText('백업을 복원했습니다.').waitFor({ timeout: 60000 });
+  const restoreMs = Date.now() - tr;
+  const after = await dumpAll();
+  if (after !== before) {
+    const a = JSON.parse(after); const b = JSON.parse(before);
+    fail('REL-005 ①: 복원 결과 불일치 ' + Object.keys(b).filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])).join(','));
+  }
+  if (await page.evaluate(() => import('/src/data/index.js').then((m) => m.getSetting('api.azureKey'))) !== SECRET) fail('SEC-001: 복원 후 기기 비밀 설정 유실');
+  if (!(await page.evaluate(() => document.documentElement.dataset.mode || getComputedStyle(document.documentElement).colorScheme))) fail('복원 후 테마');
+  // 백업 알림(REL-004 ③): 마지막 백업이 10일 전이면 홈에 1탭 백업 카드
+  await setS('notice.lastBackupAt', new Date(Date.now() - 10 * 86400000).toISOString());
+  await page.goto(base + '#/');
+  await page.getByRole('heading', { name: '백업할 때가 됐어요' }).waitFor();
+  await page.getByText('마지막 백업 후 10일이 지났습니다.').waitFor();
+  await page.screenshot({ path: `${OUT}/54-home-backup-reminder.png` });
+  await page.locator('.backup-card').getByRole('button', { name: '지금 백업' }).click();
+  await page.getByRole('heading', { name: '백업 파일을 만들었습니다' }).waitFor({ timeout: 60000 });
+  await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '다운로드' }).click()]);
+  await page.getByRole('button', { name: '닫기' }).click();
+  await page.locator('.backup-card').waitFor({ state: 'detached' });
+  await setS('notice.lastBackupAt', new Date(Date.now() - 3 * 86400000).toISOString());
+  await setS('backup.remindDays', 7);
+  await page.goto(base + '#/stats');
+  await page.goto(base + '#/');
+  await page.locator('.pkg-card').first().waitFor();
+  if (await page.locator('.backup-card').count()) fail('REL-004 ③: 주기 전 알림 표시');
+  // tmp/에 남은 백업 파일은 다음 시작 때 정리된다
+  await page.reload();
+  await page.locator('.pkg-card').first().waitFor();
+  await page.waitForFunction(async () => { const r = await navigator.storage.getDirectory(); try { for await (const [n] of (await r.getDirectoryHandle('tmp')).entries()) if (n.endsWith('.rbak')) return false; } catch { /* 없음 */ } return true; });
+  console.log('백업:', (rbak.length / 1024 / 1024).toFixed(1) + 'MB', '항목', zipR.names.length, '파일', media.length, '이력', counts0.learning_history.length, '만들기 ms', backupMs, '복원 ms', restoreMs);
 
   if (errors.length) fail('콘솔 오류: ' + errors.join('\n'));
   console.log('SMOKE OK', { spoken: spoken.length });

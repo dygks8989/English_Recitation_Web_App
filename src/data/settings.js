@@ -35,11 +35,15 @@ export const DEFAULTS = Object.freeze({
   'learning.wordRetry': 3, // 단어 학습 오답 말미 재출제 횟수 0~3(SRS-WQZ-010)
   'dictionary.online': true, // 온라인 사전 보강(영영 풀이·예문, SRS-ITF-012). 끄면 내장 사전만 쓴다.
   'document.maxFileMB': 20, // 단일 파일 최대 크기 5~50MB(SRS-DOC-005)
+  'backup.remindDays': 7, // 백업 알림 주기 1~30일(SRS-REL-004, P-23)
+  'backup.includeAudioCache': false, // 백업에 음성 캐시 포함(기본 제외: 다시 합성 가능)
+  'notice.lastBackupAt': null, // 마지막 백업 시각(기기별, 백업·복원 대상 아님)
+  'notice.installedAt': null, // 첫 실행 시각(백업한 적이 없을 때 알림 기준)
   'notice.copyrightAck': false, // 저작권 고지 최초 확인(SRS-DOC-008). GROUPS에 넣지 않아 기본값 복원 대상이 아니다.
 });
 
 /** 그룹 이름 목록(기본값 복원 단위). */
-export const GROUPS = ['display', 'voice', 'viewer', 'learning', 'document', 'dictionary'];
+export const GROUPS = ['display', 'voice', 'viewer', 'learning', 'backup', 'document', 'dictionary'];
 
 export const DISPLAY_MIRROR_KEY = 'recitation.display';
 

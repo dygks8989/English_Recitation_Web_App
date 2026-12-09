@@ -1,6 +1,6 @@
 /**
  * IndexedDB 연결과 스키마(SRS-DAT-001, SRS-REL-001).
- * 스키마를 바꿀 때는 DB_VERSION을 올리고 upgrade()에 해당 버전 분기를 추가한다(기존 분기 수정 금지).
+ * 스키마를 바꿀 때는 DB_VERSION을 올리고 upgrade()에 `if (to(N))` 분기를 추가한다(기존 분기 수정 금지).
  */
 
 export const DB_NAME = 'recitation';
@@ -44,7 +44,10 @@ export const STORES = Object.freeze({
  * @param {IDBTransaction} [tx] 버전 변경 트랜잭션(데이터 이전용)
  */
 function upgrade(db, oldVersion, tx) {
-  if (oldVersion < 1) {
+  // 목표 버전까지만 올린다(복원 때 이전 버전 백업을 그 버전 임시 DB에 넣은 뒤 마이그레이션하기 위함, SRS-REL-005).
+  const target = db.version;
+  const to = (v) => oldVersion < v && v <= target;
+  if (to(1)) {
     db.createObjectStore(STORES.documents, { keyPath: 'id' }).createIndex('created_at', 'created_at');
     const p = db.createObjectStore(STORES.paragraphs, { keyPath: 'id' });
     p.createIndex('document_id', 'document_id');
@@ -56,7 +59,7 @@ function upgrade(db, oldVersion, tx) {
     k.createIndex('updated_at', 'updated_at');
     db.createObjectStore(STORES.settings, { keyPath: 'key' });
   }
-  if (oldVersion < 2) {
+  if (to(2)) {
     // 학습 콘텐츠(SRS-CNT). 연결 테이블은 [부모 ID, 순번] 복합키라 부모 단위 범위 삭제가 쉽다.
     const c = db.createObjectStore(STORES.contents, { keyPath: 'id' });
     c.createIndex('package_id', 'package_id');
@@ -74,7 +77,7 @@ function upgrade(db, oldVersion, tx) {
     lh.createIndex('started_at', 'started_at');
     db.createObjectStore(STORES.fileMeta, { keyPath: 'id' }).createIndex('owner_id', 'owner_id');
   }
-  if (oldVersion < 3) {
+  if (to(3)) {
     // 쓰기·말하기 시도(SRS-WRT, SRS-SPK). sentence_ids는 묶음 시도를 문장별로 찾도록 multiEntry 인덱스.
     for (const name of [STORES.writingAttempts, STORES.speechAttempts]) {
       const a = db.createObjectStore(name, { keyPath: 'id' });
@@ -83,7 +86,7 @@ function upgrade(db, oldVersion, tx) {
       a.createIndex('created_at', 'created_at');
     }
   }
-  if (oldVersion < 4) {
+  if (to(4)) {
     // 퀴즈 문항(SRS-CNT-016~018)과 ⑨ 단계의 빈칸 문제(SRS-BLK-009), 문항 결과(SRS-CNT-019).
     const q = db.createObjectStore(STORES.quizzes, { keyPath: 'id' });
     q.createIndex('content_id', 'content_id');
@@ -93,13 +96,13 @@ function upgrade(db, oldVersion, tx) {
     r.createIndex('history_id', 'history_id');
     r.createIndex('created_at', 'created_at');
   }
-  if (oldVersion < 5) {
+  if (to(5)) {
     // 장·절(SRS-TXT-008/009)과 문장 개정 이력(SRS-TXT-011, SRS-DAT-007).
     db.createObjectStore(STORES.chapters, { keyPath: 'id' }).createIndex('document_id', 'document_id');
     db.createObjectStore(STORES.sentenceRevisions, { keyPath: 'id' }).createIndex('sentence_id', 'sentence_id');
     if (oldVersion >= 1 && tx) migrateHeadingParagraphs(tx);
   }
-  if (oldVersion < 6) {
+  if (to(6)) {
     // 단어장(SRS-WBK)·단어 문제 결과(SRS-WQZ-011)·사전 캐시(SRS-PRF-005).
     const v = db.createObjectStore(STORES.vocabulary, { keyPath: 'id' });
     v.createIndex('lemma', 'lemma', { unique: true });
@@ -116,18 +119,18 @@ function upgrade(db, oldVersion, tx) {
     wr.createIndex('created_at', 'created_at');
     db.createObjectStore(STORES.dictCache, { keyPath: 'key' });
   }
-  if (oldVersion < 7) {
+  if (to(7)) {
     // 기기 내 음성 모델(SRS-ITF-016, 데이터 사전 VoiceModel).
     db.createObjectStore(STORES.voiceModels, { keyPath: 'id' }).createIndex('kind', 'kind');
   }
-  if (oldVersion < 8) {
+  if (to(8)) {
     // 음성 캐시(SRS-MP3-005/006, 데이터 사전 Audio). cache_key 유일 → 같은 음성 중복 저장 방지(SRS-REL-006).
     const a = db.createObjectStore(STORES.audio, { keyPath: 'id' });
     a.createIndex('cache_key', 'cache_key', { unique: true });
     a.createIndex('sentence_id', 'sentence_id');
     a.createIndex('document_id', 'document_id');
   }
-  if (oldVersion < 9) {
+  if (to(9)) {
     // S7 통계·복습: 문장 숙련도·복습일·취약 여부(SRS-STA-003/005/006). is_weak는 0/1(색인 가능 값).
     const m = db.createObjectStore(STORES.sentenceMastery, { keyPath: 'sentence_id' });
     m.createIndex('next_review_at', 'next_review_at');
@@ -194,19 +197,30 @@ function migrateHeadingParagraphs(tx) {
 let dbPromise = null;
 
 /**
+ * 이름·버전을 지정해 DB를 연다(캐시하지 않음). 복원 시 임시 DB 마이그레이션용.
+ * @param {string} name
+ * @param {number} version
+ * @param {IDBFactory} [factory]
+ * @returns {Promise<IDBDatabase>}
+ */
+export function openDbAt(name, version, factory = globalThis.indexedDB) {
+  return new Promise((resolve, reject) => {
+    const req = factory.open(name, version);
+    req.onupgradeneeded = (e) => upgrade(req.result, e.oldVersion, req.transaction);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+    req.onblocked = () => reject(Object.assign(new Error('IndexedDB blocked'), { key: 'error.db' }));
+  });
+}
+
+/**
  * DB 연결을 연다(앱 수명 동안 1회).
  * @param {IDBFactory} [factory] 시험용 주입(기본: 전역 indexedDB)
  * @returns {Promise<IDBDatabase>}
  */
 export function openDb(factory = globalThis.indexedDB) {
   if (dbPromise) return dbPromise;
-  dbPromise = new Promise((resolve, reject) => {
-    const req = factory.open(DB_NAME, DB_VERSION);
-    req.onupgradeneeded = (e) => upgrade(req.result, e.oldVersion, req.transaction);
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-    req.onblocked = () => reject(Object.assign(new Error('IndexedDB blocked'), { key: 'error.db' }));
-  });
+  dbPromise = openDbAt(DB_NAME, DB_VERSION, factory);
   return dbPromise;
 }
 

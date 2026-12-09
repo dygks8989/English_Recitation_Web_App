@@ -7,10 +7,13 @@
  * 3. 항목을 읽을 때 로컬 헤더(0x04034b50)의 이름·추가 필드 길이를 건너뛰어 데이터 위치를 구한다.
  * 4. 압축 방식 0(저장)은 그대로, 8(deflate)은 DecompressionStream('deflate-raw')로 푼다.
  * 암호화 플래그(bit 0)가 있으면 'encrypted', 구조가 깨졌으면 'corrupt' 오류를 낸다(SRS-ERR-002).
+ * 항목 수·이름(상위·절대 경로)·압축비·해제 총량은 data의 ZIP 한도(SRS-SEC-006)로 검사해 'unsafe'로 거부하고,
+ * 실제 해제 크기가 선언보다 크면(압축 폭탄) 역시 'unsafe'로 거부한다.
  */
+import { checkZipEntries } from '../../data/index.js';
 
 export class ZipError extends Error {
-  /** @param {'corrupt'|'encrypted'|'unsupported'} cause */
+  /** @param {'corrupt'|'encrypted'|'unsupported'|'unsafe'} cause */
   constructor(cause) { super('zip ' + cause); this.cause = cause; }
 }
 
@@ -50,6 +53,11 @@ export function openZip(bytes) {
     entries.set(name, { method, flags, csize, size, offset });
     p += 46 + nameLen + extraLen + commentLen;
   }
+  try {
+    checkZipEntries([...entries].map(([name, e]) => ({ name, csize: e.csize, size: e.size })));
+  } catch {
+    throw new ZipError('unsafe');
+  }
 
   async function read(name) {
     const e = entries.get(name);
@@ -61,12 +69,15 @@ export function openZip(bytes) {
     const data = bytes.subarray(start, start + e.csize);
     if (e.method === 0) return data;
     if (e.method !== 8) throw new ZipError('unsupported');
+    let out;
     try {
       const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
-      return new Uint8Array(await new Response(stream).arrayBuffer());
+      out = new Uint8Array(await new Response(stream).arrayBuffer());
     } catch {
       throw new ZipError('corrupt');
     }
+    if (out.length > e.size) throw new ZipError('unsafe');
+    return out;
   }
 
   return {

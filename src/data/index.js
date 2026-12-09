@@ -9,3 +9,8 @@ export { promisify } from './db.js';
 export {
   saveFile, readFile, deleteFile, opfsAvailable, FILE_DIRS, RECORDING_RETENTION, RECORDING_DAYS, recordingsToDelete, applyRecordingRetention,
 } from './files.js';
+export {
+  createBackup, inspectBackup, restoreBackup, checkBackupFile, cleanupBackupTemp, backupOverdueDays, backupFileName,
+  BACKUP_REMIND_DAYS, BACKUP_STORES, APP_VERSION,
+} from './backup.js';
+export { ZIP_LIMITS, checkZipEntries, safeEntryName, ZipError as ArchiveError } from './zip.js';

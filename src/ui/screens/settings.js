@@ -1,6 +1,6 @@
 /**
  * 설정(SRS-SYS-010): 화면·음성·뷰어·학습 그룹. 변경은 즉시 적용·저장된다(SRS-REL-008).
- * 저장·API 그룹은 해당 기능 구현 단계에서 추가한다.
+ * 저장·백업 그룹은 백업·복원(SRS-REL-004/005), API 그룹은 발음 평가 구현 단계에서 추가한다.
  */
 import { h } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
@@ -12,6 +12,8 @@ import { appBar } from '../components/shell.js';
 import { icon } from '../components/icons.js';
 import { toast } from '../components/feedback.js';
 import { dictCacheCount, clearDictCache } from '../../words/index.js';
+import { runBackup, pickAndRestore, lastBackupText } from '../components/backupUi.js';
+import { BACKUP_REMIND_DAYS } from '../../data/index.js';
 
 const LOCALES = ['en-US', 'en-GB', 'en-AU'];
 
@@ -152,6 +154,21 @@ export async function renderSettings(main) {
     if (n) toast(t('settings.retentionDeleted', { n }));
   }
 
+  // ---------- 저장·백업(SRS-REL-004/005) ----------
+  const days = [];
+  for (let n = BACKUP_REMIND_DAYS.min; n <= BACKUP_REMIND_DAYS.max; n++) days.push(n);
+  const backupGroup = group('settings.backup', 'backup', rerender,
+    h('div', { class: 'stack', style: 'gap: 8px' },
+      h('span', { class: 'small', id: 'bk-last' }, lastBackupText()),
+      h('div', { class: 'row', style: 'gap: 8px; flex-wrap: wrap' },
+        h('button', { class: 'btn primary', onClick: async () => { await runBackup(); rerender(); } }, t('backup.now')),
+        h('button', { class: 'btn', onClick: () => pickAndRestore() }, t('backup.restore'))),
+      h('span', { class: 'small muted' }, t('settings.backupHint'))),
+    toggle('backup.includeAudioCache', 'settings.backupAudio', t('settings.backupAudioHint')),
+    h('div', { class: 'field' }, h('label', { for: 'set-remind' }, t('settings.backupRemind')),
+      h('select', { id: 'set-remind', class: 'select', onChange: (e) => setSetting('backup.remindDays', Number(e.target.value)) },
+        days.map((n) => h('option', { value: n, selected: n === Number(getSetting('backup.remindDays')) }, t('settings.days', { n }))))));
+
   // ---------- 문서 등록 ----------
   const docGroup = group('settings.document', 'document', rerender,
     h('div', { class: 'field' }, h('label', { for: 'set-maxfile' }, t('settings.maxFile')),
@@ -168,6 +185,6 @@ export async function renderSettings(main) {
 
   main.replaceChildren(
     appBar({ title: t('settings.title'), root: true, actions: [h('span', { class: 'status-dot', style: 'padding-right: 8px' }, t('settings.autosave'))] }),
-    h('div', { class: 'page' }, display, voice, viewer, learning, docGroup, dictGroup, h('p', { class: 'small muted', style: 'margin: 0' }, t('settings.more'))),
+    h('div', { class: 'page' }, display, voice, viewer, learning, backupGroup, docGroup, dictGroup, h('p', { class: 'small muted', style: 'margin: 0' }, t('settings.more'))),
   );
 }
