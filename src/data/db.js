@@ -228,8 +228,20 @@ export function openDbAt(name, version, factory = globalThis.indexedDB) {
  */
 export function openDb(factory = globalThis.indexedDB) {
   if (dbPromise) return dbPromise;
-  dbPromise = openDbAt(DB_NAME, DB_VERSION, factory);
+  dbPromise = openDbAt(DB_NAME, DB_VERSION, factory).then((db) => {
+    // 다른 탭의 초기화(삭제)·버전 변경을 막지 않도록 연결을 닫는다. 이후 요청은 새로 연다.
+    db.onversionchange = () => { db.close(); dbPromise = null; };
+    return db;
+  });
   return dbPromise;
+}
+
+/** 앱의 DB 연결을 닫는다(전체 초기화 전). 다음 openDb()는 새로 연다. */
+export async function closeDb() {
+  if (!dbPromise) return;
+  const p = dbPromise;
+  dbPromise = null;
+  (await p.catch(() => null))?.close();
 }
 
 /** IDBRequest를 Promise로 감싼다. */

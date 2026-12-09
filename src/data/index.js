@@ -1,7 +1,8 @@
 /**
  * data 모듈 공개 인터페이스(SRS-SYS-009, SRS-MNT-001). 다른 모듈은 이 파일만 import한다.
  */
-export { openDb, STORES } from './db.js';
+export { openDb, closeDb, STORES } from './db.js';
+export { resetAllData, RESET_BLOCK_MS } from './reset.js';
 export { transaction, get, getAll, put, newId, now, KeyedError } from './repository.js';
 export { AutoSaver, flushAll, installLifecycleFlush } from './autosave.js';
 export { loadSettings, getSetting, setSetting, resetGroup, onSettingChange, DEFAULTS, GROUPS } from './settings.js';

@@ -4,6 +4,7 @@
  * 지운 음성은 다음 재생·MP3 요청 때 다시 만든다.
  */
 import { h } from '../../core/dom.js';
+import { renderTicket } from '../../core/router.js';
 import { t } from '../../core/i18n.js';
 import { listAudioInventory, deleteAudio, findModel } from '../../audio/index.js';
 import { log } from '../../data/index.js';
@@ -18,6 +19,7 @@ const excerpt = (s) => (s.length > 60 ? s.slice(0, 59) + '…' : s);
 
 /** @param {HTMLElement} main */
 export async function renderAudioManager(main) {
+  const current = renderTicket();
   const rerender = () => renderAudioManager(main);
   const groups = await listAudioInventory();
   const total = groups.reduce((a, g) => ({ count: a.count + g.count, size: a.size + g.size, staleCount: a.staleCount + g.staleCount, staleSize: a.staleSize + g.staleSize }),
@@ -85,6 +87,7 @@ export async function renderAudioManager(main) {
             it.text ? h('span', { class: 'small muted audio-text', lang: 'en' }, excerpt(it.text)) : null),
           h('span', { class: 'small muted' }, sizeText(it.size)))))))));
 
+  if (!current()) return; // 그리는 동안 다른 화면으로 이동함
   main.replaceChildren(
     appBar({ title: t('audioMgr.title'), back: '#/settings' }),
     h('div', { class: 'page' }, summary,

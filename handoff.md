@@ -4,7 +4,7 @@
 
 ## 현재 상태 (2026-12-09)
 - 클라우드 환경 `English_Recitation_Web_App`(개인): huggingface.co·HF CDN 허용. 스모크는 시험 모델을 `.cache/piper/`(gitignore)에 한 번 내려받아 Hugging Face 요청을 그 파일로 응답한다.
-- SRS v1.5 확정(v1.5: 무료 원칙 — 유료 API 미사용. TTS·STT = 브라우저 내장 + 무료 기기 내 모델 선택 다운로드(ITF-016), 발음 평가 = 무료 등급 온라인 API만(Azure F0, 본인 무료 키, 월 5시간 상한), 무료로 안 되면 제외. v1.4: 내장 영한 사전). UI 시안: https://claude.ai/artifact/E45aToYNUuV65nnXkkDNeg — S7 화면 61·62(음성 파일 관리·선택 삭제)까지 갱신됨, 49번 저장·백업에 "음성 파일 관리" 줄 추가. 다음 스프린트 화면도 같은 방식(라이트·파랑 강조, 390px 프레임, 새 행 + 구현 메모 스티커)으로 추가.
+- SRS v1.5 확정(v1.5: 무료 원칙 — 유료 API 미사용. TTS·STT = 브라우저 내장 + 무료 기기 내 모델 선택 다운로드(ITF-016), 발음 평가 = 무료 등급 온라인 API만(Azure F0, 본인 무료 키, 월 5시간 상한), 무료로 안 되면 제외. v1.4: 내장 영한 사전). UI 시안: https://claude.ai/artifact/E45aToYNUuV65nnXkkDNeg — S7 화면 61~64(음성 파일 관리·선택 삭제·데이터 삭제·초기화 2단계 확인)까지 갱신됨, 49번 저장·백업에 "음성 파일 관리"·"데이터 삭제" 줄 추가. 다음 스프린트 화면도 같은 방식(라이트·파랑 강조, 390px 프레임, 새 행 + 구현 메모 스티커)으로 추가.
 - **스프린트 1~3 완료**: PWA 골격·등록·뷰어·재생·설정·테마, 암송 콘텐츠 학습·편집(①~⑤), 평가형 ⑥⑦⑧(쓰기·말하기, compare.js).
 - **스프린트 4 완료**: 빈칸 채우기 단계 ⑨ + 퀴즈 콘텐츠(문장 기반 5종).
   - `learning/pos.js` 규칙 기반 품사 태거 + 불용어(100개 이상). `learning/blanks.js` 빈칸 토큰화·자동 생성(개수/비율, 형태 4종, 난이도 3단계, 시드)·직접 지정(탭 토글, 구간 2~5단어, 문장당 10개)·채점(BLK-006)·힌트.
@@ -66,10 +66,15 @@
   - `audio/manage.js`: `buildAudioInventory`(문서별 묶음, 문서 = document_id 없으면 문장의 문서, 순번 = 살아 있는 문장 order_no 순, 오래된 음성 = 문장 없음·삭제·병합 또는 현재 원문 `textHash` ≠ 레코드 text_hash, 범위는 원문을 공백으로 이은 해시), `deleteAudio`(→ `cache.js` `removeAudioRecords`: 파일(OPFS+file_meta) 먼저, audio 레코드는 한 트랜잭션), `audioUsage`. `dbAudioCache.get`은 파일 없는 레코드를 지워 같은 cache_key로 다시 저장할 수 있게 한다.
   - 화면 `#/settings/audio`(`ui/screens/audioManager.js`): 합계·오래된 음성 정리·전체 삭제, 문서별 카드(개수·용량·문서 음성 삭제, 펼쳐서 항목 체크 → 하단 선택 막대 "선택 삭제"). 모든 삭제는 확인 대화상자 + 로그 'audio deleted'. 설정 "저장 · 백업"에 진입 줄(개수·용량).
   - 검증: `npm test` 206건(`tests/audioManage.test.js`), 스모크 62~64(표시 합계 = 레코드 합 = OPFS 실제 크기, 문장 수정 → 오래된 음성 3개 삭제 후 레코드·file_meta·파일 모두 없음, 개별 선택 삭제, 전체 삭제 후 0, 같은 문장 재합성 = 새 레코드).
+- **스프린트 7 데이터 삭제 완료**(SEC-009 전부). S7 끝.
+  - `learning/erase.js`: `selectHistory`(순수: 콘텐츠별(복습 = `REVIEW_KEY`)·기간(이력 started_at / 단어 결과 created_at, 기기 시간대, 양 끝 포함)·전체, 딸린 시도, 남은 기록이 쓰지 않는 녹음만) → `deleteHistory`(한 트랜잭션: 삭제 + `replayMastery`로 문장·단어 숙련도 재계산 + stat_daily 재작성, 이후 녹음 파일 삭제), `historyOverview`, `listRecordings`(이력 → 단계의 콘텐츠로 이름), `deleteRecordings`, `inPeriod`. `mastery.js` `replayMastery`(이력 종료 시각 순으로 다시 반영).
+  - `data/reset.js` `resetAllData`: `closeDb()` → 앱 DB·복원 임시 DB 삭제(다른 탭이 5초 안에 안 닫으면 `reset.err.blocked`) → OPFS 루트 전부(모델 포함) → `recitation.*` 웹 저장소 키. 서비스 워커 캐시는 유지. `openDb` 연결은 `onversionchange`에 스스로 닫는다.
+  - 화면 `#/settings/data`(`ui/screens/dataErase.js`): 녹음(개별·기간·전체), 학습 이력(콘텐츠별 체크·기간·전체), 음성 파일 관리 링크, 전체 초기화(확인 → '초기화' 입력 → 다시 불러오기). 설정 "저장 · 백업"에 진입 줄.
+  - 느린 화면이 이동 뒤 늦게 끝나 새 화면을 덮어쓰던 경쟁(설정 → 홈) 수정: `core/router.js` `renderTicket()`으로 그리기 직전 주소 확인(설정·음성 관리·데이터 삭제).
+  - 검증: `npm test` 209건(`tests/erase.test.js`), 스모크 65~67(녹음 개별·기간 삭제 후 file_meta·OPFS 없음, 콘텐츠별 이력 → 해당 이력·시도만 삭제·단어 결과 유지·통계 요약 재작성, 기간 = 오늘 시작분만, 전체 → 이력·시도·숙련도 0·단어 숙련도 초기화, 초기화 문구 틀리면 진행 안 함 → 초기화 후 29개 저장소 비어 있음(새 DB의 stat_daily `_built`·첫 실행 시각 제외)·OPFS 파일 0).
+
 ## 다음 작업 (순서 확정 — 사용자에게 다시 묻지 않는다)
-S7 남은 것: SEC-009 나머지 데이터 삭제. 사용자 결정: 비용이 생기면 안 됨(SRS v1.5 무료 원칙).
-1. **사용자 데이터 삭제(SEC-009)**: 설정 "저장 · 백업" 아래 "데이터 삭제" 화면 — ① 녹음 파일: 목록(콘텐츠·날짜·크기, `file_meta`의 `recordings/` + 이력 result_json.recordings로 콘텐츠 연결) 개별·기간(시작~끝 날짜)·전체 삭제(`data.deleteFile`) ② 학습 이력: 콘텐츠별·기간·전체 삭제(`history`·`speech_attempts`·`quiz_results`·`word_quiz_results` 해당 행 + 연결 녹음 파일, 삭제 후 `stat_daily`는 `_built` 행을 지워 다음 통계 조회 때 `rebuildDaily()`, 숙련도는 남은 이력으로 다시 계산할지 결정해 SRS 해석에 기록) ③ 음성 캐시 = 기존 음성 파일 관리로 연결 ④ 전체 데이터 초기화: 2단계 확인(문구 입력) → DB 삭제(`indexedDB.deleteDatabase`, 열린 연결 닫기) + OPFS 루트 전부 삭제 + 서비스 워커 캐시는 유지 → 다시 불러오기, 스모크로 초기 상태(저장소 건수 0, OPFS 비어 있음) 확인. 기존 `applyRecordingRetention`과 겹치는 부분은 files.js에서 공유. UI 시안에 화면 추가.
-그다음 S8 품질: 성능 기준(PRF, 기기 내 모델 합성·인식 시간, MP3 100문장 병합 ≤ 30초, 500MB 백업 ≤ 3분·추가 메모리 ≤ 300MB 포함) 측정, 접근성·사용성 점검, 오픈 소스 고지 화면(espeak-ng GPL-3.0, LAME/lamejs LGPL-3.0 — LAME 사용 고지·링크 필요, onnxruntime MIT, pdf.js Apache-2.0, 사전 CC BY-SA), 배포(GitHub Pages + Actions).
+S7 모두 완료. S8 품질(이 순서로): 1. 오픈 소스 고지 화면(설정 맨 아래 "오픈 소스 라이선스": espeak-ng GPL-3.0·소스 위치, LAME/lamejs LGPL-3.0 사용 고지·링크, onnxruntime-web MIT, pdf.js Apache-2.0, 사전 CC BY-SA 4.0 출처, Piper·Moonshine 모델 라이선스 — 각 vendor VERSION.txt·catalog.js에서 모아 `src/ui/screens/licenses.js` 정적 목록) 2. 배포(GitHub Pages + Actions: 정적 파일 그대로, `.cache/`·tests·docs 제외, HTTPS 확인) 3. 성능 기준(PRF, 기기 내 모델 합성·인식 시간, MP3 100문장 병합 ≤ 30초, 500MB 백업 ≤ 3분·추가 메모리 ≤ 300MB 포함): 기준 Android 기기 실측이 필요한 항목은 측정 절차·Node/PC 참고값을 정리하고, PC에서 잴 수 있는 것은 스모크에 시간 출력 추가 4. 접근성·사용성 점검(키보드 이동·포커스·대비·터치 대상 44px·스크린 리더 이름, 스모크에 axe 같은 외부 도구 없이 기본 점검).
 
 ## 알려진 제약·기술 부채
 - 사전 해석: 내장 사전에 있으면 그것을 주 결과로, 온라인 영영 풀이는 접힌 "영영 풀이·예문"으로 보인다(뜻 대응 매칭 없음). 예문(DIC-005)은 온라인 보강에서만 나온다. 번역 어댑터는 인터페이스만 있고 등록된 구현 없음(무료 원칙상 무료 번역 공급자를 찾지 못하면 두지 않음) → 내장 사전에 없는 단어는 영영 풀이만, 비숙어 구 직역은 단어별 첫 뜻 이어 붙이기. 내장 데이터 중 출처 'ai' 항목은 "AI가 작성한 뜻"으로 표시. 원형 후보가 여럿이면(lives → life·live) 첫 후보를 보이고 칩으로 전환(문맥 품사로 고르지 않음).
@@ -92,7 +97,8 @@ S7 남은 것: SEC-009 나머지 데이터 삭제. 사용자 결정: 비용이 �
 - 로그 해석: 로그 저장 실패는 무시한다. 주요 작업 중 "가져오기"(.rpkg)는 기능이 없어 로그도 없다. 문서 삭제 기능이 없어 삭제 로그는 콘텐츠 삭제만. 순환 삭제는 50건 쓸 때마다·앱 시작 때.
 - SPK-013 오류 단어 단위 듣기·말하기 반복은 미구현(문장 단위 "틀린 부분 다시"만). WRT-005 대조는 결과 카드 안 2단(원문 위·입력 아래).
 - 비교 시험 데이터 DS-04/05(유형별 20~50건, 1,000단어 성능)는 대표 사례만 단위 시험으로 있다. 검증 단계(S8)에서 데이터 파일로 확충.
-- 녹음 파일은 OPFS `recordings/`에 저장되고 이력 result_json.recordings에 파일 ID만 남는다. 녹음 목록·개별 삭제 화면 없음(보존 정책만).
+- 녹음 파일은 OPFS `recordings/`에 저장되고 이력 result_json.recordings에 파일 ID만 남는다. 녹음만 지우면(데이터 삭제·보존 정책) 이력의 ID는 남고 파일만 없다.
+- 데이터 삭제 해석(SEC-009): 콘텐츠별 이력 삭제에는 단어 학습 결과가 들어가지 않는다(콘텐츠 없음, 기간·전체로 삭제). 이력 삭제 뒤 숙련도·복습일은 남은 기록을 처음부터 다시 반영한 값(삭제 전 값의 부분 되돌리기 아님). 전체 초기화는 기기 내 음성 모델까지 지우고 앱 파일 캐시(서비스 워커)는 남긴다. 스모크의 `idb` 도우미는 연결을 닫지 않으므로 초기화 전에 다시 불러온다.
 - 학습 화면의 녹음 토글은 이번 학습에만 적용(콘텐츠 조건은 편집 모드에서 변경).
 - ④ 듣고 따라 읽기는 대기 후 사용자가 "다음 문장"을 눌러 진행, ③·⑤는 자동 진행(유형 구분을 위한 해석, `stepTypes.js` autoAdvance).
 - ESLint 미설정(SRS-MNT-002). 다음에 의존성을 추가할 때 `eslint` 설정과 `npm run lint` 추가.

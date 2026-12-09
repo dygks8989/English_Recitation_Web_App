@@ -29,6 +29,7 @@
 - DOM은 `core/dom.js`의 `h()`로 만든다. innerHTML 금지(원문 XSS 방지).
 - DB 스키마 변경: `src/data/db.js`의 `DB_VERSION`을 올리고 `upgrade()`에 `if (to(N))` 분기를 추가한다(기존 분기 수정 금지). 목표 버전까지만 올리는 구조라 복원이 이전 버전 백업을 그 버전 임시 DB에서 마이그레이션한다.
 - 백업·복원: `data/backup.js`(.rbak = `manifest.json` + `db/<저장소>/NNNN.json` + `files/<OPFS 경로>`), ZIP 쓰기·Blob 읽기·SEC-006 한도는 `data/zip.js`(문서 ZIP 리더도 같은 한도), 압축·해시는 `zipWorker.js`. 새 저장소는 자동 포함되므로 기기별 저장소는 `BACKUP_EXCLUDED_STORES`에 넣고, 비밀 설정(API 키)은 `isSecretSetting`에 걸리는 이름(`api.`/`secret.` 그룹, `...Key`)으로 짓는다.
+- 여러 번 await한 뒤 그리는 화면은 `core/router.js`의 `renderTicket()`으로 주소가 그대로인지 확인하고 그린다(늦게 끝난 화면이 새 화면을 덮어쓰지 않게).
 - 편집 화면의 저장은 `AutoSaver`(1초 디바운스, 최대 5초, 이탈·백그라운드 시 즉시)를 쓴다. 미저장 이탈 확인은 `core/router.js`의 `setLeaveGuard`.
 - 콘텐츠 초안/완료: 완료본 편집은 편집본(`draft_of`)에 자동 저장하고 "저장" 때 완료본 ID로 덮어쓴다(단계는 `source_step_id`로 원래 ID 유지 → 진도·이력 연결 보존). 쓰기는 `learning/store.js`의 한 트랜잭션으로만.
 - 단계 유형의 흐름(원문 표시·대기·자동 진행·평가)은 `learning/stepTypes.js` 데이터로 정의한다. 실행 로직은 ①~⑤ `StepRunner`(시계·음성 주입), 평가형 ⑥⑦⑧⑨ `EvalSession`(+화면 `ui/screens/studyEval.js`). 텍스트 비교·일치율은 `learning/compare.js` 하나로 쓰기·말하기·퀴즈가 공유한다.
@@ -39,6 +40,7 @@
 - 단어장 쓰기는 `words/vocab.js`, 단어 학습 출제·채점·세션은 `words/wordQuiz.js`(순수 함수). 퀴즈 콘텐츠 ②③(wordBased)도 이 채점을 쓰고, 문항에 표제어·뜻을 복사해 둔다(sentence_ids 빈 배열, payload.vocabulary_id).
 - 기기 내 음성 모델: 목록은 `audio/models/catalog.js`(무료·상업 이용 가능 라이선스만, URL·크기·SHA-256 고정), 내려받기·검증·삭제는 `manager.js`(OPFS `models/<id>/`, `voice_models`). TTS는 `tts/piper.js` 공급자 + `piperWorker.js`(classic 워커: `vendor/piper-phonemize` espeak-ng WASM(GPL-3.0, 영어 데이터만) + `vendor/onnxruntime-web`, 둘 다 수정 금지). 오디오 생성형 공급자의 합성 결과는 `tts/cache.js` 캐시 키로 `audio` 저장소 + OPFS `audio/`에 재사용하고, speak 핸들의 pause/resume으로 위치를 유지한다.
 - MP3: `audio/mp3/export.js`(문장 MP3 = 기기 내 TTS WAV → `mp3Worker.js`(classic, `vendor/lamejs` LGPL-3.0, 수정 금지) 64kbps 모노 → `audio` 캐시 형식 'mp3', 범위 = `frames.js`로 프레임 연결 + 무음 프레임, 결과도 `sentence_ids`와 캐시). 화면은 `ui/components/mp3Ui.js`, 저장·공유·위치 선택은 `saveFile.js`(백업과 공용). 음성 캐시 목록·삭제는 `audio/manage.js`(문서별 묶음, 원문 해시로 오래된 음성 판정)로만 한다(파일·레코드 함께 삭제).
+- 사용자 데이터 삭제(SEC-009): 이력은 `learning/erase.js` `deleteHistory`(한 트랜잭션에서 숙련도 `replayMastery`·stat_daily 재작성), 전체 초기화는 `data/reset.js`(`closeDb` → DB·OPFS·`recitation.*` 키 삭제).
 - 숙련도·복습·통계: 규칙은 `learning/mastery.js`·`stats.js`(순수 함수), 저장은 `review.js`. 문장·단어 숙련도와 일별 요약(`stat_daily`)은 `addHistory`·`recordWordResults`와 같은 트랜잭션에서 갱신하므로 학습 결과는 반드시 이 둘로 저장한다. 통계 화면은 `stat_daily`만 집계하고, `_built` 행이 없으면 원자료로 `rebuildDaily()`.
 - 음성 인식은 `STTProvider`(live: Web Speech / file: 기기 내 모델) 어댑터로만 쓴다. 기기 내 인식은 `stt/device.js`(녹음 → `decodeTo16k` 16kHz 모노 → `sttWorker.js` 모듈 워커, Moonshine tiny + vendor onnxruntime-web, `stt/engine/`의 디코딩·토크나이저). 평가 시도는 단계 완료 시 이력과 한 트랜잭션(`addHistory(records, attempts)`)으로 저장한다.
 - 발음 평가는 `audio/pron/`(`limits.js` = 공급자 제한 설정 파일, `azure.js` 요청·응답 변환, `provider.js` 평가 흐름)만 거친다. 키는 `data/secrets.js`(추출 불가 AES-GCM, `api.<이름>`)로만 저장·복호화하고 공급자 요청 헤더에만 붙인다. 외부 API 호출은 `data/apiUsage.js`로 월 사용량을 더하고, 외부 호출·오류·주요 작업은 `data/log.js` `log(level, category, message, meta)`로 남긴다(메타에 키·녹음·원문 금지, sanitize가 비밀 이름 제거·자르기·가림). `api_usage`·`logs`는 기기별 저장소(백업 제외).

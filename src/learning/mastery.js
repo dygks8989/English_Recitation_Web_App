@@ -162,3 +162,39 @@ export function sessionWordResults(attempts) {
  * @returns {'new'|'learning'|'done'}
  */
 export const masteryState = (mastery) => (mastery == null ? 'new' : mastery >= MASTERY_DONE ? 'done' : 'learning');
+
+/**
+ * 남은 학습 기록으로 숙련도를 처음부터 다시 계산한다(SRS-SEC-009 이력 삭제 후).
+ * 처리: ① 시도를 이력(history_id)별로 묶어 이력의 종료 일시 순으로 놓는다. 한 번의 저장(addHistory)에서 나온
+ *  여러 이력은 문장이 겹치지 않으므로 이력 단위로 나눠 반영해도 결과가 같다.
+ * ② 단어 사건 = 퀴즈 이력의 단어 문항 결과(sessionWordResults, 이력 종료 일시) + 단어 학습 본 출제(round 0, 생성 일시).
+ * ③ 모든 사건을 시간 순으로 applySentenceScore·applyWordResult에 차례로 넣는다(같은 시각은 문장 → 단어 순).
+ * @param {{ history: any[], attempts: any[], wordResults: any[] }} data attempts는 kind(write|speak|blank|quiz) 포함
+ * @returns {{ sentences: Map<string, any>, words: Map<string, { mastery: number, next_review_at: string }> }}
+ *   sentences: sentence_mastery 레코드, words: 사건이 있는 단어의 숙련도(없는 단어는 초기 상태로 되돌린다)
+ */
+export function replayMastery(data) {
+  const ended = new Map(data.history.map((h) => [h.id, h.ended_at || h.started_at || '']));
+  const bySession = new Map();
+  for (const a of data.attempts) {
+    if (!a.history_id || !ended.has(a.history_id)) continue;
+    if (!bySession.has(a.history_id)) bySession.set(a.history_id, []);
+    bySession.get(a.history_id).push(a);
+  }
+  /** @type {{ at: string, order: number, run: () => void }[]} */
+  const events = [];
+  const sentences = new Map();
+  const words = new Map();
+  const word = (vid, ok, at) => words.set(vid, applyWordResult(words.get(vid)?.mastery ?? 0, ok, at));
+  for (const [hid, list] of bySession) {
+    const at = ended.get(hid);
+    events.push({ at, order: 0, run: () => {
+      for (const [id, rate] of sessionScores(list)) sentences.set(id, applySentenceScore(sentences.get(id) || null, id, rate, at));
+      for (const [vid, ok] of sessionWordResults(list)) word(vid, ok, at);
+    } });
+  }
+  for (const r of data.wordResults) if ((r.round ?? 0) === 0) events.push({ at: r.created_at, order: 1, run: () => word(r.vocabulary_id, !!r.is_correct, r.created_at) });
+  events.sort((a, b) => a.at.localeCompare(b.at) || a.order - b.order);
+  for (const e of events) e.run();
+  return { sentences, words };
+}

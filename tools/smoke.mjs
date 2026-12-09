@@ -1566,6 +1566,118 @@ try {
   if (await idb((db) => new Promise((res) => { db.transaction('settings').objectStore('settings').get('api.azureSpeech').onsuccess = (e) => res(!!e.target.result); }))) fail('SEC-001 ⑤: 키 삭제 안 됨');
   console.log('발음 평가: 요청', azCalls.length, '음성 초', pronUse.amount, '로그', logLines.length);
 
+  // ---------- S7 데이터 삭제(SRS-SEC-009) ----------
+  const countAll = (names) => idb((db, ns) => new Promise((res) => {
+    const out = {};
+    const tx = db.transaction(ns);
+    for (const n of ns) tx.objectStore(n).getAll().onsuccess = (e) => { out[n] = e.target.result; };
+    tx.oncomplete = () => res(out);
+  }), names);
+  const opfsList = () => page.evaluate(async () => {
+    const out = [];
+    const walk = async (dir, p) => { for await (const [n, hd] of dir.entries()) { if (hd.kind === 'directory') await walk(hd, `${p}${n}/`); else out.push(p + n); } };
+    await walk(await navigator.storage.getDirectory(), '');
+    return out;
+  });
+  const recMetas = async () => (await countAll(['file_meta'])).file_meta.filter((m) => m.opfs_path.startsWith('recordings/'));
+  const confirmDel = async (btn = '삭제') => { await page.getByRole('alertdialog').getByRole('button', { name: btn, exact: true }).click(); await page.getByRole('alertdialog').waitFor({ state: 'detached' }); };
+  // 녹음 준비: 학습 녹음이 보존 정책으로 지워졌을 수 있어 시험용 녹음 2개를 만든다(단계 소유)
+  await page.evaluate(async () => {
+    const d = await import('/src/data/index.js');
+    for (let i = 0; i < 2; i++) await d.saveFile('recordings', new Blob([new Uint8Array(2048 + i)], { type: 'audio/webm' }), { ownerType: 'content_step', ownerId: 'smoke-step' });
+  });
+  await page.goto(base + '#/settings');
+  await page.getByRole('link', { name: /데이터 삭제/ }).click();
+  let recs0 = await recMetas();
+  await page.locator('#rec-total').filter({ hasText: `녹음 ${recs0.length}개` }).waitFor();
+  await page.screenshot({ path: `${OUT}/65-data-erase.png`, fullPage: true });
+  // ① 녹음 개별 삭제: 파일·메타 모두 제거
+  await page.getByText(`녹음 ${recs0.length}개 보기`).click();
+  const oneRec = recs0[0];
+  await page.locator(`.audio-item input[value="${oneRec.id}"]`).check();
+  await page.getByRole('button', { name: '선택 삭제' }).click();
+  await confirmDel();
+  await page.locator('#rec-total').filter({ hasText: `녹음 ${recs0.length - 1}개` }).waitFor();
+  if ((await recMetas()).some((m) => m.id === oneRec.id) || (await opfsList()).includes(oneRec.opfs_path)) fail('SEC-009 ①: 녹음 개별 삭제');
+  // 녹음 기간 삭제(오늘 = 전부)
+  const today = await page.evaluate(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; });
+  await page.locator('#rec-from').fill(today);
+  await page.locator('#rec-to').fill(today);
+  await page.getByRole('button', { name: '기간 삭제' }).first().click();
+  await confirmDel();
+  await page.locator('#rec-total').filter({ hasText: '녹음 0개' }).waitFor();
+  if ((await recMetas()).length || (await opfsList()).some((p) => p.startsWith('recordings/'))) fail('SEC-009 ①: 녹음 기간 삭제 후 남음');
+  // ② 학습 이력 콘텐츠별 삭제: 그 콘텐츠의 이력·시도만, 통계 요약 재계산, 숙련도는 남은 기록으로
+  const H0 = await countAll(['learning_history', 'writing_attempts', 'speech_attempts', 'quiz_results', 'word_quiz_results', 'stat_daily', 'sentence_mastery']);
+  const firstC = await page.locator('.erase-contents input').first().getAttribute('value');
+  await page.locator('.erase-contents input').first().check();
+  await page.getByRole('button', { name: '선택한 콘텐츠 이력 삭제' }).click();
+  await confirmDel();
+  await page.getByText(/학습 기록 \d+건을 삭제했어요/).waitFor();
+  const H1 = await countAll(['learning_history', 'writing_attempts', 'speech_attempts', 'quiz_results', 'word_quiz_results', 'stat_daily', 'sentence_mastery']);
+  const goneH = new Set(H0.learning_history.filter((h) => (h.content_id ?? '__review') === firstC).map((h) => h.id));
+  if (!goneH.size || H1.learning_history.length !== H0.learning_history.length - goneH.size || H1.learning_history.some((h) => goneH.has(h.id))) fail('SEC-009 ①: 콘텐츠별 이력 ' + JSON.stringify({ gone: goneH.size, before: H0.learning_history.length, after: H1.learning_history.length }));
+  for (const st of ['writing_attempts', 'speech_attempts', 'quiz_results']) if (H1[st].some((a) => goneH.has(a.history_id))) fail('SEC-009 ①: 시도 남음 ' + st);
+  if (H1.word_quiz_results.length !== H0.word_quiz_results.length) fail('SEC-009: 콘텐츠별 삭제가 단어 결과를 지움');
+  if (!H1.stat_daily.some((r) => r.key === '_built') || H1.stat_daily.some((r) => r.content_id === firstC)) fail('SEC-009: 통계 요약 재계산');
+  // ② 기간 삭제(오늘): 오늘 시작한 이력·단어 결과만 지운다
+  const dayR = await page.evaluate((d) => { const [y, m, dd] = d.split('-').map(Number); return [new Date(y, m - 1, dd).toISOString(), new Date(y, m - 1, dd + 1).toISOString()]; }, today);
+  const inToday = (x) => x >= dayR[0] && x < dayR[1];
+  await page.locator('#hist-from').fill(today);
+  await page.locator('#hist-to').fill(today);
+  await page.getByRole('button', { name: '기간 삭제' }).nth(1).click();
+  await confirmDel();
+  await page.getByText(/학습 기록 \d+건을 삭제했어요/).last().waitFor();
+  const HP = await countAll(['learning_history', 'word_quiz_results']);
+  const expectH = H1.learning_history.filter((h) => !inToday(h.started_at)).length;
+  const expectW = H1.word_quiz_results.filter((w) => !inToday(w.created_at)).length;
+  if (HP.learning_history.length !== expectH || HP.word_quiz_results.length !== expectW || HP.learning_history.some((h) => inToday(h.started_at))) fail('SEC-009: 기간 삭제 ' + JSON.stringify({ h: HP.learning_history.length, expectH, w: HP.word_quiz_results.length, expectW }));
+  // ② 전체 삭제: 이력·시도·단어 결과 0, 숙련도·통계 비움, 단어 숙련도 초기화
+  await page.locator('#hist-total').filter({ hasText: `학습 이력 ${expectH}건` }).waitFor();
+  await page.getByRole('button', { name: '전체 삭제' }).nth(1).click();
+  await confirmDel();
+  await page.locator('#hist-total').filter({ hasText: '학습 이력 0건 · 단어 학습 결과 0건' }).waitFor();
+  const H2 = await countAll(['learning_history', 'writing_attempts', 'speech_attempts', 'quiz_results', 'word_quiz_results', 'stat_daily', 'sentence_mastery', 'vocabulary']);
+  if (H2.learning_history.length || H2.writing_attempts.length || H2.speech_attempts.length || H2.quiz_results.filter((q) => q.history_id).length || H2.word_quiz_results.length || H2.sentence_mastery.length) fail('SEC-009: 전체 삭제 후 남음 ' + JSON.stringify(Object.fromEntries(Object.entries(H2).map(([k, v]) => [k, v.length]))));
+  if (H2.stat_daily.some((r) => r.key !== '_built') || H2.vocabulary.some((v) => v.mastery !== 0 || v.next_review_at !== v.created_at)) fail('SEC-009: 통계·단어 숙련도 초기화');
+  console.log('데이터 삭제: 녹음', recs0.length, '이력', H0.learning_history.length, '(콘텐츠별', goneH.size, ')');
+  // ④ 전체 초기화: 2단계 확인(문구 틀리면 진행 안 함) → 다시 불러오기 → 저장소 0건·OPFS 비어 있음(SEC-009 ②)
+  // 시험 도우미(idb)가 연 연결은 닫히지 않아 삭제를 막으므로, 다시 불러와 앱 연결만 남긴다(앱 연결은 onversionchange로 닫힘).
+  await page.reload();
+  await page.getByRole('heading', { name: '전체 데이터 초기화' }).waitFor();
+  await page.getByRole('button', { name: '전체 데이터 초기화' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: '계속' }).click();
+  await page.locator('#reset-word').fill('초기');
+  await page.getByRole('alertdialog').getByRole('button', { name: '모두 지우기' }).click();
+  await page.getByText('‘초기화’를 정확히 입력하세요.').waitFor();
+  await page.screenshot({ path: `${OUT}/66-reset-confirm.png` });
+  if (!(await countAll(['documents'])).documents.length) fail('SEC-009: 문구가 틀렸는데 지움');
+  await page.locator('#reset-word').fill('초기화');
+  const loaded = page.waitForEvent('load', { timeout: 20000 }).then(() => true, () => false);
+  await page.getByRole('alertdialog').getByRole('button', { name: '모두 지우기' }).click();
+  const toastSeen = page.locator('.toast').first().textContent({ timeout: 20000 }).catch(() => null);
+  if (!(await loaded)) fail('SEC-009 ②: 초기화 후 다시 불러오지 않음 ' + (await toastSeen));
+  await page.getByRole('heading', { name: '라이브러리' }).first().waitFor().catch(() => {});
+  await page.waitForTimeout(500);
+  const afterReset = await page.evaluate(() => new Promise((res) => {
+    const r = indexedDB.open('recitation');
+    r.onsuccess = () => {
+      const db = r.result;
+      const names = [...db.objectStoreNames];
+      const tx = db.transaction(names);
+      const out = {};
+      for (const n of names) tx.objectStore(n).count().onsuccess = (e) => { out[n] = e.target.result; };
+      tx.oncomplete = () => { db.close(); res(out); };
+    };
+  }));
+  // 새 DB가 처음 만들 때 넣는 stat_daily '_built' 1행과 첫 실행 시각 설정은 초기 상태에 포함된다.
+  const nonEmpty = Object.entries(afterReset).filter(([n, c]) => c && n !== 'settings' && !(n === 'stat_daily' && c === 1));
+  const leftSettings = (await countAll(['settings'])).settings.map((s) => s.key).filter((k) => !['notice.installedAt'].includes(k));
+  const resetFiles = await opfsList();
+  await page.screenshot({ path: `${OUT}/67-after-reset.png` });
+  if (nonEmpty.length || leftSettings.length || resetFiles.length) fail('SEC-009 ②: 초기화 후 남음 ' + JSON.stringify({ nonEmpty, leftSettings, files: resetFiles }));
+  console.log('전체 초기화: 저장소', Object.keys(afterReset).length, '개 모두 비어 있음, OPFS 파일 0');
+
   if (errors.length) fail('콘솔 오류: ' + errors.join('\n'));
   console.log('SMOKE OK', { spoken: spoken.length });
 } catch (err) {

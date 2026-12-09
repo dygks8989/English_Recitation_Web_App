@@ -3,6 +3,7 @@
  * 저장·백업 그룹은 백업·복원(SRS-REL-004/005), 발음 평가 그룹은 API 키·월 한도·사용량(SEC-001, ITF-015), 로그는 MNT-004.
  */
 import { h } from '../../core/dom.js';
+import { renderTicket } from '../../core/router.js';
 import { t } from '../../core/i18n.js';
 import { getSetting, setSetting, resetGroup, applyRecordingRetention, RECORDING_RETENTION, RECORDING_DAYS } from '../../data/index.js';
 import { getTTSProvider, listTTSProviders, listSTTProviders, getSTTProvider, audioUsage } from '../../audio/index.js';
@@ -42,6 +43,7 @@ function group(titleKey, groupId, rerender, ...body) {
 
 /** @param {HTMLElement} main */
 export async function renderSettings(main) {
+  const current = renderTicket();
   const rerender = () => renderSettings(main);
   const set = async (key, value) => { await setSetting(key, value); rerender(); };
 
@@ -173,6 +175,11 @@ export async function renderSettings(main) {
       h('span', { style: 'flex: 1' }, h('span', { style: 'display: block' }, t('settings.audioManage')),
         h('span', { class: 'small muted', id: 'audio-usage' }, t('settings.audioManageMeta', { n: au.count, size: sizeText(au.size) }))),
       icon('chevron', 20)),
+    // 데이터 삭제(SRS-SEC-009)
+    h('a', { class: 'row', href: '#/settings/data', style: 'gap: 8px; min-height: 44px; color: inherit; text-decoration: none' },
+      h('span', { style: 'flex: 1' }, h('span', { style: 'display: block' }, t('settings.dataErase')),
+        h('span', { class: 'small muted' }, t('settings.dataEraseMeta'))),
+      icon('chevron', 20)),
     h('div', { class: 'field' }, h('label', { for: 'set-remind' }, t('settings.backupRemind')),
       h('select', { id: 'set-remind', class: 'select', onChange: (e) => setSetting('backup.remindDays', Number(e.target.value)) },
         days.map((n) => h('option', { value: n, selected: n === Number(getSetting('backup.remindDays')) }, t('settings.days', { n }))))));
@@ -195,6 +202,7 @@ export async function renderSettings(main) {
   const pronGroup = group('settings.pron', 'pron', rerender, ...(await pronSettingsBody(rerender)));
   const logGroup = await logSection();
 
+  if (!current()) return; // 그리는 동안 다른 화면으로 이동함
   main.replaceChildren(
     appBar({ title: t('settings.title'), root: true, actions: [h('span', { class: 'status-dot', style: 'padding-right: 8px' }, t('settings.autosave'))] }),
     h('div', { class: 'page' }, display, voice, viewer, learning, pronGroup, backupGroup, docGroup, dictGroup, logGroup),

@@ -66,5 +66,15 @@ let leaveGuard = null;
  */
 export function setLeaveGuard(fn) { leaveGuard = fn; }
 
+/**
+ * 비동기 화면 그리기가 끝났을 때 아직 같은 주소인지 확인하는 함수를 만든다.
+ * 느린 화면(설정 등)이 다른 화면으로 이동한 뒤 늦게 끝나 새 화면을 덮어쓰지 않게 한다.
+ * @returns {() => boolean}
+ */
+export function renderTicket() {
+  const hash = location.hash;
+  return () => location.hash === hash;
+}
+
 /** 화면 이동. */
 export const navigate = (path) => { location.hash = path; };
