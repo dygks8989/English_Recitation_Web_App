@@ -3,7 +3,7 @@
  */
 import { t } from './core/i18n.js';
 import { startRouter } from './core/router.js';
-import { loadSettings, getSetting, onSettingChange, installLifecycleFlush, flushAll } from './data/index.js';
+import { loadSettings, getSetting, onSettingChange, installLifecycleFlush, flushAll, applyRecordingRetention } from './data/index.js';
 import { initAudio } from './audio/index.js';
 import { applyTheme, computeTheme } from './ui/theme.js';
 import { createShell } from './ui/components/shell.js';
@@ -12,7 +12,8 @@ import { renderRegister } from './ui/screens/register.js';
 import { renderViewer } from './ui/screens/viewer.js';
 import { renderStructure } from './ui/screens/structure.js';
 import { renderSettings } from './ui/screens/settings.js';
-import { renderPlaceholder } from './ui/screens/placeholder.js';
+import { renderReview, renderReviewStudy } from './ui/screens/review.js';
+import { renderStats } from './ui/screens/stats.js';
 import { renderContentList } from './ui/screens/contentList.js';
 import { renderLearnList } from './ui/screens/learnList.js';
 import { renderEditor } from './ui/screens/editor.js';
@@ -52,6 +53,8 @@ async function main() {
 
   await initAudio();
   installLifecycleFlush();
+  // 녹음 보존 정책(SRS-STA-004): 시작할 때 기한이 지난(또는 결과만 보존) 녹음을 정리한다.
+  applyRecordingRetention(getSetting('learning.recordingRetention'), getSetting('learning.recordingDays')).catch(() => {});
 
   const shell = createShell(root);
   const { main: el } = shell;
@@ -73,8 +76,9 @@ async function main() {
     { pattern: '/words/study', render: () => { shell.setTab(null); return renderWordStudy(el); } },
     { pattern: '/words/labels', render: () => { shell.setTab('words'); return renderLabels(el); } },
     { pattern: '/word/:id', render: (p) => { shell.setTab('words'); return renderWordDetail(el, p.id); } },
-    { pattern: '/review', render: () => { shell.setTab('review'); renderPlaceholder(el, 'nav.review', 'placeholder.review'); } },
-    { pattern: '/stats', render: () => { shell.setTab('stats'); renderPlaceholder(el, 'nav.stats', 'placeholder.stats'); } },
+    { pattern: '/review', render: () => { shell.setTab('review'); return renderReview(el); } },
+    { pattern: '/review/study', render: () => { shell.setTab(null); return renderReviewStudy(el); } },
+    { pattern: '/stats', render: () => { shell.setTab('stats'); return renderStats(el); } },
   ], {
     beforeLeave: async () => { await flushAll(); window.scrollTo(0, 0); },
   });

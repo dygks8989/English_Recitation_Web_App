@@ -6,4 +6,6 @@ export { transaction, get, getAll, put, newId, now, KeyedError } from './reposit
 export { AutoSaver, flushAll, installLifecycleFlush } from './autosave.js';
 export { loadSettings, getSetting, setSetting, resetGroup, onSettingChange, DEFAULTS, GROUPS } from './settings.js';
 export { promisify } from './db.js';
-export { saveFile, readFile, opfsAvailable, FILE_DIRS } from './files.js';
+export {
+  saveFile, readFile, deleteFile, opfsAvailable, FILE_DIRS, RECORDING_RETENTION, RECORDING_DAYS, recordingsToDelete, applyRecordingRetention,
+} from './files.js';

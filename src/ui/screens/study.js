@@ -10,7 +10,7 @@
 import { h, replaceChildren } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { navigate } from '../../core/router.js';
-import { AutoSaver, getSetting, saveFile, opfsAvailable, now } from '../../data/index.js';
+import { AutoSaver, getSetting, saveFile, opfsAvailable, now, applyRecordingRetention } from '../../data/index.js';
 import { getTTSProvider, createRecorder } from '../../audio/index.js';
 import { loadPackageText } from '../../document/index.js';
 import {
@@ -193,6 +193,8 @@ export async function renderStudy(main, contentId, from) {
       });
       if (writeFallback.has(s.id)) records.forEach((r) => { r.result_json.substitute = 'write'; });
       await addHistory(records, attempts);
+      // 녹음 보존 정책 "평가 결과만 보존"(SRS-STA-004): 이력 저장 뒤 녹음 파일을 지운다(화면의 다시 듣기는 메모리 사본).
+      if (getSetting('learning.recordingRetention') === 'result') await applyRecordingRetention('result', 0);
     } catch { toast(t('error.save')); }
     savePosition(true);
     paintStrip();

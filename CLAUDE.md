@@ -37,6 +37,7 @@
 - 사전: `vendor/dict/`는 npm `@langle/en-ko`·`@langle/en` 파일 원본(수정 금지, 형식·버전은 그 README). 검색은 `words/lookup.js` `createDictionaryService`(원형 복원 `lemma.js` → 내장 `bundled.js` → 온라인 보강 `freeDictionary.js`, 결과 30일 `dict_cache`)로만 한다. 단어·구 선택은 `ui/components/wordPick.js`(길게 누르기·더블클릭·끌기, CSS Highlight로 표시해 DOM 불변), 팝업은 `dictPopup.js`. 시험은 vendor 파일을 fs로 읽어 실제 데이터로 한다.
 - 단어장 쓰기는 `words/vocab.js`, 단어 학습 출제·채점·세션은 `words/wordQuiz.js`(순수 함수). 퀴즈 콘텐츠 ②③(wordBased)도 이 채점을 쓰고, 문항에 표제어·뜻을 복사해 둔다(sentence_ids 빈 배열, payload.vocabulary_id).
 - 기기 내 음성 모델: 목록은 `audio/models/catalog.js`(무료·상업 이용 가능 라이선스만, URL·크기·SHA-256 고정), 내려받기·검증·삭제는 `manager.js`(OPFS `models/<id>/`, `voice_models`). TTS는 `tts/piper.js` 공급자 + `piperWorker.js`(classic 워커: `vendor/piper-phonemize` espeak-ng WASM(GPL-3.0, 영어 데이터만) + `vendor/onnxruntime-web`, 둘 다 수정 금지). 오디오 생성형 공급자의 합성 결과는 `tts/cache.js` 캐시 키로 `audio` 저장소 + OPFS `audio/`에 재사용하고, speak 핸들의 pause/resume으로 위치를 유지한다.
+- 숙련도·복습·통계: 규칙은 `learning/mastery.js`·`stats.js`(순수 함수), 저장은 `review.js`. 문장·단어 숙련도와 일별 요약(`stat_daily`)은 `addHistory`·`recordWordResults`와 같은 트랜잭션에서 갱신하므로 학습 결과는 반드시 이 둘로 저장한다. 통계 화면은 `stat_daily`만 집계하고, `_built` 행이 없으면 원자료로 `rebuildDaily()`.
 - 음성 인식은 `STTProvider`(live: Web Speech / file: 기기 내 모델) 어댑터로만 쓴다. 기기 내 인식은 `stt/device.js`(녹음 → `decodeTo16k` 16kHz 모노 → `sttWorker.js` 모듈 워커, Moonshine tiny + vendor onnxruntime-web, `stt/engine/`의 디코딩·토크나이저). 평가 시도는 단계 완료 시 이력과 한 트랜잭션(`addHistory(records, attempts)`)으로 저장한다.
 - 공개 함수에는 JSDoc을 단다. 주요 알고리즘에는 처리 로직 주석을 단다(SRS-MNT-002).
 

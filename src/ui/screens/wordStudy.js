@@ -9,9 +9,10 @@ import { h, replaceChildren } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { getSetting, setSetting, newId } from '../../data/index.js';
 import {
-  listVocabulary, listLabels, listAllContexts, selectQuizWords, buildWordQuestions, WordQuizSession, wordResultRecord, saveWordResults,
+  listVocabulary, listLabels, listAllContexts, selectQuizWords, buildWordQuestions, WordQuizSession, wordResultRecord,
   getLemmaOf, WQZ_LIMITS,
 } from '../../words/index.js';
+import { recordWordResults } from '../../learning/index.js';
 import { appBar } from '../components/shell.js';
 import { icon } from '../components/icons.js';
 import { toast } from '../components/feedback.js';
@@ -21,7 +22,7 @@ import { speakTerm } from '../components/dictPopup.js';
 /** 화면 간 유지하는 설정(메모리). */
 const setup = {
   labels: /** @type {string[]} */ ([]), mode: /** @type {'or'|'and'} */ ('or'),
-  range: /** @type {'all'|'period'|'wrong'|'unlearned'} */ ('all'), from: '', to: '', top: 10,
+  range: /** @type {'all'|'period'|'wrong'|'unlearned'|'due'} */ ('all'), from: '', to: '', top: 10,
   count: /** @type {number|'all'} */ (20), order: /** @type {'random'|'date'} */ ('random'),
   types: ['meaning', 'word', 'context'], meaningFormat: /** @type {'input'|'choice'} */ ('choice'),
 };
@@ -30,6 +31,13 @@ const setup = {
 export function presetWordStudy(labels, mode) {
   setup.labels = [...labels];
   setup.mode = mode;
+}
+
+/** 복습 화면에서 "단어 복습": 레이블 없이 복습할 단어 전부(SRS-STA-006). */
+export function presetDueWordStudy() {
+  setup.labels = [];
+  setup.range = 'due';
+  setup.count = 'all';
 }
 
 function segmented(label, options, current, onPick) {
@@ -132,7 +140,7 @@ export async function renderWordStudy(main) {
       h('section', { class: 'card stack' },
         h('h2', { class: 'result-label' }, t('wqz.range')),
         h('select', { class: 'select', 'aria-label': t('wqz.range'), onChange: (e) => { setup.range = e.target.value; paintRange(); refreshCount(); } },
-          ['all', 'period', 'wrong', 'unlearned'].map((k) => h('option', { value: k, selected: setup.range === k }, t(`wqz.range.${k}`)))),
+          ['all', 'due', 'period', 'wrong', 'unlearned'].map((k) => h('option', { value: k, selected: setup.range === k }, t(`wqz.range.${k}`)))),
         rangeExtra,
         h('div', { class: 'cond-grid' },
           h('div', { class: 'field' }, h('label', { for: 'wq-count' }, t('wqz.count')), h('div', { class: 'row' }, countInput,
@@ -175,13 +183,13 @@ export async function renderWordStudy(main) {
     if (!String(response).trim()) { toast(t('eval.typeFirst')); return; }
     answered = session.answer(response);
     lastRecordId = newId();
-    saveWordResults([wordResultRecord(answered, sessionId, lastRecordId)]).catch(() => toast(t('error.save')));
+    recordWordResults([wordResultRecord(answered, sessionId, lastRecordId)]).catch(() => toast(t('error.save')));
     paint();
   }
 
   function accept() {
     const att = session.accept();
-    if (att) saveWordResults([wordResultRecord(att, sessionId, lastRecordId)]).catch(() => toast(t('error.save')));
+    if (att) recordWordResults([wordResultRecord(att, sessionId, lastRecordId)]).catch(() => toast(t('error.save')));
     toast(t('wqz.accepted'));
     paint();
   }

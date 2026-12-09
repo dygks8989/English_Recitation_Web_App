@@ -147,7 +147,7 @@ front.push(table(['버전', '일자', '변경 내용', '작성'], [
   ['1.2', '2026-12-07', '콘텐츠 모델 개정: 콘텐츠 유형(암송/퀴즈), 단계 유형 9종, 단계 추가 순서·간편 순서 변경, 초안/완료 상태 도입(SRS-CNT-001/006~009/011~013 수정). 암송 콘텐츠 학습·편집 모드 선택, 학습 모드 콘텐츠 선택, 퀴즈 문항 유형 6종·자동 생성·직접 제작·풀이(SRS-CNT-014~019), 자동 저장(SRS-REL-008), 메인 테마 색(SRS-USA-006), 다크 모드(SRS-USA-007) 추가. 설정 화면 그룹에 화면 그룹 추가(SRS-SYS-010)', '개발팀'],
   ['1.3', '2026-12-07', '퀴즈 문항 유형에 다음 문장 잇기(쓰기·말하기 응답) 추가(SRS-CNT-016~018). 빈칸 형태(한 단어·연속 구간·분산·혼합) 정의 및 분산 복수 빈칸 직접 지정(SRS-BLK-002~004). 드래그로 숙어·구 검색, 숙어 표시 및 비숙어 직역 표시(SRS-DIC-008)', '개발팀'],
   ['1.4', '2026-12-09', '사전 공급자 확정: 기기 내장 영한 사전(오프라인)을 기본으로 하고 외부 사전 API·번역 어댑터로 보강(DEC-002, SRS-ITF-012 수정). 사전 결과 캐시 엔터티(DictCache) 추가. WordQuizResult에 세션·형식·정답 인정·재출제 회차 속성 추가', '개발팀'],
-  ['1.5', '2026-12-09', '무료 원칙 확정: 사용자 비용이 발생하는 유료 API 미사용. TTS·STT는 브라우저 내장 기능 기본 + 무료 기기 내 음성 모델 선택 다운로드(오프라인), 발음 평가는 무료 등급 온라인 API(본인 무료 키, 한도 초과 시 차단·과금 없음)로 한정(DEC-002~005·012, SRS-ITF-001/004/005/006/007/009/015 수정, SRS-ITF-016 추가, SRS-MP3-001/006·SPK-010·MNT-003·SEC-001/003/007·SYS-001/010·AUD-014 수정). VoiceModel 엔터티 추가', '개발팀'],
+  ['1.5', '2026-12-09', '무료 원칙 확정: 사용자 비용이 발생하는 유료 API 미사용. TTS·STT는 브라우저 내장 기능 기본 + 무료 기기 내 음성 모델 선택 다운로드(오프라인), 발음 평가는 무료 등급 온라인 API(본인 무료 키, 한도 초과 시 차단·과금 없음)로 한정(DEC-002~005·012, SRS-ITF-001/004/005/006/007/009/015 수정, SRS-ITF-016 추가, SRS-MP3-001/006·SPK-010·MNT-003·SEC-001/003/007·SYS-001/010·AUD-014 수정). VoiceModel·StatDaily 엔터티 추가', '개발팀'],
 ], [1000, 1500, 5638, 1500], { center: [0, 1, 3] }));
 front.push(gap());
 front.push(para('목차', { size: 28, bold: true, after: 120 }));
@@ -373,7 +373,7 @@ back.push(table(['엔터티', '구분', '설명', '주요 속성 (FK: 참조 속
   ['ContentStep', 'SSRS', '학습 단계', 'id, content_id(FK,NN), order_no, name, step_type(9종), target_mode(개별/범위), settings_json(반복·속도·간격·단위·통과 기준·빈칸·원문 표시·대기 배수·녹음·단서)', 'CNT-006~009'],
   ['StepSentence', '추가', '단계-문장 배치', 'step_id(FK), sentence_id(FK), order_no', 'CNT-007'],
   ['Quiz', 'SSRS', '문제 정보', 'id, content_id(FK,NN), step_id(FK), order_no, quiz_type(7종), answer_mode(쓰기/말하기), difficulty, source(자동/직접), sentence_ids_json, vocabulary_id(FK), payload_json(빈칸 위치·보기·섞인 순서), answer', 'BLK-009, CNT-016~018'],
-  ['QuizResult', '추가', '퀴즈 문항 결과', 'id, quiz_id(FK,NN), history_id(FK,NN), response, is_correct, response_ms, created_at', 'CNT-019'],
+  ['QuizResult', '추가', '퀴즈 문항 결과', 'id, quiz_id(FK, 복습 빈칸은 NULL), history_id(FK,NN), response, is_correct, match_rate, vocabulary_id(단어 문항), response_ms, created_at', 'CNT-019'],
   ['Vocabulary', 'SSRS', '단어 정보', 'id, lemma(UNIQUE,NN, 숙어는 원형 구), entry_kind(단어/숙어/구), senses_json(품사·뜻·예문), phonetic, memo, mastery, next_review_at, created_at', 'WBK-001~004, DIC-008'],
   ['VocabularyContext', '추가', '단어 문맥 문장', 'id, vocabulary_id(FK,NN), sentence_id(FK, 삭제 시 NULL), sentence_snapshot(NN), created_at', 'WBK-004'],
   ['VocabularyLabel', 'SSRS', '단어 레이블', 'id, name(UNIQUE,NN), description, color', 'WBK-005~007'],
@@ -381,8 +381,9 @@ back.push(table(['엔터티', '구분', '설명', '주요 속성 (FK: 참조 속
   ['LearningHistory', 'SSRS', '학습 이력', 'id, target_type, target_id, content_id, step_id, method, target_snapshot, content_name_snapshot, started_at, ended_at, active_seconds, score, result_json', 'STA-001, DAT-010'],
   ['SpeechAttempt', 'SSRS', '말하기 시도', 'id, sentence_id, history_id(FK), recording_path, stt_text, stt_confidence, diff_json, match_rate, pron_scores_json, created_at', 'SPK-004~011, STA-004'],
   ['WritingAttempt', '추가', '쓰기 시도', 'id, sentence_id, history_id(FK), input_text, diff_json, match_rate, play_count, created_at', 'WRT-003~006, STA-004'],
-  ['WordQuizResult', '추가', '단어 문제 결과', 'id, session_id, vocabulary_id, quiz_type(meaning·word·context), format(input·choice), response, is_correct, accepted(정답 인정), response_ms, round(0 = 본 출제, 1~3 = 말미 재출제, 누적 정답률은 0만 집계), created_at', 'WQZ-011'],
-  ['SentenceMastery', '추가', '문장 숙련도·복습', 'sentence_id(PK,FK), mastery(0~5), is_weak, next_review_at, recent_scores_json', 'STA-003/005/006'],
+  ['WordQuizResult', '추가', '단어 문제 결과', 'id, session_id, vocabulary_id, quiz_type(meaning·word·context), format(input·choice), response, is_correct, accepted(정답 인정), response_ms, round(0 = 본 출제, 1~3 = 말미 재출제, 누적 정답률은 0만 집계), mastery_before(본 출제 반영 전 단어 숙련도), created_at', 'WQZ-011, STA-006'],
+  ['SentenceMastery', '추가', '문장 숙련도·복습', 'sentence_id(PK,FK), mastery(0~5), is_weak(0/1), next_review_at, recent_scores_json(최근 5회 일치율), eval_count, last_rate, evaluated_at', 'STA-003/005/006'],
+  ['StatDaily', '추가', '일별 학습 요약', 'key(PK: 날짜|content_id|method), day(기기 시간대 날짜), content_id, method, sessions, word_sessions(단어 학습 세션 ID), seconds, 정답·문항 수, 일치율 합·수, 발음 점수 합·수 — 이력 저장과 같은 트랜잭션에서 누적, 원자료로 재계산 가능', 'STA-007'],
   ['DictCache', '추가', '외부 사전 결과 캐시', 'key(PK: 공급자:표제어), result(표준 스키마 또는 결과 없음), at(조회 시각) — 30일 유효', 'PRF-005, ITF-012'],
   ['ApiUsage', '추가', 'API 월간 사용량', 'provider, kind, year_month, amount, unit — 복합 PK', 'ITF-015'],
   ['VoiceModel', '추가', '기기 내 음성 모델', 'id(PK), kind(tts·stt), name, locale, version, size, sha256, license, source_url, opfs_path, downloaded_at', 'ITF-016'],

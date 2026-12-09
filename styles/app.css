@@ -581,3 +581,35 @@ label.vocab-item input { grid-area: chk; width: 22px; height: 22px; accent-color
 /* 기기 내 음성 모델 목록(설정 > 음성) */
 .vm-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .vm-item { display: flex; flex-direction: column; gap: 4px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; }
+
+/* ---------- 복습·통계(S7) ---------- */
+.review-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
+.review-item { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; border-top: 1px solid var(--line); }
+.review-item:first-child { border-top: 0; }
+.review-text { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.review-sentence { margin: 0; font-family: var(--font-read); font-size: 15px; line-height: 1.5; }
+.chip.weak { background: var(--warn-bg); color: var(--warn-ink); }
+.review-card { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+.review-card .nums { display: flex; gap: 14px; flex-wrap: wrap; }
+.review-card .nums strong { font-size: 20px; }
+.stat-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+.stat-tile { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 12px; display: grid; gap: 2px; }
+.stat-tile strong { font-size: 22px; font-variant-numeric: tabular-nums; color: var(--ink); }
+.chart { margin: 0; }
+.bar-chart { width: 100%; height: auto; display: block; overflow: visible; }
+.bar-chart .bar-fill { fill: var(--accent); }
+.bar-chart .bar:hover .bar-fill, .bar-chart .bar:focus .bar-fill { opacity: .8; }
+.bar-chart .bar:focus { outline: none; }
+.bar-chart .bar:focus-visible rect { stroke: var(--focus); stroke-width: 2; }
+.bar-chart .grid { stroke: var(--line); stroke-width: 1; }
+.bar-chart .axis { fill: var(--sub); font-size: 11px; }
+.chart-readout { margin: 4px 0 0; color: var(--ink-2); min-height: 1.4em; }
+.table-wrap { overflow-x: auto; }
+.stat-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.stat-table th, .stat-table td { padding: 6px 8px; border-top: 1px solid var(--line); text-align: right; white-space: nowrap; }
+.stat-table th[scope='row'], .stat-table thead th:first-child { text-align: left; }
+.stat-table thead th { color: var(--sub); font-weight: 600; border-top: 0; }
+.result-list { list-style: none; margin: 0; padding: 0; }
+.result-list li { padding: 10px 0; border-top: 1px solid var(--line); display: grid; gap: 2px; }
+.result-list li:first-child { border-top: 0; }
+.result-target { margin: 2px 0 0; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }

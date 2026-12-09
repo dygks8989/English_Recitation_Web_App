@@ -108,6 +108,7 @@ export function buildQuizHistory(p) {
     const r = p.results.get(q.id);
     return {
       kind: 'quiz', id: newId(), quiz_id: q.id, history_id: id, content_id: p.content.id, quiz_type: q.quiz_type, sentence_ids: q.sentence_ids,
+      vocabulary_id: q.payload?.vocabulary_id ?? null,
       response: r.response, is_correct: r.correct, match_rate: r.rate, response_ms: r.ms, hints: r.hints || [], created_at: p.endedAt,
     };
   });

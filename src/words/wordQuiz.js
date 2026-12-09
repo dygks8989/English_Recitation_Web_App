@@ -57,10 +57,10 @@ export function shuffleWith(list, rand) {
 
 /**
  * 출제 대상 선택(WQZ-002~004).
- * 처리 순서: 레이블(합집합/교집합, 단어 중복 없음) → 범위(전체·등록 기간·오답률 상위 n·미학습) → 순서(무작위·등록순) → 개수.
+ * 처리 순서: 레이블(합집합/교집합, 단어 중복 없음) → 범위(전체·등록 기간·오답률 상위 n·미학습·복습할 단어) → 순서(무작위·등록순) → 개수.
  * @param {{ vocab: any, labelIds: string[], stats: { total: number, correct: number, rate: number|null } }[]} items listVocabulary() 결과
- * @param {{ labels?: string[], mode?: 'or'|'and', range?: 'all'|'period'|'wrong'|'unlearned', from?: string, to?: string, top?: number,
- *   count?: number|'all', order?: 'random'|'date' }} opt
+ * @param {{ labels?: string[], mode?: 'or'|'and', range?: 'all'|'period'|'wrong'|'unlearned'|'due', from?: string, to?: string, top?: number,
+ *   count?: number|'all', order?: 'random'|'date', now?: Date }} opt  range 'due' = 복습할 단어(next_review_at ≤ 지금, SRS-STA-006)
  * @param {() => number} [rand]
  * @returns {any[]} 단어 레코드
  */
@@ -81,6 +81,11 @@ export function selectQuizWords(items, opt = {}, rand = Math.random) {
     case 'unlearned':
       list = list.filter((x) => !x.stats.total);
       break;
+    case 'due': {
+      const at = (opt.now || new Date()).toISOString();
+      list = list.filter((x) => x.vocab.next_review_at && x.vocab.next_review_at <= at);
+      break;
+    }
     case 'wrong': {
       // 학습 기록이 있는 단어만, 오답률 높은 순(같으면 오답 수 많은 순 → 표제어순) 상위 n개
       const wrongRate = (x) => (x.stats.total - x.stats.correct) / x.stats.total;

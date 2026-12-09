@@ -4,7 +4,7 @@
  */
 
 export const DB_NAME = 'recitation';
-export const DB_VERSION = 8;
+export const DB_VERSION = 9;
 
 /** 저장소 이름 상수. 데이터 사전(SRS 5장) 엔터티와 1:1. */
 export const STORES = Object.freeze({
@@ -33,6 +33,8 @@ export const STORES = Object.freeze({
   dictCache: 'dict_cache',
   voiceModels: 'voice_models',
   audio: 'audio',
+  sentenceMastery: 'sentence_mastery',
+  statDaily: 'stat_daily',
 });
 
 /**
@@ -124,6 +126,25 @@ function upgrade(db, oldVersion, tx) {
     a.createIndex('cache_key', 'cache_key', { unique: true });
     a.createIndex('sentence_id', 'sentence_id');
     a.createIndex('document_id', 'document_id');
+  }
+  if (oldVersion < 9) {
+    // S7 통계·복습: 문장 숙련도·복습일·취약 여부(SRS-STA-003/005/006). is_weak는 0/1(색인 가능 값).
+    const m = db.createObjectStore(STORES.sentenceMastery, { keyPath: 'sentence_id' });
+    m.createIndex('next_review_at', 'next_review_at');
+    m.createIndex('is_weak', 'is_weak');
+    // 일별 학습 요약(SRS-STA-007 ②): 날짜·콘텐츠·학습 방식별 합계. '_built' 행이 없으면 첫 통계 조회 때 원자료로 다시 만든다.
+    const sd = db.createObjectStore(STORES.statDaily, { keyPath: 'key' });
+    sd.createIndex('day', 'day');
+    if (oldVersion < 1) sd.put({ key: '_built', day: '', built_at: new Date().toISOString() });
+    const v = tx.objectStore(STORES.vocabulary);
+    v.createIndex('next_review_at', 'next_review_at');
+    // 기존 단어(복습일 없음)는 등록일을 복습일로 둔다(숙련도 0 = 당일 복습).
+    v.openCursor().onsuccess = (e) => {
+      const cur = e.target.result;
+      if (!cur) return;
+      if (!cur.value.next_review_at) cur.update({ ...cur.value, mastery: cur.value.mastery ?? 0, next_review_at: cur.value.created_at });
+      cur.continue();
+    };
   }
 }
 

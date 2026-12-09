@@ -7,6 +7,7 @@
  *   그 전까지 학습 모드는 완료본을 쓴다. 완료본의 진도(progress)와 생성일은 유지한다.
  */
 import { transaction, promisify, now, KeyedError, STORES } from '../data/index.js';
+import { applyMasteryInTx, addDailyInTx } from './review.js';
 import {
   CONTENT_LIMITS, newComposition, draftFrom, duplicateComposition, validateComposition, contentSentenceIds, cleanStep,
 } from './compose.js';
@@ -251,17 +252,24 @@ const ATTEMPT_STORE = { write: STORES.writingAttempts, speak: STORES.speechAttem
 /**
  * 학습 이력 기록(SRS-STA-001, SRS-DAT-010). 이력 수정 함수는 두지 않는다.
  * @param {any[]} records
+ * 같은 트랜잭션에서 평가 점수를 숙련도·복습일에 반영한다(review.js applyMasteryInTx).
  * @param {any[]} [attempts] kind: write(쓰기 시도) | speak(말하기 시도) | blank·quiz(문항 결과 quiz_results, SRS-CNT-019)
  */
 export async function addHistory(records, attempts = []) {
   if (!records.length) return;
-  await transaction([STORES.learningHistory, STORES.writingAttempts, STORES.speechAttempts, STORES.quizResults], 'readwrite', (tx) => {
+  const stores = [STORES.learningHistory, STORES.writingAttempts, STORES.speechAttempts, STORES.quizResults, STORES.sentenceMastery, STORES.vocabulary, STORES.statDaily];
+  await transaction(stores, 'readwrite', async (tx) => {
     for (const r of records) tx.objectStore(STORES.learningHistory).put(r);
     // 시도는 이력과 같은 트랜잭션으로 저장해 history_id 참조가 항상 유효하다(SRS-DAT-004).
     for (const { kind, ...a } of attempts) {
       if (!a.history_id) continue;
       tx.objectStore(ATTEMPT_STORE[kind] || STORES.speechAttempts).put(a);
     }
+    // 평가 결과를 문장·단어 숙련도와 복습일에 반영(SRS-STA-003/006, SRS-CNT-019 ④).
+    const linked = attempts.filter((a) => a.history_id);
+    await applyMasteryInTx(tx, linked, records[0].ended_at || now());
+    // 일별 학습 요약(SRS-STA-007 ②)
+    await addDailyInTx(tx, { history: records, attempts: linked });
   });
 }
 

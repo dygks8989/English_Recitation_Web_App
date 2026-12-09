@@ -4,7 +4,7 @@
  */
 import { h } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
-import { getSetting, setSetting, resetGroup } from '../../data/index.js';
+import { getSetting, setSetting, resetGroup, applyRecordingRetention, RECORDING_RETENTION, RECORDING_DAYS } from '../../data/index.js';
 import { getTTSProvider, listTTSProviders, listSTTProviders, getSTTProvider } from '../../audio/index.js';
 import { voiceModelSection } from '../components/voiceModels.js';
 import { THEME_PRESETS, computeTheme } from '../theme.js';
@@ -133,7 +133,24 @@ export async function renderSettings(main) {
     toggle('learning.silenceStop', 'settings.silenceStop'),
     h('div', { class: 'field' }, h('label', { for: 'set-silence' }, t('settings.silenceSec')),
       h('select', { id: 'set-silence', class: 'select', disabled: !getSetting('learning.silenceStop'), onChange: (e) => setSetting('learning.silenceSec', Number(e.target.value)) },
-        [2, 3, 4, 5, 7, 10].map((n) => h('option', { value: n, selected: n === Number(getSetting('learning.silenceSec')) }, t('settings.seconds', { n }))))));
+        [2, 3, 4, 5, 7, 10].map((n) => h('option', { value: n, selected: n === Number(getSetting('learning.silenceSec')) }, t('settings.seconds', { n }))))),
+    // 녹음 보존 정책(SRS-STA-004): 바꾸면 바로 적용한다.
+    h('div', { class: 'field' }, h('label', { for: 'set-retain' }, t('settings.retention')),
+      h('select', { id: 'set-retain', class: 'select', onChange: async (e) => { await setSetting('learning.recordingRetention', e.target.value); await retain(); rerender(); } },
+        RECORDING_RETENTION.map((k) => h('option', { value: k, selected: k === getSetting('learning.recordingRetention') }, t(`settings.retention.${k}`)))),
+      h('span', { class: 'small muted' }, t('settings.retentionHint'))),
+    getSetting('learning.recordingRetention') === 'days' ? h('div', { class: 'field' }, h('label', { for: 'set-retain-days' }, t('settings.retentionDays')),
+      h('input', { id: 'set-retain-days', class: 'input', type: 'number', min: RECORDING_DAYS.min, max: RECORDING_DAYS.max, value: getSetting('learning.recordingDays'),
+        onChange: async (e) => {
+          const n = Math.max(RECORDING_DAYS.min, Math.min(RECORDING_DAYS.max, Math.round(Number(e.target.value)) || 30));
+          e.target.value = String(n);
+          await setSetting('learning.recordingDays', n);
+          await retain();
+        } })) : null);
+  async function retain() {
+    const n = await applyRecordingRetention(getSetting('learning.recordingRetention'), getSetting('learning.recordingDays')).catch(() => 0);
+    if (n) toast(t('settings.retentionDeleted', { n }));
+  }
 
   // ---------- 문서 등록 ----------
   const docGroup = group('settings.document', 'document', rerender,

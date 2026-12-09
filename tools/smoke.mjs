@@ -1056,6 +1056,135 @@ try {
   if (external.some((h) => h !== 'fonts.googleapis.com' && h !== 'fonts.gstatic.com')) fail('ITF-006: 기기 내 인식 화면에서 외부 요청 ' + external.join(','));
   console.log('기기 내 STT(PC) 첫 인식(모델 적재 포함) ms:', Math.round(sttRes.ms), '두 번째 ms:', Math.round(sttRes.msWarm), '마이크 형식:', sttRes.micType);
 
+  // ---------- S7 ③ 통계·복습(SRS-STA-002~008, CNT-019 ④) ----------
+  const mst = await idb((db) => new Promise((res) => {
+    const tx = db.transaction(['sentence_mastery', 'word_quiz_results', 'vocabulary']);
+    tx.objectStore('sentence_mastery').getAll().onsuccess = (e) => {
+      const m = e.target.result;
+      tx.objectStore('word_quiz_results').getAll().onsuccess = (e2) => {
+        const w = e2.target.result;
+        tx.objectStore('vocabulary').getAll().onsuccess = (e3) => res({ m, w, v: e3.target.result });
+      };
+    };
+  }));
+  if (!mst.m.length || !mst.m.every((r) => r.next_review_at && r.recent_scores_json.length && r.mastery >= 0 && r.mastery <= 5)) fail('STA-003: 문장 숙련도 미반영 ' + JSON.stringify(mst.m));
+  if (!mst.w.filter((r) => r.round === 0).every((r) => typeof r.mastery_before === 'number')) fail('STA-006: 단어 결과 mastery_before 없음');
+  if (!mst.v.some((v) => v.mastery > 0) || !mst.v.every((v) => v.next_review_at)) fail('STA-006: 단어 숙련도·복습일 미반영 ' + JSON.stringify(mst.v.map((v) => [v.lemma, v.mastery, v.next_review_at])));
+  // 쓰기 복습 2회: 매번 첫 시도는 틀리고(일치율 < 80) 다시 써서 통과 → 2회 연속 80 미만 = 취약(STA-005)
+  // 시간 경과 모의: 모든 문장의 복습일을 어제로 당긴다(기한 경과 항목도 오늘의 복습에 포함, STA-006 ②).
+  const ageReviews = () => idb((db) => new Promise((res) => {
+    const tx = db.transaction('sentence_mastery', 'readwrite');
+    const y = new Date(Date.now() - 86400000).toISOString();
+    tx.objectStore('sentence_mastery').getAll().onsuccess = (e) => { for (const r of e.target.result) tx.objectStore('sentence_mastery').put({ ...r, next_review_at: y }); };
+    tx.oncomplete = () => res(true);
+  }));
+  let homeChecked = false;
+  const reviewOnce = async () => {
+    await ageReviews();
+    if (!homeChecked) {
+      homeChecked = true;
+      await page.goto(base + '#/');
+      await page.locator('.review-card').getByText(`문장 ${mst.m.length}`, { exact: false }).waitFor(); // 홈 화면 오늘의 복습
+      await page.locator('.review-card').click();
+    } else await page.goto(base + '#/review');
+    await page.locator('#rv-due').locator('xpath=../..').locator('.review-sentence').first().waitFor();
+    const texts = (await page.locator('#rv-due').locator('xpath=../..').locator('.review-sentence').allTextContents()).slice(0, 20);
+    if (texts.length !== mst.m.length) fail(`STA-006: 오늘의 복습 ${texts.length} ≠ ${mst.m.length}`);
+    if (!(await page.getByText('1일 지남').first().isVisible())) fail('STA-006: 기한 경과 표시 없음');
+    await page.getByRole('radio', { name: '쓰기' }).click();
+    await page.getByRole('button', { name: /^복습 시작/ }).click();
+    for (let i = 0; i < texts.length; i++) {
+      await page.getByText(`문장 ${i + 1} / ${texts.length}`).waitFor();
+      await page.locator('#eval-write').fill('nothing at all');
+      await page.getByRole('button', { name: '제출' }).click();
+      await page.getByText(/미달\(기준 80%\)/).waitFor();
+      await page.getByRole('button', { name: '다시 쓰기' }).click();
+      await page.locator('#eval-write').fill(texts[i]);
+      await page.getByRole('button', { name: '제출' }).click();
+      await page.getByText(/통과\(기준 80%\)/).waitFor();
+      await page.getByRole('button', { name: i < texts.length - 1 ? '다음 ›' : '단계 완료 ›', exact: true }).click();
+    }
+    await page.getByText('복습을 마쳤습니다').waitFor();
+    return texts;
+  };
+  const reviewed = await reviewOnce();
+  await page.screenshot({ path: `${OUT}/48-review-done.png`, fullPage: true });
+  await reviewOnce();
+  await page.goto(base + '#/review');
+  await page.getByRole('heading', { name: /^취약 문장/ }).waitFor();
+  const weakCount = await page.locator('#rv-weak').locator('xpath=../..').locator('.review-item').count();
+  if (weakCount < reviewed.length) fail(`STA-005: 취약 문장 분류 ${weakCount} < ${reviewed.length}`);
+  await page.screenshot({ path: `${OUT}/49-review.png`, fullPage: true });
+  const rv = await idb((db) => new Promise((res) => { db.transaction('learning_history').objectStore('learning_history').getAll().onsuccess = (e) => res(e.target.result.filter((r) => r.result_json.review)); }));
+  if (rv.length !== reviewed.length * 2 || !rv.every((r) => r.content_id === null && r.method === 'write_recite' && r.score === 100)) fail('STA-001: 복습 이력 ' + JSON.stringify(rv.map((r) => [r.method, r.score])));
+  // 바로 학습(취약 문장 1개): 첫 시도 정답 → 숙련도 +1
+  const weakBox = page.locator('#rv-weak').locator('xpath=../..');
+  const target = await weakBox.locator('.review-sentence').first().textContent();
+  await weakBox.getByRole('button', { name: '바로 학습' }).first().click();
+  await page.getByText('문장 1 / 1').waitFor();
+  await page.locator('#eval-write').fill(target);
+  await page.getByRole('button', { name: '제출' }).click();
+  await page.getByRole('button', { name: '단계 완료 ›', exact: true }).click();
+  const change = (await page.getByText(/숙련도 \d → \d · 일치율 100%/).textContent()).match(/(\d) → (\d)/);
+  if (Number(change[2]) !== Number(change[1]) + 1) fail('STA-003: 바로 학습 숙련도 변화 ' + change[0]);
+
+  // 통계(STA-007/008)
+  await page.goto(base + '#/stats');
+  await page.locator('.stat-tile').first().waitFor();
+  await page.getByRole('radio', { name: '전체' }).click();
+  await page.locator('.bar-chart').waitFor();
+  const tileText = async (k) => (await page.locator(`.stat-tile[data-metric="${k}"] strong`).textContent()).trim();
+  if (Number(await tileText('sessions')) < 5) fail('STA-007: 학습 횟수 ' + await tileText('sessions'));
+  if (!/%$/.test(await tileText('accuracy')) || !/%$/.test(await tileText('avgMatch')) || !/%$/.test(await tileText('completion'))) fail('STA-007: 지표 표시');
+  const statMs = Number(await page.evaluate(() => document.querySelector('[data-load-ms]')?.dataset.loadMs));
+  await page.screenshot({ path: `${OUT}/50-stats.png`, fullPage: true });
+  await page.locator('#st-method').selectOption('quiz');
+  await page.waitForFunction(() => { const xs = [...document.querySelectorAll('.result-list li strong')]; return xs.length && xs.every((x) => x.textContent === '퀴즈'); });
+  const methods = await page.locator('.result-list li strong').allTextContents();
+  if (!methods.length || !methods.every((m) => m === '퀴즈')) fail('STA-008: 학습 방식 필터 ' + methods);
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'CSV 내보내기' }).click()]);
+  const csvBuf = readFileSync(await download.path());
+  if (csvBuf[0] !== 0xEF || csvBuf[1] !== 0xBB || csvBuf[2] !== 0xBF || !csvBuf.toString('utf8').includes('\r\n') || !csvBuf.toString('utf8').includes('퀴즈')) fail('STA-008: CSV 형식');
+  await page.locator('#st-method').selectOption('');
+  // 이력 저장 때 더해 온 일별 요약 = 원자료로 다시 만든 요약
+  const dailyNow = () => idb((db) => new Promise((res) => { db.transaction('stat_daily').objectStore('stat_daily').getAll().onsuccess = (e) => res(e.target.result.filter((r) => r.key !== '_built').map((r) => ({ ...r, word_sessions: [...r.word_sessions].sort(), m_sum: Math.round(r.m_sum * 10), p_sum: Math.round(r.p_sum * 10), seconds: Math.round(r.seconds) }))); }));
+  const incDaily = await dailyNow();
+  await page.evaluate(() => import('/src/learning/index.js').then((m) => m.rebuildDaily()));
+  if (JSON.stringify(incDaily) !== JSON.stringify(await dailyNow())) fail('STA-007: 일별 요약 누적 ≠ 재계산\n' + JSON.stringify(incDaily) + '\n' + JSON.stringify(await dailyNow()));
+  // 1년치 이력 집계 ≤ 2초(STA-007 ②): 하루 60건 × 365일 이력 + 같은 수의 쓰기 시도를 넣고 "전체"로 연다
+  await idb((db) => new Promise((res) => {
+    const tx = db.transaction(['learning_history', 'writing_attempts'], 'readwrite');
+    const base0 = Date.now() - 365 * 86400000;
+    for (let i = 0; i < 365 * 60; i++) {
+      const at = new Date(base0 + Math.floor(i / 60) * 86400000 + (i % 60) * 60000).toISOString();
+      tx.objectStore('learning_history').put({ id: 'perf-h' + i, content_id: 'perf', step_id: 'perf-s' + (i % 9), method: 'write_recite', content_name_snapshot: 'perf',
+        target_type: 'sentence', target_id: 'perf', target_ids: ['perf'], target_snapshot: 'Four score and seven years ago.', started_at: at, ended_at: at, active_seconds: 30, score: 90, result_json: {} });
+      tx.objectStore('writing_attempts').put({ id: 'perf-a' + i, history_id: 'perf-h' + i, sentence_ids: ['perf'], created_at: at, match_rate: 90, practice: false });
+    }
+    tx.oncomplete = () => res(true);
+  }));
+  const rebuildMs = await page.evaluate(async () => { const t0 = performance.now(); await (await import('/src/learning/index.js')).rebuildDaily(); return Math.round(performance.now() - t0); });
+  await page.goto(base + '#/');
+  await page.locator('.pkg-card').first().waitFor();
+  const t1 = Date.now();
+  await page.goto(base + '#/stats');
+  await page.locator('.bar-chart').waitFor();
+  const yearMs = Date.now() - t1;
+  if (yearMs > 2000) fail('STA-007 ②: 1년치 집계 ' + yearMs + 'ms');
+  console.log('1년치(21,900건) 통계 화면 표시 ms:', yearMs, '요약 재계산(1회) ms:', rebuildMs, '요약 읽기 ms:', await page.evaluate(() => document.querySelector('[data-load-ms]')?.dataset.loadMs));
+  // 녹음 보존 정책(STA-004 ②): "평가 결과만 보존"으로 바꾸면 녹음 파일만 지우고 이력·시도는 남는다
+  const recMeta = () => idb((db) => new Promise((res) => { db.transaction('file_meta').objectStore('file_meta').getAll().onsuccess = (e) => res(e.target.result.filter((m) => m.opfs_path.startsWith('recordings/')).length); }));
+  const recBefore = await recMeta();
+  if (!recBefore) fail('STA-004: 시험 전 녹음 없음');
+  await page.goto(base + '#/settings');
+  await page.locator('#set-retain').selectOption('result');
+  await page.getByText(`녹음 ${recBefore}개를 지웠습니다.`).waitFor();
+  if ((await recMeta()) !== 0) fail('STA-004: 녹음 삭제 안 됨');
+  await page.locator('#set-retain').selectOption('days');
+  await page.locator('#set-retain-days').waitFor();
+  await page.locator('#set-retain').selectOption('keep');
+  console.log('통계 요약 읽기 ms:', statMs, '복습 문장:', reviewed.length, '취약:', weakCount, '삭제한 녹음:', recBefore);
+
   if (errors.length) fail('콘솔 오류: ' + errors.join('\n'));
   console.log('SMOKE OK', { spoken: spoken.length });
 } catch (err) {

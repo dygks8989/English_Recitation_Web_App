@@ -61,7 +61,7 @@ export async function clearDictCache() {
 
 export { VOCAB_LIMITS, LABEL_COLORS, lemmaKey, findVocab, addFavorite, removeFavorites, updateVocab, removeContext, saveLabel, deleteLabel,
   listLabels, setLabelFor, setWordLabels, statsByWord, listVocabulary, filterSortVocab, getVocabDetail,
-  listAllContexts, saveWordResults } from './vocab.js';
+  listAllContexts } from './vocab.js';
 export { WQZ_LIMITS, WQZ_TYPES, enKey, koKey, meaningsOf, primaryMeaning, selectQuizWords, findTermSpan, contextSentence, meaningChoices,
   buildWordQuestions, gradeWordAnswer, WordQuizSession, wordResultRecord, shuffleWith } from './wordQuiz.js';
 

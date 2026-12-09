@@ -3,7 +3,7 @@
  *
  * 레코드
  * - vocabulary: { id, lemma(소문자 원형·원형 구, UNIQUE), display(표시 표제어), entry_kind('word'|'idiom'|'phrase'),
- *   senses[{ pos, ko, en, examples[] }], phonetic, memo(0~500자), source('dict'|'manual'), mastery, next_review_at, created_at, updated_at }
+ *   senses[{ pos, ko, en, examples[] }], phonetic, memo(0~500자), source('dict'|'manual'), mastery(0~5), next_review_at(등록 즉시 복습 대상, 이후 학습 결과로 산출 — SRS-STA-006), created_at, updated_at }
  * - vocabulary_contexts: { id, vocabulary_id, sentence_id, document_id, sentence_snapshot(등록 시점 텍스트), created_at } — 단어당 최대 20개
  * - vocabulary_labels: { id, name(1~30자, 중복 불가), description(0~200자), color(12색), created_at } — 최대 100개
  * - vocabulary_label_map: { vocabulary_id, label_id } — 단어당 최대 20개
@@ -60,7 +60,7 @@ export async function addFavorite(input) {
       vocab = {
         id: newId(), lemma: key, display: String(input.display || input.term).trim(), entry_kind: input.kind || (key.includes(' ') ? 'idiom' : 'word'),
         senses: (input.senses || []).map((s) => ({ pos: s.pos || 'other', ko: String(s.ko || ''), en: String(s.en || ''), examples: [...(s.examples || [])].slice(0, 3) })),
-        phonetic: input.phonetic || '', memo, source: input.source || 'dict', mastery: 0, next_review_at: null, created_at: at, updated_at: at,
+        phonetic: input.phonetic || '', memo, source: input.source || 'dict', mastery: 0, next_review_at: at, created_at: at, updated_at: at,
       };
       await req(vs.add(vocab));
       created = true;
@@ -276,18 +276,6 @@ export function filterSortVocab(items, opt = {}) {
 /** 모든 문맥 문장(단어 학습 문맥 문제용). */
 export async function listAllContexts() {
   return getAll(C);
-}
-
-/**
- * 단어 학습 시도 저장(SRS-WQZ-011). 같은 ID는 덮어쓴다("정답으로 인정" 갱신).
- * @param {any[]} records wordResultRecord() 결과
- */
-export async function saveWordResults(records) {
-  if (!records.length) return;
-  await transaction([R], 'readwrite', async (tx) => {
-    const st = tx.objectStore(R);
-    for (const r of records) st.put(r);
-  });
 }
 
 /**

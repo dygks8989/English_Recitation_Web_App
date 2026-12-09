@@ -6,13 +6,27 @@ import { t } from '../../core/i18n.js';
 import { listPackages } from '../../document/index.js';
 import { appBar } from '../components/shell.js';
 import { icon } from '../components/icons.js';
+import { reviewCounts } from '../../learning/index.js';
 import { openRecitationEntry } from './recitationEntry.js';
 
 const fmtDate = (iso) => new Date(iso).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' });
 
 /** @param {HTMLElement} main */
 export async function renderLibrary(main) {
-  const items = await listPackages();
+  const hash = location.hash;
+  const [items, due] = await Promise.all([listPackages(), reviewCounts().catch(() => null)]);
+  // 읽는 동안 다른 화면으로 옮겼으면 그 화면을 덮어쓰지 않는다.
+  if (location.hash !== hash) return;
+  // 오늘의 복습(SRS-STA-006): 복습할 문장·단어가 있으면 홈 맨 위에 보인다.
+  const reviewCard = due && (due.sentences || due.words || due.weak)
+    ? h('section', { class: 'page', 'aria-labelledby': 'rv-h', style: 'padding-bottom: 0' },
+      h('a', { class: 'card review-card', href: '#/review' },
+        h('div', { class: 'stack', style: 'gap: 4px' },
+          h('h2', { id: 'rv-h', class: 'section-title', style: 'margin: 0' }, t('home.reviewTitle')),
+          h('span', { class: 'nums' }, h('strong', null, t('home.reviewNums', { s: due.sentences, w: due.words })),
+            due.weak ? h('span', { class: 'chip weak' }, t('home.reviewWeak', { n: due.weak })) : null)),
+        h('span', { class: 'btn primary small-btn' }, t('home.reviewGo'))))
+    : null;
   const list = items.length
     ? h('section', { class: 'page', 'aria-labelledby': 'pk-h' },
       h('h2', { id: 'pk-h', class: 'section-title' }, t('library.packages'), ' ', h('span', { class: 'muted' }, items.length)),
@@ -26,9 +40,10 @@ export async function renderLibrary(main) {
       h('h2', null, t('library.empty.title')),
       h('p', { class: 'muted', style: 'margin: 0' }, t('library.empty.body')),
       h('a', { class: 'btn primary', href: '#/register', style: 'margin-top: 12px' }, icon('plus', 20), t('library.add')));
-  main.replaceChildren(
+  main.replaceChildren(...[
     appBar({ title: t('library.title'), root: true, actions: [h('a', { class: 'icon-btn', href: '#/settings', 'aria-label': t('nav.settings') }, icon('settings'))] }),
+    reviewCard,
     list,
     items.length ? h('a', { class: 'fab', href: '#/register' }, icon('plus', 20), t('library.add')) : null,
-  );
+  ].filter(Boolean));
 }

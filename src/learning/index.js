@@ -27,3 +27,11 @@ export {
   QUIZ_TYPES, QUIZ_LIMITS, QUIZ_RULES, QUIZ_PASS_RATE, quizCandidates, allocate, buildQuizItem, generateQuiz, regenerateQuizItem,
   gradeQuizItem, quizAnswer, nextSentenceClue, manualQuizItem, sentenceWords, shuffleOrder, quizTarget, wordClue,
 } from './quiz.js';
+export {
+  MASTERY_MAX, MASTERY_DONE, REVIEW_INTERVALS, MASTERY_RATES, WEAK_RULES, nextSentenceMastery, nextWordMastery, startOfDay, nextReviewAt, isDue,
+  judgeWeak, applySentenceScore, applyWordResult, sessionScores, sessionWordResults, masteryState,
+} from './mastery.js';
+export { recordWordResults, getMastery, loadReview, reviewCounts, loadStatSummary, loadResults, rebuildDaily } from './review.js';
+export {
+  STAT_METHODS, STAT_UNITS, STAT_PRESETS, bucketKey, presetRange, dayRange, filterStatData, aggregateStats, dailyRows, mergeDaily, aggregateDaily, completionRate, resultRows, toCsv,
+} from './stats.js';

@@ -56,7 +56,7 @@ export async function renderLearnList(main, packageId) {
     return h('article', { class: 'card learn-card' + (isOpen ? ' open' : '') },
       h('button', { class: 'learn-head', 'aria-expanded': String(isOpen), onClick: () => { open = isOpen ? null : c.id; paint(); } },
         h('span', { class: 'learn-title' }, h('span', { class: 'content-name' }, c.name), h('span', { class: 'muted small' }, meta)),
-        c.content_type === 'recitation' ? h('span', { class: 'chip' + (doneCount ? '' : ' plain') }, t('learn.progress', { done: doneCount, total: steps.length }))
+        c.content_type === 'recitation' ? h('span', { class: 'chip' + (doneCount ? '' : ' plain') }, t('learn.progress', { done: doneCount, total: steps.length, pct: steps.length ? Math.floor((doneCount / steps.length) * 100) : 0 }))
           : p?.last_score != null ? h('span', { class: 'chip' }, t('learn.lastScore', { rate: p.last_score })) : null),
       isOpen && c.content_type === 'recitation' ? [
         h('ol', { class: 'learn-steps' }, steps.map((s, i) => h('li', { class: doneIds.has(s.id) ? 'done' : '' },
