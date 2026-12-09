@@ -1,8 +1,9 @@
 /**
  * audio 모듈 공개 인터페이스(음성 처리).
  */
-import { registerTTSProvider } from './tts/provider.js';
+import { registerTTSProvider, listTTSProviders } from './tts/provider.js';
 import { createWebSpeechProvider } from './tts/webspeech.js';
+import { createPiperProvider } from './tts/piper.js';
 import { registerSTTProvider } from './stt/provider.js';
 import { createWebSpeechSTT } from './stt/webspeech.js';
 
@@ -14,8 +15,17 @@ export { createRecorder, mapMicError, RecordingMonitor, rmsDb } from './recorder
 export { registerSTTProvider, getSTTProvider, listSTTProviders, getPronunciationProvider, STT_TIMEOUT_MS } from './stt/provider.js';
 export { createWebSpeechSTT, mapSpeechError } from './stt/webspeech.js';
 
-/** 기본 공급자를 등록한다(앱 시작 시 1회). 클라우드 어댑터는 이후 단계에서 추가한다. */
-export function initAudio() {
+export { createPiperProvider, PIPER_ID, warmPiperEngine } from './tts/piper.js';
+export { cacheKey, normalizeText } from './tts/cache.js';
+
+/** 기기 내 TTS 공급자(앱에 하나). 설치·삭제 후 refresh()로 목록을 갱신한다. */
+export let piperProvider = null;
+
+/** 기본 공급자를 등록한다(앱 시작 시 1회). 설치된 기기 내 모델 목록을 읽은 뒤 끝난다. */
+export async function initAudio() {
   registerTTSProvider(createWebSpeechProvider());
   registerSTTProvider(createWebSpeechSTT());
+  piperProvider = createPiperProvider({ fallback: () => listTTSProviders().find((p) => p.id === 'webspeech' && p.isAvailable()) || null });
+  registerTTSProvider(piperProvider);
+  await piperProvider.refresh();
 }

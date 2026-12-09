@@ -23,6 +23,7 @@ export class Player {
     /** @type {PlayState} */
     this.state = 'idle';
     this.handle = null;
+    this.heldHandle = false;
     this.runId = 0;
   }
 
@@ -38,16 +39,18 @@ export class Player {
     this.run();
   }
 
-  /** 일시정지(SRS-AUD-004). */
+  /** 일시정지(SRS-AUD-004). 오디오 생성형 공급자는 재생 위치를 유지한 채 멈춘다. */
   pause() {
     if (this.state !== 'playing') return;
-    this.stopSpeech();
+    if (this.handle?.pause) { this.handle.pause(); this.heldHandle = true; }
+    else this.stopSpeech();
     this.set('paused');
   }
 
-  /** 재개(SRS-AUD-005). 브라우저 TTS는 현재 문장 처음부터 다시 읽는다. */
+  /** 재개(SRS-AUD-005). 위치를 유지한 핸들이 있으면 그 자리부터, 브라우저 TTS는 현재 문장 처음부터 다시 읽는다. */
   resume() {
     if (this.state !== 'paused') return;
+    if (this.heldHandle && this.handle?.resume) { this.heldHandle = false; this.handle.resume(); this.set('playing'); return; }
     this.run();
   }
 
@@ -88,6 +91,7 @@ export class Player {
   }
 
   stopSpeech() {
+    this.heldHandle = false;
     this.runId++;
     this.handle?.cancel();
     this.handle = null;
@@ -100,9 +104,12 @@ export class Player {
     while (this.index < this.items.length) {
       this.set('playing');
       const opt = this.deps.getOptions();
-      this.handle = provider.speak(this.current.text, opt);
+      this.handle = provider.speak(this.current.text, { ...opt, sentenceId: this.current.id });
+      const next = this.items[this.index + 1];
+      if (next && provider.prefetch) provider.prefetch(next.text, { ...opt, sentenceId: next.id }); // 다음 문장 미리 합성
       try {
         await this.handle.done;
+        if (id === this.runId) this.handle = null; // 끝난 핸들: 문장 사이 대기 중 일시정지는 루프를 멈춘다
       } catch (err) {
         if (id === this.runId) { this.set('paused'); this.deps.onError?.(err); }
         return;

@@ -5,7 +5,8 @@
 import { h } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { getSetting, setSetting, resetGroup } from '../../data/index.js';
-import { getTTSProvider, listSTTProviders } from '../../audio/index.js';
+import { getTTSProvider, listTTSProviders, listSTTProviders } from '../../audio/index.js';
+import { voiceModelSection } from '../components/voiceModels.js';
 import { THEME_PRESETS, computeTheme } from '../theme.js';
 import { appBar } from '../components/shell.js';
 import { icon } from '../components/icons.js';
@@ -63,19 +64,27 @@ export async function renderSettings(main) {
   // ---------- 음성 ----------
   const provider = getTTSProvider(getSetting('voice.provider'));
   const locale = getSetting('voice.locale');
-  const voices = provider ? (await provider.listVoices()).filter((v) => v.locale === locale) : [];
+  const allVoices = provider ? await provider.listVoices() : [];
+  const voices = allVoices.filter((v) => v.locale === locale);
+  const ttsList = listTTSProviders();
   const rate = Number(getSetting('voice.rate'));
   const gap = Number(getSetting('voice.gapMs'));
   const rateOut = h('output', { for: 'set-rate' }, `${rate.toFixed(1)}×`);
   const gapOut = h('output', { for: 'set-gap' }, `${gap}ms`);
   const voice = group('settings.voice', 'voice', rerender,
+    h('div', { class: 'field' }, h('span', { class: 'label' }, t('settings.ttsEngine')),
+      h('div', { class: 'segmented', role: 'radiogroup', 'aria-label': t('settings.ttsEngine') },
+        ttsList.map((p) => h('button', { role: 'radio', 'aria-checked': String(p.id === provider?.id), disabled: !p.isAvailable(),
+          onClick: async () => { await setSetting('voice.voiceName', ''); await set('voice.provider', p.id); } }, t(p.labelKey)))),
+      ttsList.some((p) => !p.isAvailable()) ? h('span', { class: 'small muted' }, t('settings.ttsEngineNone')) : null),
     h('div', { class: 'field' }, h('span', { class: 'label' }, t('settings.locale')),
       segmented(t('settings.locale'), LOCALES.map((l) => ({ value: l, label: t(`settings.locale.${l}`) })), locale,
         async (v) => { await setSetting('voice.voiceName', ''); await set('voice.locale', v); })),
     h('div', { class: 'field' }, h('label', { for: 'set-voice' }, t('settings.voiceName')),
       h('select', { id: 'set-voice', class: 'select', onChange: (e) => setSetting('voice.voiceName', e.target.value) },
         h('option', { value: '' }, t('settings.voiceAuto')),
-        voices.map((v) => h('option', { value: v.id, selected: v.id === getSetting('voice.voiceName') }, v.name)))),
+        voices.map((v) => h('option', { value: v.id, selected: v.id === getSetting('voice.voiceName') }, v.name))),
+      !voices.length && allVoices.length ? h('span', { class: 'small muted' }, t('settings.voiceNone')) : null),
     h('div', { class: 'field' }, h('label', { for: 'set-rate', class: 'row' }, t('settings.rate'), h('span', { class: 'spacer' }), rateOut),
       h('input', { id: 'set-rate', type: 'range', min: 0.5, max: 2, step: 0.1, value: rate, style: 'accent-color: var(--accent)',
         onInput: (e) => { rateOut.textContent = `${Number(e.target.value).toFixed(1)}×`; },
@@ -86,7 +95,8 @@ export async function renderSettings(main) {
         onChange: (e) => setSetting('voice.gapMs', Number(e.target.value)) })),
     h('button', { class: 'btn', disabled: !provider, onClick: () => provider?.speak(t('settings.previewText'), {
       locale: getSetting('voice.locale'), voiceId: getSetting('voice.voiceName') || undefined, rate: getSetting('voice.rate'), volume: getSetting('voice.volume'),
-    }) }, icon('play', 18), t('settings.preview')));
+    }) }, icon('play', 18), t('settings.preview')),
+    await voiceModelSection(rerender));
 
   // ---------- 뷰어 ----------
   const viewer = group('settings.viewer', 'viewer', rerender,

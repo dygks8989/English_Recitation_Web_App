@@ -2,10 +2,13 @@
 // → 암송 콘텐츠 편집·학습(S2) → 쓰기·말하기 암송 평가(S3, 가짜 마이크·가짜 음성 인식)
 // → 빈칸 채우기 단계(⑨)·퀴즈 자동 생성 → 풀이 → 결과(S4)
 // → 파일 등록(S5: DOCX·PDF·HWPX·미지원 형식, 미리보기 선택, 중복 확인, 공유 수신)
-// → 사전·숙어 검색(S6: 더블클릭·끌기·문장 메뉴, 온라인 사전은 가짜 응답) → 단어장·레이블(S6).
+// → 사전·숙어 검색(S6: 더블클릭·끌기·문장 메뉴, 온라인 사전은 가짜 응답) → 단어장·레이블(S6)
+// → 기기 내 TTS(S7: 실제 Piper 모델. Hugging Face 요청은 .cache/piper의 파일로 응답, 없으면 한 번 내려받아 둔다).
 // 사용: node tools/smoke.mjs [스크린샷 폴더]
 import { spawn } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { MODEL_CATALOG } from '../src/audio/models/catalog.js';
 import { makeDocx, makeHwpx, makePdf } from '../tests/helpers/fixtures.js';
 import { createRequire } from 'node:module';
 
@@ -26,7 +29,18 @@ const TEXT = `Four score and seven years ago our fathers brought forth on this c
 Now we are engaged in a great civil war, testing whether that nation, or any nation so conceived and so dedicated, can long endure. We are met on a great battle-field of that war. We have come to dedicate a portion of that field, as a final resting place for those who here gave their lives that that nation might live.`;
 
 // 가짜 마이크(Chromium 내장 가짜 장치, 권한 자동 허용)
-const browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
+// S7 기기 내 TTS 시험 모델(LJSpeech)을 .cache/piper에 준비한다(SHA-256 확인).
+const TTS_MODEL = MODEL_CATALOG.find((m) => m.id === 'piper-en_US-ljspeech-medium');
+mkdirSync('.cache/piper', { recursive: true });
+for (const f of TTS_MODEL.files) {
+  const path = '.cache/piper/' + f.url.split('/').pop();
+  if (existsSync(path) && createHash('sha256').update(readFileSync(path)).digest('hex') === f.sha256) continue;
+  const res = await fetch(f.url);
+  if (!res.ok) fail('모델 내려받기 실패 ' + f.url);
+  writeFileSync(path, Buffer.from(await res.arrayBuffer()));
+}
+
+const browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
 try {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   page.on('pageerror', (e) => errors.push(String(e)));
@@ -42,7 +56,22 @@ try {
     return route.fulfill({ status: 404, json: { title: 'No Definitions Found' } });
   });
   // 음성 엔진을 가짜로 바꿔 재생 흐름만 확인한다(헤드리스에는 음성이 없다).
+  // Hugging Face(음성 모델)는 로컬 사본으로 응답한다. window.__hfCorrupt면 내용을 바꿔 해시 불일치를 만든다.
+  await page.route('https://huggingface.co/**', async (route) => {
+    const name = route.request().url().split('/').pop();
+    const path = '.cache/piper/' + name;
+    if (!existsSync(path)) return route.fulfill({ status: 404 });
+    const body = readFileSync(path);
+    if (name.endsWith('.onnx') && await page.evaluate(() => window.__hfCorrupt).catch(() => false)) body[1000] ^= 0xff;
+    return route.fulfill({ body });
+  });
+  const external = [];
+  page.on('request', (r) => { const u = new URL(r.url()); if (u.hostname !== 'localhost') external.push(u.hostname); });
   await page.addInitScript(() => {
+    // 기기 내 TTS 재생에 쓰인 <audio>를 기록한다(일시정지·재개 위치 확인용).
+    window.__audios = [];
+    const RealAudio = window.Audio;
+    window.Audio = function (src) { const a = new RealAudio(src); window.__audios.push(a); return a; };
     window.__spoken = [];
     window.SpeechSynthesisUtterance = function (text) { this.text = text; };
     Object.defineProperty(window, 'speechSynthesis', { value: {
@@ -897,6 +926,64 @@ try {
     await page.locator('.quiz-feedback').getByRole('button', { name: i < 3 ? /다음 문항/ : /결과 보기/ }).click();
   }
   await page.getByText('4문항 중 4문항 정답').waitFor();
+
+  // ---------- S7 ① 기기 내 TTS(SRS-ITF-001/016, AUD-005, MP3-005/006) ----------
+  await page.goto(base + '#/settings');
+  const ljRow = page.locator('[data-model="piper-en_US-ljspeech-medium"]');
+  await ljRow.waitFor();
+  // 해시 불일치 → 폐기·안내(ITF-016 ③)
+  await page.evaluate(() => { window.__hfCorrupt = true; });
+  await ljRow.getByRole('button', { name: '내려받기' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: '내려받기' }).click();
+  await page.getByText('원본과 달라 삭제했습니다').waitFor({ timeout: 60000 });
+  if ((await idb((db) => new Promise((res) => { db.transaction('voice_models').objectStore('voice_models').count().onsuccess = (e) => res(e.target.result); }))) !== 0) fail('ITF-016 ③: 해시 불일치 모델이 기록됨');
+  await page.evaluate(() => { window.__hfCorrupt = false; });
+  await ljRow.getByRole('button', { name: '내려받기' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: '내려받기' }).click();
+  await ljRow.getByRole('progressbar').waitFor();
+  await page.screenshot({ path: `${OUT}/42-voice-model-progress.png` });
+  await ljRow.getByText('설치됨').waitFor({ timeout: 120000 });
+  await page.getByRole('radio', { name: '기기 내 음성' }).and(page.locator('[aria-checked="true"]')).waitFor();
+  await page.getByText('기기 내 음성 모델 사용 용량: 61MB').waitFor();
+  await ljRow.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${OUT}/43-voice-models.png` });
+  const vm = await idb((db) => new Promise((res) => { db.transaction('voice_models').objectStore('voice_models').getAll().onsuccess = (e) => res(e.target.result); }));
+  if (vm.length !== 1 || vm[0].sha256 !== TTS_MODEL.files[0].sha256 || !vm[0].license || !vm[0].opfs_path) fail('ITF-016: voice_models 레코드 ' + JSON.stringify(vm));
+
+  // 뷰어 재생: 합성 중 외부 요청 0건(ITF-001 ②), 일시정지 위치에서 재개(AUD-005)
+  await page.goto(base + `#/doc/${gid}`);
+  await page.locator('.reader .s').first().waitFor();
+  external.length = 0;
+  await page.evaluate(() => { window.__audios = []; });
+  await page.locator('.playbtn').click();
+  await page.waitForFunction(() => window.__audios[0]?.currentTime > 0.8, null, { timeout: 30000 });
+  await page.locator('.playbtn').click(); // 일시정지
+  const pausedAt = await page.evaluate(() => window.__audios[0].currentTime);
+  await page.waitForTimeout(400);
+  await page.locator('.playbtn').click(); // 재개
+  const resumed = await page.evaluate(() => ({ t: window.__audios[0].currentTime, paused: window.__audios[0].paused, n: window.__audios.length }));
+  if (resumed.paused || resumed.n !== 1 || Math.abs(resumed.t - pausedAt) > 0.1) fail('AUD-005: 재개 위치 ' + JSON.stringify({ pausedAt, resumed }));
+  await page.screenshot({ path: `${OUT}/44-viewer-device-tts.png` });
+  await page.locator('[aria-label="정지"]').click();
+  if (external.length) fail('ITF-001 ②: 합성 중 외부 요청 ' + external.join(','));
+  const audioRecs = await idb((db) => new Promise((res) => { db.transaction('audio').objectStore('audio').getAll().onsuccess = (e) => res(e.target.result); }));
+  const ar = audioRecs[0];
+  if (!ar || !ar.sentence_id || ar.provider !== 'piper' || ar.voice !== TTS_MODEL.id || ar.locale !== 'en-US' || !ar.rate || !ar.text_hash || !ar.opfs_path?.startsWith('audio/') || !(ar.duration_ms > 0) || !ar.created_at) fail('MP3-005: Audio 레코드 ' + JSON.stringify(ar));
+  // 네트워크 차단 상태 합성(ITF-016 ④)과 캐시 재사용(MP3-006): 같은 문장은 합성 횟수가 늘지 않는다.
+  await page.context().setOffline(true);
+  const off = await page.evaluate(async () => {
+    const a = await import('./src/audio/index.js');
+    const p = a.piperProvider;
+    const t0 = performance.now();
+    const blob = await p.synthesize('We are met on a great battle-field of that war, and we will remember it for many years to come.', { locale: 'en-US', rate: 1, volume: 1 });
+    const ms = performance.now() - t0;
+    const n = p.stats.synthCount;
+    await p.synthesize('We are met on a great battle-field of that war, and we will remember it for many years to come.', { locale: 'en-US', rate: 1, volume: 1 });
+    return { size: blob.size, ms, again: p.stats.synthCount - n };
+  });
+  await page.context().setOffline(false);
+  if (!(off.size > 44) || off.again !== 0) fail('ITF-016 ④/MP3-006: ' + JSON.stringify(off));
+  console.log('기기 내 TTS 20단어 합성(PC, 모델 적재 후) ms:', Math.round(off.ms));
 
   if (errors.length) fail('콘솔 오류: ' + errors.join('\n'));
   console.log('SMOKE OK', { spoken: spoken.length });

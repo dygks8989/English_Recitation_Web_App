@@ -1,0 +1,8 @@
+npm @diffusionstudio/piper-wasm 1.0.0 (래퍼 MIT, https://github.com/diffusion-studio/piper-wasm)
+- piper_phonemize.js, piper_phonemize.wasm: build/ 원본 그대로(수정 금지).
+  piper-phonemize(rhasspy, MIT) + espeak-ng(rhasspy 포크, GPL-3.0-or-later)를 Emscripten 3.1.47로 빌드한 것.
+- espeak-ng-data/: 원본 piper_phonemize.data(18MB, 전 언어)에서 영어 합성에 필요한 파일만 원본 바이트 그대로 추출
+  (phontab, phonindex, phondata, intonations, en_dict, lang/gmw/en, lang/gmw/en-US, lang/gmw/en-GB-x-rp).
+  추출: .js 안 loadPackage 메타데이터의 start/end offset.
+- 라이선스: espeak-ng는 GPL-3.0-or-later(COPYING-espeak-ng). 소스: https://github.com/rhasspy/espeak-ng
+  상업 이용을 제한하지 않는다. 앱은 이 파일을 별도 워커에서 그대로 불러 쓰며, 원본·소스 위치를 이 파일에 고지한다.

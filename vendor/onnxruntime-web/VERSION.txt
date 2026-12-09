@@ -1,0 +1,2 @@
+npm onnxruntime-web 1.31.1 (MIT, Microsoft, LICENSE). dist/ort.wasm.min.mjs, ort-wasm-simd-threaded.mjs, ort-wasm-simd-threaded.wasm 원본 그대로(수정 금지).
+WASM 실행 백엔드만 쓴다(WebGPU·WebGL 빌드 제외). 기기 내 TTS 워커(src/audio/tts/piperWorker.js)에서 동적 import.

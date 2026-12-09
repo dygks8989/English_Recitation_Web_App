@@ -577,3 +577,7 @@ label.vocab-item input { grid-area: chk; width: 22px; height: 22px; accent-color
 .wq-choice.bad { background: var(--err-bg); border-color: var(--err-ink); box-shadow: inset 0 0 0 1px var(--err-ink); }
 .wq-choice:disabled { opacity: 1; cursor: default; }
 .appbar .btn.small-btn { gap: 4px; }
+
+/* 기기 내 음성 모델 목록(설정 > 음성) */
+.vm-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.vm-item { display: flex; flex-direction: column; gap: 4px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; }

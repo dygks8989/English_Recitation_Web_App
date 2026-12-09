@@ -50,7 +50,7 @@ async function main() {
   onSettingChange((key) => { if (key.startsWith('display.')) refreshTheme(); });
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', refreshTheme);
 
-  initAudio();
+  await initAudio();
   installLifecycleFlush();
 
   const shell = createShell(root);
