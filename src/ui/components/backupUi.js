@@ -9,20 +9,26 @@ import {
   createBackup, inspectBackup, restoreBackup, getSetting, setSetting, now, backupOverdueDays,
 } from '../../data/index.js';
 import { confirmDialog, toast } from './feedback.js';
+import { saveFileDialog } from './saveFile.js';
 
 /** 바이트 → MB 문자열. */
 const mb = (n) => (n / 1024 / 1024).toFixed(n < 10 * 1024 * 1024 ? 1 : 0);
 const fmtTime = (iso) => new Date(iso).toLocaleString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
-/** 닫을 수 없는 진행 대화상자. */
-function progressDialog(title) {
+/**
+ * 진행 대화상자. onCancel을 주면 취소 버튼을 둔다(없으면 닫을 수 없다).
+ * @param {string} title
+ * @param {{ onCancel?: () => void, format?: (p: { done: number, total: number, pct: number }) => string }} [opt]
+ */
+export function progressDialog(title, opt = {}) {
   const bar = h('div', { style: 'width: 0%' });
   const track = h('div', { class: 'track', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': 0 }, bar);
   const txt = h('span', { class: 'small muted', role: 'status' }, '0%');
   const scrim = h('div', { class: 'sheet-scrim center' },
     h('div', { class: 'dialog', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'bk-p', 'aria-busy': 'true' },
       h('h2', { id: 'bk-p' }, title),
-      h('div', { class: 'stack', style: 'gap: 8px' }, h('div', { class: 'row' }, track), txt)));
+      h('div', { class: 'stack', style: 'gap: 8px' }, h('div', { class: 'row' }, track), txt),
+      opt.onCancel ? h('div', { class: 'dialog-actions' }, h('button', { class: 'btn', onClick: () => opt.onCancel() }, t('common.cancel'))) : null));
   document.body.append(scrim);
   return {
     /** @param {{ done: number, total: number }} p */
@@ -30,59 +36,22 @@ function progressDialog(title) {
       const pct = Math.round((p.done / Math.max(1, p.total)) * 100);
       bar.style.width = `${pct}%`;
       track.setAttribute('aria-valuenow', String(pct));
-      txt.textContent = t('backup.progress', { pct, done: p.done, total: p.total });
+      txt.textContent = opt.format ? opt.format({ ...p, pct }) : t('backup.progress', { pct, done: p.done, total: p.total });
     },
     close: () => scrim.remove(),
   };
 }
 
-/** 브라우저가 내려받기로 저장한다. */
-export function download(file) {
-  const url = URL.createObjectURL(file);
-  const a = h('a', { href: url, download: file.name, style: 'display: none' });
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
-}
-
-/** 백업 후 저장 방법 대화상자. 하나라도 저장하면 true. */
+/** 백업 후 저장 방법 대화상자. 하나라도 저장하면 true. 저장하면 마지막 백업 시각을 남긴다. */
 function saveChoices(file, manifest) {
-  return new Promise((resolve) => {
-    let saved = false;
-    const mark = async () => { saved = true; await setSetting('notice.lastBackupAt', now()); };
-    const close = () => { scrim.remove(); resolve(saved); };
-    const canShare = !!navigator.canShare?.({ files: [file] });
-    const canPick = typeof window.showSaveFilePicker === 'function';
-    const status = h('p', { class: 'small muted', role: 'status', style: 'margin: 0' });
-    const done = (key) => { status.textContent = t(key); };
-    const actions = [
-      canShare ? h('button', { class: 'btn primary', onClick: async () => {
-        try { await navigator.share({ files: [file], title: file.name }); await mark(); done('backup.saved'); } catch (e) { if (e?.name !== 'AbortError') toast(t('backup.shareFail')); }
-      } }, t('backup.share')) : null,
-      h('button', { class: 'btn' + (canShare ? '' : ' primary'), onClick: async () => { download(file); await mark(); done('backup.downloaded'); } }, t('backup.download')),
-      canPick ? h('button', { class: 'btn', onClick: async () => {
-        try {
-          const handle = await window.showSaveFilePicker({ suggestedName: file.name, types: [{ description: t('backup.fileType'), accept: { 'application/zip': ['.rbak'] } }] });
-          const w = await handle.createWritable();
-          await file.stream().pipeTo(w);
-          await mark();
-          done('backup.saved');
-        } catch (e) { if (e?.name !== 'AbortError') toast(t('backup.shareFail')); }
-      } }, t('backup.pick')) : null,
-    ];
-    const media = manifest.files.filter((f) => f.path.startsWith('files/')).length;
-    const scrim = h('div', { class: 'sheet-scrim center' },
-      h('div', { class: 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'bk-s' },
-        h('h2', { id: 'bk-s' }, t('backup.readyTitle')),
-        h('div', { class: 'dialog-body stack', style: 'gap: 6px' },
-          h('span', null, t('backup.readyBody', { name: file.name, mb: mb(file.size), files: media })),
-          manifest.missing_files?.length ? h('span', { class: 'small', style: 'color: var(--danger, #b3261e)' }, t('backup.missing', { n: manifest.missing_files.length })) : null,
-          h('span', { class: 'small muted' }, t('backup.where'))),
-        h('div', { class: 'stack', style: 'gap: 8px' }, actions, status),
-        h('div', { class: 'dialog-actions' }, h('button', { class: 'btn', onClick: close }, t('common.close')))));
-    document.body.append(scrim);
-    scrim.querySelector('.btn.primary')?.focus();
+  const media = manifest.files.filter((f) => f.path.startsWith('files/')).length;
+  return saveFileDialog(file, {
+    title: t('backup.readyTitle'), typeLabel: t('backup.fileType'), where: t('backup.where'),
+    body: [
+      h('span', null, t('backup.readyBody', { name: file.name, mb: mb(file.size), files: media })),
+      manifest.missing_files?.length ? h('span', { class: 'small', style: 'color: var(--danger, #b3261e)' }, t('backup.missing', { n: manifest.missing_files.length })) : null,
+    ],
+    onSaved: () => setSetting('notice.lastBackupAt', now()),
   });
 }
 

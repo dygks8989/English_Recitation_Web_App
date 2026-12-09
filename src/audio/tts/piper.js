@@ -15,9 +15,9 @@ import { findModel } from '../models/catalog.js';
 
 export const PIPER_ID = 'piper';
 
-/** 합성 엔진 파일(같은 출처 vendor/). 서비스 워커가 캐시하도록 모델 설치 직후 미리 받는다. */
+/** 합성 엔진 파일(같은 출처 vendor/). 서비스 워커가 캐시하도록 모델 설치 직후 미리 받는다(MP3 인코더 포함, MP3-001). */
 export const PIPER_ENGINE_FILES = [
-  'src/audio/tts/piperWorker.js',
+  'src/audio/tts/piperWorker.js', 'src/audio/mp3/mp3Worker.js', 'vendor/lamejs/lame.min.js',
   'vendor/onnxruntime-web/ort.wasm.min.mjs', 'vendor/onnxruntime-web/ort-wasm-simd-threaded.mjs', 'vendor/onnxruntime-web/ort-wasm-simd-threaded.wasm',
   'vendor/piper-phonemize/piper_phonemize.js', 'vendor/piper-phonemize/piper_phonemize.wasm',
   ...['phontab', 'phonindex', 'phondata', 'intonations', 'en_dict', 'lang/gmw/en', 'lang/gmw/en-US', 'lang/gmw/en-GB-x-rp'].map((f) => 'vendor/piper-phonemize/espeak-ng-data/' + f),
@@ -148,6 +148,9 @@ export function createPiperProvider(deps = {}) {
     },
 
     synthesize,
+
+    /** 옵션(voiceId·locale)에 맞는 설치 모델. 없으면 null(MP3 생성 전 확인용). */
+    resolveVoice: (opt) => resolveModel(opt),
 
     /** 다음 문장 미리 합성(오류 무시). */
     prefetch(text, opt) { synthesize(text, opt).catch(() => {}); },

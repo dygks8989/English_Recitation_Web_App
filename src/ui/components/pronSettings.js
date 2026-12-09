@@ -11,7 +11,7 @@ import {
 } from '../../data/index.js';
 import { pronProvider, AZURE_SECRET, AZURE_ID, isValidRegion, PRON_MONTHLY_MINUTES, monthlyLimitSec } from '../../audio/index.js';
 import { toast, confirmDialog } from './feedback.js';
-import { download } from './backupUi.js';
+import { download } from './saveFile.js';
 
 const REGIONS = ['koreacentral', 'japaneast', 'japanwest', 'southeastasia', 'eastasia', 'eastus', 'eastus2', 'westus', 'westus2', 'westeurope', 'northeurope', 'uksouth', 'australiaeast', 'centralindia'];
 

@@ -1,0 +1,5 @@
+npm lamejs 1.2.1 (https://github.com/zhuker/lamejs, LAME 3.100의 JavaScript 포팅, https://lame.sourceforge.io)
+- lame.min.js: 패키지 원본 그대로(수정 금지). 전역 lamejs.Mp3Encoder(채널, 샘플레이트, kbps)를 제공한다.
+- 라이선스: LGPL-3.0(COPYING.LESSER, COPYING). LAME 사용 고지: LAME-USAGE.txt.
+  앱은 이 파일을 별도 워커(src/audio/mp3/mp3Worker.js)에서 importScripts로 그대로 불러 쓴다(별도 라이브러리로 연결).
+  수정하지 않으며, 소스는 위 저장소와 npm 패키지에 있다.

@@ -6,10 +6,11 @@
 // → 기기 내 TTS·STT(S7: 실제 Piper·Moonshine 모델. Hugging Face 요청은 .cache/piper의 파일로 응답, 없으면 한 번 내려받아 둔다)
 // → 통계·복습 → 백업·복원(S7 ④: 왕복 일치, 손상·위조 백업 거부, 백업 알림).
 // 사용: node tools/smoke.mjs [스크린샷 폴더]
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { MODEL_CATALOG } from '../src/audio/models/catalog.js';
+import { openZipBlob } from '../src/data/zip.js';
 import { makeDocx, makeHwpx, makePdf } from '../tests/helpers/fixtures.js';
 import { createRequire } from 'node:module';
 
@@ -929,6 +930,14 @@ try {
   }
   await page.getByText('4문항 중 4문항 정답').waitFor();
 
+  // ---------- S7 MP3-001 ②: 기기 내 음성 없이 MP3 → 모델 내려받기 안내 ----------
+  await page.goto(base + `#/doc/${gid}`);
+  await page.locator('.reader .s').first().click();
+  await page.getByRole('button', { name: 'MP3로 저장' }).click();
+  await page.getByRole('alertdialog').getByText('기기 내 음성이 필요합니다').waitFor();
+  await page.screenshot({ path: `${OUT}/58-mp3-need-model.png` });
+  await page.getByRole('alertdialog').getByRole('button', { name: '취소' }).click();
+
   // ---------- S7 ① 기기 내 TTS(SRS-ITF-001/016, AUD-005, MP3-005/006) ----------
   await page.goto(base + '#/settings');
   const ljRow = page.locator('[data-model="piper-en_US-ljspeech-medium"]');
@@ -986,6 +995,80 @@ try {
   await page.context().setOffline(false);
   if (!(off.size > 44) || off.again !== 0) fail('ITF-016 ④/MP3-006: ' + JSON.stringify(off));
   console.log('기기 내 TTS 20단어 합성(PC, 모델 적재 후) ms:', Math.round(off.ms));
+
+  // ---------- S7 MP3(SRS-MP3-001~006) ----------
+  await page.goto(base + `#/doc/${gid}`);
+  await page.locator('.reader .s').first().waitFor();
+  const nSent = await page.locator('.reader .s').count();
+  const openDocMp3 = async () => {
+    await page.getByRole('button', { name: '더보기' }).click();
+    await page.getByRole('button', { name: '문서 전체 MP3 만들기' }).click();
+    return page.getByRole('alertdialog').filter({ hasText: 'MP3 만들기' });
+  };
+  const mp3Ready = page.getByRole('dialog').filter({ hasText: 'MP3를 만들었습니다' });
+  const saveMp3 = async () => {
+    await mp3Ready.waitFor({ timeout: 180000 });
+    const [d] = await Promise.all([page.waitForEvent('download'), mp3Ready.getByRole('button', { name: '다운로드' }).click()]);
+    const path = `${OUT}/files/${d.suggestedFilename()}`;
+    await d.saveAs(path);
+    await mp3Ready.getByRole('button', { name: '닫기' }).click();
+    return path;
+  };
+  // 하나로 합치기(MP3-003): 무음 500ms, 반복 2회
+  let mdlg = await openDocMp3();
+  await mdlg.getByRole('radio', { name: '하나로 합치기' }).click();
+  await mdlg.locator('#mp3-gap').fill('500');
+  await mdlg.locator('#mp3-rep').fill('2');
+  await page.screenshot({ path: `${OUT}/59-mp3-options.png` });
+  const tMerge = Date.now();
+  await mdlg.getByRole('button', { name: '만들기' }).click();
+  await page.getByRole('progressbar').first().waitFor().catch(() => {});
+  await page.screenshot({ path: `${OUT}/60-mp3-progress.png` });
+  await mp3Ready.waitFor({ timeout: 180000 });
+  console.log('MP3 범위(문장', nSent, '× 2회) 생성 ms:', Date.now() - tMerge);
+  await page.screenshot({ path: `${OUT}/61-mp3-ready.png` });
+  const mergedPath = await saveMp3();
+  if (!/_0001-00\d\d_LJSpeech\.mp3$/.test(mergedPath)) fail('MP3-003: 파일 이름 ' + mergedPath);
+  const probe = (f) => {
+    const r = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_name,sample_rate,channels,bit_rate:format=duration', '-of', 'json', f], { encoding: 'utf8' });
+    if (r.error) return null; // ffprobe가 없으면 규격 확인을 건너뛴다.
+    const j = JSON.parse(r.stdout);
+    const dec = spawnSync('ffmpeg', ['-v', 'error', '-i', f, '-f', 'null', '-'], { encoding: 'utf8' });
+    return { ...j.streams[0], duration: Number(j.format.duration), decodeErr: dec.status !== 0 || dec.stderr.trim() };
+  };
+  const mi = probe(mergedPath);
+  if (mi && (mi.codec_name !== 'mp3' || Number(mi.sample_rate) < 22050 || mi.channels !== 1 || Number(mi.bit_rate) < 48000 || mi.decodeErr)) fail('MP3-001 ①: 규격 ' + JSON.stringify(mi));
+  const mp3Recs = await idb((db) => new Promise((res) => { db.transaction('audio').objectStore('audio').getAll().onsuccess = (e) => res(e.target.result.filter((r) => r.format === 'mp3')); }));
+  const sentRecs = mp3Recs.filter((r) => r.sentence_id && r.document_id === gid);
+  const rangeRec = mp3Recs.find((r) => r.sentence_ids?.length === nSent);
+  if (sentRecs.length !== nSent || !rangeRec) fail('MP3-005: MP3 레코드 ' + JSON.stringify({ n: sentRecs.length, range: !!rangeRec }));
+  const expectMs = sentRecs.reduce((s, r) => s + r.duration_ms, 0) * 2 + 500 * (nSent * 2 - 1);
+  if (Math.abs(rangeRec.duration_ms - expectMs) > expectMs * 0.01) fail('MP3-003 ①: 길이 ' + JSON.stringify({ got: rangeRec.duration_ms, expectMs }));
+  if (mi && Math.abs(mi.duration * 1000 - expectMs) > expectMs * 0.01) fail('MP3-003 ①: 파일 길이 ' + JSON.stringify({ probe: mi.duration, expectMs }));
+  for (const r of [rangeRec, sentRecs[0]]) {
+    if (!r.document_id || r.provider !== 'piper' || r.voice !== TTS_MODEL.id || r.locale !== 'en-US' || !r.rate || !r.text_hash || !(r.duration_ms > 0) || !r.created_at || !r.opfs_path?.startsWith('audio/')) fail('MP3-005 ①: ' + JSON.stringify(r));
+    const exists = await page.evaluate(async (p) => { try { const [d, n] = p.split('/'); const root = await navigator.storage.getDirectory(); return (await (await (await root.getDirectoryHandle(d)).getFileHandle(n)).getFile()).size > 0; } catch { return false; } }, r.opfs_path);
+    if (!exists) fail('MP3-005 ②: 파일 없음 ' + r.opfs_path);
+  }
+  // 문장별 파일(MP3-002): ZIP, 파일 이름 규칙
+  mdlg = await openDocMp3();
+  await mdlg.getByRole('radio', { name: '문장별 파일' }).click();
+  await mdlg.getByRole('button', { name: '만들기' }).click();
+  const zipPath = await saveMp3();
+  const mz = await openZipBlob(new Blob([readFileSync(zipPath)]));
+  if (!zipPath.endsWith('.zip') || mz.names.length !== nSent || !/^The Gettysburg Address_0001_LJSpeech\.mp3$/.test(mz.names[0])) fail('MP3-002: ZIP ' + JSON.stringify(mz.names.slice(0, 3)));
+  // 단일 문장(MP3-002 ①) + 캐시 재사용(MP3-006): 새 레코드 없음
+  const recCount = async () => idb((db) => new Promise((res) => { db.transaction('audio').objectStore('audio').count().onsuccess = (e) => res(e.target.result); }));
+  const mp3Before = await recCount();
+  await page.locator('.reader .s').nth(1).click();
+  await page.getByRole('button', { name: 'MP3로 저장' }).click();
+  await page.getByRole('alertdialog').filter({ hasText: 'MP3 만들기' }).getByRole('button', { name: '만들기' }).click();
+  const onePath = await saveMp3();
+  if (!onePath.endsWith('/The Gettysburg Address_0002_LJSpeech.mp3')) fail('MP3-002 ②: 이름 ' + onePath);
+  if ((await recCount()) !== mp3Before) fail('MP3-006: 같은 조건에서 새 레코드');
+  const oi = probe(onePath);
+  if (oi && (Number(oi.sample_rate) < 22050 || oi.decodeErr)) fail('MP3-001 ①: 단일 ' + JSON.stringify(oi));
+  console.log('MP3: 범위', rangeRec.duration_ms, 'ms, ZIP', mz.names.length, '개');
 
   // ---------- S7 ② 기기 내 STT(SRS-ITF-006/007/011/016) ----------
   await page.goto(base + '#/settings');
@@ -1236,7 +1319,6 @@ try {
   await page.getByRole('button', { name: '닫기' }).click();
   await page.locator('#bk-last').filter({ hasText: '마지막 백업:' }).waitFor();
   // 백업 파일 구성(DAT-011 ①②): manifest 항목, 저장소 조각, 파일, 비밀 설정 없음
-  const { openZipBlob } = await import('../src/data/zip.js');
   const rbak = readFileSync(RBAK);
   const zipR = await openZipBlob(new Blob([rbak]));
   const mf = JSON.parse(await zipR.text('manifest.json'));

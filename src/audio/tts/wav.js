@@ -35,3 +35,30 @@ export function wavDurationMs(bytes) {
   const dataLen = v.getUint32(40, true);
   return Math.round((dataLen / 2 / rate) * 1000);
 }
+
+/**
+ * 16비트 PCM WAV → 모노 Int16 샘플(MP3 인코딩 입력). 청크를 차례로 찾아 읽고, 스테레오면 왼쪽 채널만 쓴다.
+ * @param {Uint8Array} bytes
+ * @returns {{ pcm: Int16Array, sampleRate: number }}
+ */
+export function wavToPcm16(bytes) {
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (bytes.length < 12 || v.getUint32(0, false) !== 0x52494646 || v.getUint32(8, false) !== 0x57415645) throw new Error('wav.format');
+  let o = 12, rate = 0, channels = 1, bits = 0;
+  while (o + 8 <= bytes.length) {
+    const id = v.getUint32(o, false);
+    const len = v.getUint32(o + 4, true);
+    if (id === 0x666d7420) { // 'fmt '
+      if (v.getUint16(o + 8, true) !== 1) throw new Error('wav.format');
+      channels = v.getUint16(o + 10, true); rate = v.getUint32(o + 12, true); bits = v.getUint16(o + 22, true);
+    } else if (id === 0x64617461) { // 'data'
+      if (bits !== 16 || !rate) throw new Error('wav.format');
+      const n = Math.floor(Math.min(len, bytes.length - o - 8) / 2 / channels);
+      const pcm = new Int16Array(n);
+      for (let i = 0; i < n; i++) pcm[i] = v.getInt16(o + 8 + i * 2 * channels, true);
+      return { pcm, sampleRate: rate };
+    }
+    o += 8 + len + (len & 1);
+  }
+  throw new Error('wav.format');
+}

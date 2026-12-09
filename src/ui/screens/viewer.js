@@ -18,6 +18,7 @@ import { icon } from '../components/icons.js';
 import { openSheet, toast, confirmDialog } from '../components/feedback.js';
 import { setViewerSelection } from '../selection.js';
 import { openRecitationEntry } from './recitationEntry.js';
+import { openMp3Dialog } from '../components/mp3Ui.js';
 import { attachWordPicker } from '../components/wordPick.js';
 import { openDictionaryForPick, openWordChooser } from '../components/dictPopup.js';
 import { wordTokens } from '../../words/index.js';
@@ -90,6 +91,7 @@ export async function renderViewer(main, documentId, focusSid) {
     selText,
     h('button', { class: 'btn', style: 'min-height: 36px; padding: 0 12px', onClick: () => playSelection() }, icon('play', 16), t('viewer.play')),
     h('button', { class: 'btn', style: 'min-height: 36px; padding: 0 12px', disabled: !pkg, onClick: () => openEntry() }, icon('recite', 16), t('viewer.recitation')),
+    h('button', { class: 'icon-btn', 'aria-label': t('mp3.title'), title: t('mp3.title'), onClick: () => makeMp3(sortedSelection()) }, icon('download', 20)),
     h('button', { class: 'icon-btn', 'aria-label': t('viewer.clear'), onClick: () => clearSelection() }, icon('close', 20)));
   const status = h('span', { class: 'sub' });
 
@@ -169,6 +171,13 @@ export async function renderViewer(main, documentId, focusSid) {
     if (pkg) openRecitationEntry({ pkg, title: doc.title, selectionCount: selection.size });
   }
 
+  /** 문장 위치(인덱스) 목록의 MP3를 만든다(SRS-MP3-002/003). */
+  function makeMp3(idxs) {
+    if (!idxs.length) return;
+    player.stop();
+    openMp3Dialog({ title: doc.title, documentId, sentences: idxs.map((k) => ({ id: sentences[k].id, text: sentences[k].text, seq: k + 1 })) });
+  }
+
   function clearSelection() { selection = new Set(); anchor = null; mode = 'normal'; paint(); }
 
   function selectRange(a, b) {
@@ -213,6 +222,7 @@ export async function renderViewer(main, documentId, focusSid) {
         { label: t('viewer.play'), icon: icon('play', 20), onSelect: () => playItems([i]) },
         { label: t('viewer.playFromHere'), icon: icon('next', 20), onSelect: () => { clearSelection(); playItems(sentences.map((_, k) => k).slice(i)); } },
         { label: t('viewer.lookup'), icon: icon('search', 20), onSelect: () => chooseWord(i) },
+        { label: t('viewer.mp3One'), icon: icon('download', 20), onSelect: () => makeMp3([i]) },
         { label: t('viewer.selectRange'), onSelect: () => { mode = 'range'; anchor = i; paint(); } },
         { label: t('viewer.selectMulti'), onSelect: () => { mode = 'multi'; paint(); } },
         { label: t('viewer.editStructure'), icon: icon('edit', 20), onSelect: () => { location.hash = `#/doc/${doc.id}/structure/${sentences[i].id}`; } },
@@ -570,6 +580,7 @@ export async function renderViewer(main, documentId, focusSid) {
       items: [
         { label: t('viewer.docInfo'), icon: icon('file', 20), onSelect: editInfo },
         { label: t('viewer.display'), icon: icon('settings', 20), onSelect: openDisplay },
+        { label: t('viewer.mp3All'), icon: icon('download', 20), onSelect: () => makeMp3(sentences.map((_, k) => k)) },
         { label: t(paged ? 'viewer.toScroll' : 'viewer.toPage'), onSelect: () => setMode(paged ? 'scroll' : 'page') },
         { label: t('viewer.editStructure'), icon: icon('edit', 20), onSelect: () => { location.hash = `#/doc/${doc.id}/structure`; } },
       ],

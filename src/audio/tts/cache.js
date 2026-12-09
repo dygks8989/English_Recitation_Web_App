@@ -31,14 +31,15 @@ export const dbAudioCache = {
    * @param {string} key
    * @param {Blob} blob
    * @param {{ text: string, provider: string, voice: string, locale: string, rate: number, format: string,
-   *           durationMs: number | null, sentenceId?: string, documentId?: string }} m
+   *           durationMs: number | null, sentenceId?: string, sentenceIds?: string[], documentId?: string }} m
+   *   sentenceIds: 범위 MP3의 문장 ID 목록(MP3-005)
    */
   async put(key, blob, m) {
     const id = newId();
     const file = await saveFile('audio', blob, { ownerType: 'audio', ownerId: id });
     const textHash = await cacheKey(m.text, { provider: '', voice: '', locale: '', rate: 0, format: '' });
     await put(STORES.audio, {
-      id, sentence_id: m.sentenceId || null, document_id: m.documentId || null, provider: m.provider, voice: m.voice,
+      id, sentence_id: m.sentenceId || null, ...(m.sentenceIds ? { sentence_ids: m.sentenceIds } : {}), document_id: m.documentId || null, provider: m.provider, voice: m.voice,
       locale: m.locale, rate: m.rate, format: m.format, cache_key: key, text_hash: textHash, file_id: file.id,
       opfs_path: file.opfs_path, size: file.size, duration_ms: m.durationMs, sha256: file.sha256, created_at: now(),
     });

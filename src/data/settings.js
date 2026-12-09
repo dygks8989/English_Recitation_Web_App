@@ -14,6 +14,9 @@ export const DEFAULTS = Object.freeze({
   'voice.rate': 1.0,
   'voice.volume': 1.0,
   'voice.gapMs': 300,
+  'voice.mp3Mode': 'each', // MP3 여러 문장: each(문장별 ZIP) | merge(하나로 합치기) (SRS-MP3-002/003)
+  'voice.mp3GapMs': 500, // 범위 MP3 문장 사이 무음 0~3,000ms
+  'voice.mp3Repeat': 1, // 범위 MP3 문장별 반복 1~10회
   'viewer.autoScroll': true,
   'viewer.mode': 'scroll', // scroll | page (SRS-VWR-001)
   'viewer.fontSize': 18, // 12~32px, 2px 단위 (SRS-VWR-010)
