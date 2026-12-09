@@ -1,0 +1,13 @@
+The data files in this package (@langle/en) are licensed under the
+Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0):
+https://creativecommons.org/licenses/by-sa/4.0/
+
+They are derived from:
+- EJDict-hand (https://github.com/kujirahand/EJDict). By kujirahand. License: public domain.
+- English Wiktionary, English entries (https://kaikki.org/dictionary/English/), extracted by wiktextract and published by kaikki.org. By the contributors to Wiktionary, listed in each page's history. License: CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).
+- Wiktionary:Frequency lists/TV/2006 (https://en.wiktionary.org/wiki/Wiktionary:Frequency_lists/TV/2006). By the contributors to Wiktionary, listed in each page's history. License: CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).
+- Leipzig Corpora Collection, English news 2024 (eng_news_2024_1M), word frequencies (https://wortschatz.uni-leipzig.de/en/download/English). By the Leipzig Corpora Collection, Leipzig University (D. Goldhahn, T. Eckart and U. Quasthoff, 2012: Building Large Monolingual Dictionaries at the Leipzig Corpora Collection: From 100 to 200 Languages, LREC 2012). License: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+- Wikidata (https://www.wikidata.org/), queried through QLever (https://qlever.dev/, University of Freiburg). By the contributors to Wikidata. License: CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/).
+- Universal Dependencies English Web Treebank (UD_English-EWT) (https://github.com/UniversalDependencies/UD_English-EWT). By The Board of Trustees of The Leland Stanford Junior University and the treebank's contributors (Silveira, Dozat, Manning, Schuster, Chi, Bauer, Connor, de Marneffe, Schneider, Bowman, Zhu, Galbraith), over the texts of the LDC English Web Treebank (LDC2012T13). License: CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).
+
+Changes from the sources: entries were selected, filtered and reformatted.

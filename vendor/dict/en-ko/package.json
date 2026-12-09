@@ -1,0 +1,19 @@
+{
+  "name": "@langle/en-ko",
+  "version": "2026.1208.0",
+  "description": "Korean meanings of English words and phrases, for the Langle browser extension",
+  "license": "CC-BY-SA-4.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/stkhat/langle.git"
+  },
+  "files": [
+    "capital.json",
+    "dict-1.json",
+    "dict-2.json",
+    "index.json"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
+}

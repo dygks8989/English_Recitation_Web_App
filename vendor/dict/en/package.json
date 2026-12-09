@@ -1,0 +1,27 @@
+{
+  "name": "@langle/en",
+  "version": "2026.1205.0",
+  "description": "English base forms, frequency ranks, IPA, parts of speech, vocabulary, phrase patterns, names, contractions and a part-of-speech tagger, for the Langle browser extension",
+  "license": "CC-BY-SA-4.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/stkhat/langle.git"
+  },
+  "files": [
+    "acronyms.json",
+    "capitals.json",
+    "contractions.json",
+    "freq.json",
+    "ipa.json",
+    "lemmas.json",
+    "names.json",
+    "phrases.json",
+    "pos.json",
+    "tagger.json",
+    "uppercase.json",
+    "vocab.json"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
+}

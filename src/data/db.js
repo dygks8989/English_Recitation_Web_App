@@ -4,7 +4,7 @@
  */
 
 export const DB_NAME = 'recitation';
-export const DB_VERSION = 5;
+export const DB_VERSION = 6;
 
 /** 저장소 이름 상수. 데이터 사전(SRS 5장) 엔터티와 1:1. */
 export const STORES = Object.freeze({
@@ -25,6 +25,12 @@ export const STORES = Object.freeze({
   quizResults: 'quiz_results',
   chapters: 'chapters',
   sentenceRevisions: 'sentence_revisions',
+  vocabulary: 'vocabulary',
+  vocabularyContexts: 'vocabulary_contexts',
+  vocabularyLabels: 'vocabulary_labels',
+  vocabularyLabelMap: 'vocabulary_label_map',
+  wordQuizResults: 'word_quiz_results',
+  dictCache: 'dict_cache',
 });
 
 /**
@@ -88,6 +94,23 @@ function upgrade(db, oldVersion, tx) {
     db.createObjectStore(STORES.chapters, { keyPath: 'id' }).createIndex('document_id', 'document_id');
     db.createObjectStore(STORES.sentenceRevisions, { keyPath: 'id' }).createIndex('sentence_id', 'sentence_id');
     if (oldVersion >= 1 && tx) migrateHeadingParagraphs(tx);
+  }
+  if (oldVersion < 6) {
+    // 단어장(SRS-WBK)·단어 문제 결과(SRS-WQZ-011)·사전 캐시(SRS-PRF-005).
+    const v = db.createObjectStore(STORES.vocabulary, { keyPath: 'id' });
+    v.createIndex('lemma', 'lemma', { unique: true });
+    v.createIndex('created_at', 'created_at');
+    const vc = db.createObjectStore(STORES.vocabularyContexts, { keyPath: 'id' });
+    vc.createIndex('vocabulary_id', 'vocabulary_id');
+    vc.createIndex('sentence_id', 'sentence_id');
+    db.createObjectStore(STORES.vocabularyLabels, { keyPath: 'id' }).createIndex('name', 'name', { unique: true });
+    const lm = db.createObjectStore(STORES.vocabularyLabelMap, { keyPath: ['vocabulary_id', 'label_id'] });
+    lm.createIndex('vocabulary_id', 'vocabulary_id');
+    lm.createIndex('label_id', 'label_id');
+    const wr = db.createObjectStore(STORES.wordQuizResults, { keyPath: 'id' });
+    wr.createIndex('vocabulary_id', 'vocabulary_id');
+    wr.createIndex('created_at', 'created_at');
+    db.createObjectStore(STORES.dictCache, { keyPath: 'key' });
   }
 }
 

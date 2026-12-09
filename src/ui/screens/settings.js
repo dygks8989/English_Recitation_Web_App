@@ -9,6 +9,8 @@ import { getTTSProvider, listSTTProviders } from '../../audio/index.js';
 import { THEME_PRESETS, computeTheme } from '../theme.js';
 import { appBar } from '../components/shell.js';
 import { icon } from '../components/icons.js';
+import { toast } from '../components/feedback.js';
+import { dictCacheCount, clearDictCache } from '../../words/index.js';
 
 const LOCALES = ['en-US', 'en-GB', 'en-AU'];
 
@@ -126,8 +128,16 @@ export async function renderSettings(main) {
       h('select', { id: 'set-maxfile', class: 'select', onChange: (e) => setSetting('document.maxFileMB', Number(e.target.value)) },
         [5, 10, 15, 20, 25, 30, 35, 40, 45, 50].map((n) => h('option', { value: n, selected: n === Number(getSetting('document.maxFileMB')) }, t('settings.mb', { n }))))));
 
+  // ---------- 사전(SRS-ITF-012, SRS-PRF-005 ③) ----------
+  const cacheN = await dictCacheCount().catch(() => 0);
+  const dictGroup = group('settings.dictionary', 'dictionary', rerender,
+    toggle('dictionary.online', 'settings.dictOnline', t('settings.dictOnlineHint')),
+    h('div', { class: 'row' }, h('span', { class: 'small', style: 'flex: 1' }, t('settings.dictCache', { n: cacheN })),
+      h('button', { class: 'btn', style: 'min-height: 36px', disabled: !cacheN, onClick: async () => { await clearDictCache(); toast(t('settings.dictCacheCleared')); rerender(); } }, t('settings.dictCacheClear'))),
+    h('p', { class: 'small muted', style: 'margin: 0' }, t('settings.dictSource')));
+
   main.replaceChildren(
     appBar({ title: t('settings.title'), root: true, actions: [h('span', { class: 'status-dot', style: 'padding-right: 8px' }, t('settings.autosave'))] }),
-    h('div', { class: 'page' }, display, voice, viewer, learning, docGroup, h('p', { class: 'small muted', style: 'margin: 0' }, t('settings.more'))),
+    h('div', { class: 'page' }, display, voice, viewer, learning, docGroup, dictGroup, h('p', { class: 'small muted', style: 'margin: 0' }, t('settings.more'))),
   );
 }

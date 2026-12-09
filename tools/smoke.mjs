@@ -1,7 +1,8 @@
 // 브라우저 스모크 시험: 서버 기동 → 문서 등록 → 뷰어 → 설정(다크 모드) → 새로고침 후 유지 확인
 // → 암송 콘텐츠 편집·학습(S2) → 쓰기·말하기 암송 평가(S3, 가짜 마이크·가짜 음성 인식)
 // → 빈칸 채우기 단계(⑨)·퀴즈 자동 생성 → 풀이 → 결과(S4)
-// → 파일 등록(S5: DOCX·PDF·HWPX·미지원 형식, 미리보기 선택, 중복 확인, 공유 수신).
+// → 파일 등록(S5: DOCX·PDF·HWPX·미지원 형식, 미리보기 선택, 중복 확인, 공유 수신)
+// → 사전·숙어 검색(S6: 더블클릭·끌기·문장 메뉴, 온라인 사전은 가짜 응답).
 // 사용: node tools/smoke.mjs [스크린샷 폴더]
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -29,7 +30,17 @@ const browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream',
 try {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   page.on('pageerror', (e) => errors.push(String(e)));
-  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  // 온라인 사전의 404·차단 응답은 의도한 것이므로 콘솔 오류에서 뺀다.
+  page.on('console', (m) => { if (m.type() === 'error' && !m.location().url?.includes('dictionaryapi')) errors.push(m.text()); });
+  // 온라인 사전(Free Dictionary API) 가짜 응답: endure = 예문 포함, window.__dictDown이면 네트워크 실패, 그 밖은 404.
+  let dictDown = false;
+  await page.route('https://api.dictionaryapi.dev/**', (route) => {
+    const w = decodeURIComponent(route.request().url().split('/').pop());
+    if (dictDown) return route.abort('internetdisconnected');
+    if (w === 'endure') return route.fulfill({ json: [{ word: 'endure', phonetic: '/ɪnˈdjʊə/', meanings: [{ partOfSpeech: 'verb', definitions: [
+      { definition: 'To continue in existence; to last.', example: 'Can a nation so conceived long endure?' }, { definition: 'To tolerate or put up with something unpleasant.' }] }] }] });
+    return route.fulfill({ status: 404, json: { title: 'No Definitions Found' } });
+  });
   // 음성 엔진을 가짜로 바꿔 재생 흐름만 확인한다(헤드리스에는 음성이 없다).
   await page.addInitScript(() => {
     window.__spoken = [];
@@ -637,6 +648,82 @@ try {
   await page.goto(base + '#/register/shared');
   await page.getByRole('heading', { name: /shared\.txt/ }).waitFor();
   await page.getByText('등록하면 문단 1 · 문장 2').waitFor();
+
+  // ---------- S6 ① 사전·숙어 검색 ----------
+  const gid = await idb((db) => new Promise((res) => {
+    db.transaction('documents').objectStore('documents').getAll().onsuccess = (e) => res(e.target.result.find((d) => d.title === 'The Gettysburg Address').id);
+  }));
+  await page.goto(base + `#/doc/${gid}`);
+  await page.locator('.reader .s').first().waitFor();
+  const wordAt = (n, w) => page.locator('.reader .s').nth(n).evaluate((el, w) => {
+    const tn = el.firstChild; const i = el.textContent.indexOf(w); const r = document.createRange(); r.setStart(tn, i); r.setEnd(tn, i + w.length);
+    const b = r.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  }, w);
+  // 1) 더블클릭(PC) → 원형 복원(brought → bring), 품사 한국어, 문맥 문장 강조, 문장 메뉴는 열리지 않음
+  let pt = await wordAt(0, 'brought');
+  await page.mouse.dblclick(pt.x, pt.y);
+  const dsheet = page.locator('.dict-sheet');
+  await dsheet.locator('.dict-term h2', { hasText: /^bring$/ }).waitFor();
+  await dsheet.locator('.pos-group h4', { hasText: '동사' }).first().waitFor();
+  if ((await dsheet.locator('.dict-context mark').innerText()) !== 'brought') fail('DIC-006: 문맥 강조');
+  await page.waitForTimeout(350);
+  if (await page.locator('.sheet:not(.dict-sheet)').count()) fail('DIC-001: 더블클릭에 문장 메뉴가 열림');
+  await page.keyboard.press('Escape');
+  // 2) 끌기(2단어) → 숙어(brought forth → bring forth)
+  pt = await wordAt(0, 'brought');
+  const pt2 = await wordAt(0, 'forth');
+  await page.mouse.move(pt.x, pt.y); await page.mouse.down(); await page.mouse.move(pt2.x, pt2.y, { steps: 5 }); await page.mouse.up();
+  await dsheet.locator('.dict-term h2', { hasText: 'bring forth' }).waitFor();
+  await dsheet.locator('.chip', { hasText: '숙어' }).waitFor();
+  await page.screenshot({ path: `${OUT}/32-dict-idiom.png` });
+  await page.keyboard.press('Escape');
+  // 3) 문장 메뉴 "단어 찾기" → endure: 내장 한국어 뜻 + 온라인 영영 풀이·예문
+  await page.locator('.reader .s').nth(1).click();
+  await page.getByRole('dialog').getByRole('button', { name: '단어 찾기' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'endure', exact: true }).click();
+  await dsheet.locator('.dict-term h2', { hasText: 'endure' }).waitFor();
+  await dsheet.locator('.dict-online summary').click();
+  await dsheet.locator('.dict-online .ex', { hasText: 'Can a nation so conceived long endure?' }).waitFor();
+  await page.screenshot({ path: `${OUT}/33-dict-word.png` });
+  await page.keyboard.press('Escape');
+  // 4) 구(비숙어) → 직역(단어별 첫 뜻) + 단어별 뜻 → 단어 탭 이동 → 뒤로
+  await page.locator('.reader .s').nth(1).click();
+  await page.getByRole('dialog').getByRole('button', { name: '단어 찾기' }).click();
+  await page.getByRole('dialog').getByText('구 선택(2~5단어)').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'great', exact: true }).first().click();
+  await page.getByRole('dialog').getByRole('button', { name: 'war', exact: true }).first().click();
+  await dsheet.locator('.chip', { hasText: '직역' }).waitFor();
+  if ((await dsheet.locator('.dict-words li').count()) !== 3) fail('DIC-008: 단어별 뜻 목록');
+  await dsheet.locator('.dict-words button', { hasText: 'civil' }).click();
+  await dsheet.locator('.dict-term h2', { hasText: 'civil' }).waitFor();
+  await dsheet.getByRole('button', { name: '뒤로' }).click();
+  await dsheet.locator('.chip', { hasText: '직역' }).waitFor();
+  await page.keyboard.press('Escape');
+  // 5) 검색 실패(E-DIC-002) → 다시 시도 → 결과 없음(E-DIC-001) + 유사 단어 → 이동
+  await page.goto(base + '#/register');
+  await page.locator('#reg-text').fill('The qwzlt nation was liberti.');
+  await page.locator('#reg-title').fill('Dict test');
+  await page.getByRole('button', { name: '등록', exact: true }).click();
+  await page.locator('.reader .s').first().waitFor();
+  dictDown = true;
+  pt = await wordAt(0, 'qwzlt');
+  await page.mouse.dblclick(pt.x, pt.y);
+  await dsheet.getByText('사전 검색에 실패했습니다 (E-DIC-002)').waitFor();
+  dictDown = false;
+  await dsheet.getByRole('button', { name: '다시 시도' }).click();
+  await dsheet.getByText('검색 결과가 없습니다 (E-DIC-001)').waitFor();
+  await page.keyboard.press('Escape');
+  pt = await wordAt(0, 'liberti');
+  await page.mouse.dblclick(pt.x, pt.y);
+  await dsheet.getByText('검색 결과가 없습니다 (E-DIC-001)').waitFor();
+  await dsheet.locator('.dict-problem').getByRole('button', { name: 'liberty' }).waitFor();
+  await page.screenshot({ path: `${OUT}/34-dict-notfound.png` });
+  await dsheet.locator('.dict-problem').getByRole('button', { name: 'liberty' }).click();
+  await dsheet.locator('.dict-term h2', { hasText: 'liberty' }).waitFor();
+  await page.keyboard.press('Escape');
+  // 온라인 결과 캐시(30일): endure 1건 이상 저장
+  const cached = await idb((db) => new Promise((res) => { db.transaction('dict_cache').objectStore('dict_cache').getAll().onsuccess = (e) => res(e.target.result.map((x) => x.key)); }));
+  if (!cached.includes('freedictionary:endure')) fail('PRF-005: 사전 캐시 ' + JSON.stringify(cached));
 
   if (errors.length) fail('콘솔 오류: ' + errors.join('\n'));
   console.log('SMOKE OK', { spoken: spoken.length });

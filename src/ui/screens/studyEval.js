@@ -19,6 +19,8 @@ import { EvalSession } from '../../learning/index.js';
 import { icon } from '../components/icons.js';
 import { toast } from '../components/feedback.js';
 import { blankSentence } from '../components/blankSentence.js';
+import { attachWordPicker } from '../components/wordPick.js';
+import { openDictionaryForPick } from '../components/dictPopup.js';
 
 /** 오류 유형 표시(색은 CSS에서 테마와 무관하게 고정, SRS-USA-006 ④). */
 const MARK = { miss: '−', extra: '+', spell: '~', order: '⇄' };
@@ -129,6 +131,17 @@ export function mountEval(p) {
   const maxMs = Math.round(Number(getSetting('learning.maxRecordSec')) * 1000);
 
   const stt = () => getSTTProvider(getSetting('learning.sttProvider'));
+
+  // 결과 화면의 원문 단어 검색(SRS-DIC-001): .lookup-s 문장에서 길게 누르기·더블클릭·끌기
+  const picker = attachWordPicker(host, {
+    selector: '.lookup-s',
+    onPick: (pick) => openDictionaryForPick(pick, { sentenceId: pick.el.dataset.sid }),
+  });
+  /** 결과 아래 원문(단어 검색 대상). */
+  const lookupCard = (sentences) => h('section', { class: 'card result-card lookup-card', 'aria-labelledby': 'res-orig' },
+    h('h2', { id: 'res-orig', class: 'result-label' }, t('eval.originalLookup')),
+    sentences.map((s) => h('p', { class: 'lookup-s', lang: 'en', dataset: { sid: s.id } }, s.text)),
+    h('p', { class: 'small muted', style: 'margin: 0' }, t('eval.lookupHint')));
 
   // ---------- 음성 ----------
   const stopAudio = () => { tts?.cancel(); tts = null; if (audio) { audio.pause(); audio = null; } };
@@ -293,7 +306,8 @@ export function mountEval(p) {
     return blankViews.map((v, k) => h('div', { class: 'blank-item' },
       v.el,
       res ? h('div', { class: 'small muted' }, t('blank.sentenceRate', { rate: res.sentences[k].rate, ok: res.sentences[k].correct, total: res.sentences[k].total })) : null,
-      res ? h('p', { class: 'blank-original', lang: 'en' }, h('span', { class: 'small muted', lang: 'ko' }, t('blank.original'), ' '), p.sentences[idxs[k]].text) : null));
+      res ? h('p', { class: 'blank-original', lang: 'en' }, h('span', { class: 'small muted', lang: 'ko' }, t('blank.original'), ' '),
+        h('span', { class: 'lookup-s', dataset: { sid: p.sentences[idxs[k]].id } }, p.sentences[idxs[k]].text)) : null));
   }
   function requestHint() {
     p.onActivity();
@@ -476,6 +490,7 @@ export function mountEval(p) {
       kind === 'speak' ? h('section', { class: 'card result-card', 'aria-labelledby': 'res-pron' },
         h('h2', { id: 'res-pron', class: 'result-label' }, t('eval.pron')),
         pron ? null : h('p', { class: 'small muted', style: 'margin: 0' }, t('eval.pronOff'))) : null,
+      lookupCard(session.targets),
       h('div', { class: 'eval-actions' },
         !practice && !perfect || (practice && session.hasErrors) ? h('label', { class: 'toggle small' }, t('eval.blanks'),
           h('input', { type: 'checkbox', checked: practiceBlanks, onChange: (e) => { practiceBlanks = e.target.checked; } })) : null,
@@ -527,6 +542,7 @@ export function mountEval(p) {
     if (disposed) return;
     disposed = true;
     document.removeEventListener('keydown', onKey);
+    picker.dispose();
     stopAudio();
     sttSession?.abort();
     recorder?.release();

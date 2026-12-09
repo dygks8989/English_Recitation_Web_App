@@ -1,0 +1,59 @@
+/**
+ * words 모듈 공개 인터페이스: 사전·숙어 검색(SRS-DIC), 단어장(SRS-WBK), 단어 학습(SRS-WQZ).
+ * 다른 모듈은 이 파일만 import한다(SRS-SYS-009).
+ */
+import { STORES, transaction, promisify, get, put, getSetting } from '../data/index.js';
+import { DictData } from './data.js';
+import { createBundledDictionary } from './bundled.js';
+import { createFreeDictionary } from './freeDictionary.js';
+import { createDictionaryService } from './lookup.js';
+import { registerDictionaryProvider, getDictionaryProvider, getTranslationProvider } from './provider.js';
+
+export { wordTokens, normalizeWord, lemmaCandidates, phraseCandidates, suffixCandidates } from './lemma.js';
+export { POS_KEYS, normalizePos, DictError, DICT_TIMEOUT_MS, registerDictionaryProvider, registerTranslationProvider,
+  getTranslationProvider, listDictionaryProviders } from './provider.js';
+export { DictData } from './data.js';
+export { createBundledDictionary } from './bundled.js';
+export { createFreeDictionary, parseFreeDictionary } from './freeDictionary.js';
+export { createDictionaryService, editDistance, firstMeaning, DICT_CACHE_DAYS, SUGGEST_MAX, SUGGEST_MAX_DISTANCE, PHRASE_MIN, PHRASE_MAX } from './lookup.js';
+
+/** IndexedDB 사전 캐시(dict_cache). */
+const dbCache = {
+  get: (key) => get(STORES.dictCache, key),
+  put: (key, value) => put(STORES.dictCache, { key, ...value }),
+};
+
+/** @type {ReturnType<typeof createDictionaryService> | null} */
+let service = null;
+
+/**
+ * 앱 사전 서비스(내장 사전 + 온라인 보강 + 캐시). 처음 부를 때 공급자를 등록한다.
+ */
+export function getDictionary() {
+  if (!service) {
+    const data = new DictData();
+    registerDictionaryProvider(createBundledDictionary(data));
+    registerDictionaryProvider(createFreeDictionary());
+    service = createDictionaryService({
+      bundled: /** @type {any} */ (getDictionaryProvider('bundled')),
+      online: getDictionaryProvider('freedictionary'),
+      cache: dbCache,
+      onlineEnabled: () => !!getSetting('dictionary.online'),
+      getTranslator: getTranslationProvider,
+      wordKeys: () => data.wordKeys(),
+      rank: () => data.rank(),
+    });
+  }
+  return service;
+}
+
+/** 사전 캐시 건수(SRS-PRF-005 ③). */
+export async function dictCacheCount() {
+  return transaction([STORES.dictCache], 'readonly', (tx) => promisify(tx.objectStore(STORES.dictCache).count()));
+}
+
+/** 사전 캐시 비우기(메모리 포함). */
+export async function clearDictCache() {
+  await transaction([STORES.dictCache], 'readwrite', (tx) => promisify(tx.objectStore(STORES.dictCache).clear()));
+  service?.clearMemory();
+}

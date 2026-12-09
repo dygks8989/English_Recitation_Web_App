@@ -1,0 +1,264 @@
+/**
+ * 사전 팝업(SRS-DIC-002~008, SRS-ITF-014).
+ * 상단에 문맥 문장(선택 구간 강조), 표제어·발음 기호·발음 듣기, 품사별 번호 매긴 한국어 뜻(10개 초과는 더보기),
+ * 온라인 보강 영영 풀이·예문(의미별 최대 3개), 구는 숙어/직역 + 단어별 뜻 목록(탭하면 그 단어 검색).
+ * 결과 없음(E-DIC-001)·검색 실패(E-DIC-002)는 구분해 안내하고 유사 단어를 제안한다.
+ * 팝업 안 이동(유사 단어·단어별 뜻·구간 숙어)은 내부 기록으로 "뒤로" 돌아갈 수 있다.
+ */
+import { h } from '../../core/dom.js';
+import { t } from '../../core/i18n.js';
+import { getSetting } from '../../data/index.js';
+import { getTTSProvider } from '../../audio/index.js';
+import { getDictionary, POS_KEYS, PHRASE_MIN } from '../../words/index.js';
+import { icon } from './icons.js';
+import { clearPick } from './wordPick.js';
+
+/** 한 번에 보이는 뜻 수(SRS-DIC-007: 10개 초과는 더보기). */
+export const SENSE_LIMIT = 10;
+/** 의미별 예문 수(SRS-DIC-005). */
+export const EXAMPLE_LIMIT = 3;
+
+/**
+ * @typedef {{ kind: 'word', surface: string, lemma?: string } | { kind: 'phrase', words: string[] }} DictQuery
+ * @typedef {{ text: string, start: number, end: number }} DictContext 문맥 문장과 강조 구간(글자 위치)
+ * @typedef {{
+ *   context?: DictContext,
+ *   sentenceId?: string,
+ *   actions?: (res: any, query: DictQuery) => Node | null,
+ *   onManual?: (term: string) => void,
+ * }} DictPopupOptions
+ *   actions: 결과 머리에 붙일 버튼(즐겨찾기 등), onManual: 결과 없음·실패 시 "직접 등록"
+ */
+
+/** 단어 발음 듣기. */
+function speakTerm(term) {
+  const p = getTTSProvider(getSetting('voice.provider'));
+  p?.speak(term, { locale: getSetting('voice.locale'), voiceId: getSetting('voice.voiceName') || undefined, rate: getSetting('voice.rate'), volume: getSetting('voice.volume') });
+}
+
+/** 품사 순서대로 묶는다(SRS-DIC-007). */
+function groupByPos(senses) {
+  const groups = new Map();
+  for (const s of senses) {
+    if (!groups.has(s.pos)) groups.set(s.pos, []);
+    groups.get(s.pos).push(s);
+  }
+  return [...groups.entries()].sort((a, b) => POS_KEYS.indexOf(a[0]) - POS_KEYS.indexOf(b[0]));
+}
+
+/**
+ * 품사별 번호 뜻 목록. mode 'ko': 한국어 뜻 + 영어 풀이(작게), 'en': 영어 풀이 + 예문.
+ * @param {any[]} senses
+ * @param {'ko'|'en'} mode
+ */
+export function senseList(senses, mode) {
+  const list = mode === 'ko' ? senses.filter((s) => s.ko) : senses.filter((s) => s.en);
+  const wrap = h('div', { class: 'senses' });
+  let expanded = false;
+  const paint = () => {
+    let shown = 0;
+    const parts = [];
+    for (const [pos, ss] of groupByPos(list)) {
+      const items = [];
+      for (const s of ss) {
+        if (!expanded && shown >= SENSE_LIMIT) break;
+        shown++;
+        items.push(h('li', null,
+          mode === 'ko'
+            ? [h('span', { class: 'ko' }, s.ko), s.machine ? h('span', { class: 'chip warn small-chip' }, t('dict.machine')) : null,
+              s.en ? h('span', { class: 'en', lang: 'en' }, s.en) : null]
+            : [s.ko ? [h('span', { class: 'ko' }, s.ko), s.machine ? h('span', { class: 'chip warn small-chip' }, t('dict.machine')) : null] : null,
+              h('span', { class: mode === 'en' && !s.ko ? 'def' : 'en', lang: 'en' }, s.en),
+              s.examples.slice(0, EXAMPLE_LIMIT).map((x) => h('span', { class: 'ex', lang: 'en' }, x))]));
+      }
+      if (items.length) parts.push(h('section', { class: 'pos-group' }, h('h4', null, t(`dict.pos.${pos}`)), h('ol', null, items)));
+    }
+    const more = !expanded && list.length > SENSE_LIMIT
+      ? h('button', { class: 'btn ghost more', onClick: () => { expanded = true; paint(); } }, t('dict.more', { n: list.length - SENSE_LIMIT })) : null;
+    wrap.replaceChildren(...parts, ...(more ? [more] : []));
+  };
+  paint();
+  return wrap;
+}
+
+/** 출처 표시(CC BY-SA 저작자 표시, AI 작성 뜻 구분). */
+function sourceNote(entry, online) {
+  const parts = [];
+  if (entry) parts.push(t(entry.source === 'bundled:ai' ? 'dict.sourceAi' : 'dict.sourceBundled'));
+  if (online) parts.push(t('dict.sourceOnline'));
+  return parts.length ? h('p', { class: 'dict-source small muted' }, parts.join(' · ')) : null;
+}
+
+/**
+ * 사전 팝업을 연다.
+ * @param {DictQuery} query
+ * @param {DictPopupOptions} [opt]
+ * @returns {() => void} 닫기
+ */
+export function openDictionary(query, opt = {}) {
+  const prevFocus = document.activeElement;
+  /** @type {DictQuery[]} */
+  const stack = [];
+  let current = query;
+  let ctl = new AbortController();
+  const body = h('div', { class: 'dict-body', 'aria-live': 'polite' });
+  const backBtn = h('button', { class: 'icon-btn sm', 'aria-label': t('common.back'), hidden: true, onClick: () => back() }, icon('back', 20));
+  const closeBtn = h('button', { class: 'icon-btn sm', 'aria-label': t('common.close'), onClick: () => close() }, icon('close', 20));
+  const ctxEl = opt.context ? h('blockquote', { class: 'dict-context', lang: 'en', 'aria-label': t('dict.context') },
+    opt.context.text.slice(0, opt.context.start), h('mark', null, opt.context.text.slice(opt.context.start, opt.context.end)), opt.context.text.slice(opt.context.end)) : null;
+  const sheet = h('div', { class: 'sheet dict-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('dict.title'), tabindex: '-1' },
+    h('div', { class: 'dict-top' }, backBtn, h('span', { class: 'small muted', style: 'flex: 1' }, t('dict.title')), closeBtn),
+    ctxEl, body);
+  const scrim = h('div', { class: 'sheet-scrim', onClick: (e) => { if (e.target === scrim) close(); } }, sheet);
+  const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+
+  function close() {
+    ctl.abort();
+    scrim.remove();
+    document.removeEventListener('keydown', onKey, true);
+    clearPick();
+    /** @type {any} */ (prevFocus)?.focus?.({ preventScroll: true });
+  }
+  function go(q) { stack.push(current); current = q; run(); }
+  function back() { if (stack.length) { current = /** @type {DictQuery} */ (stack.pop()); run(); } }
+
+  /** 머리: 표제어·발음 기호·발음 듣기·추가 버튼. */
+  function head(term, phonetic, res, badge) {
+    return h('div', { class: 'dict-head' },
+      h('div', { class: 'dict-term' },
+        h('h2', { lang: 'en' }, term),
+        badge || null,
+        phonetic ? h('span', { class: 'phon', lang: 'en' }, phonetic) : null),
+      h('button', { class: 'icon-btn', 'aria-label': t('dict.speak', { term }), onClick: () => speakTerm(term) }, icon('volume', 22)),
+      opt.actions?.(res, current) || null);
+  }
+
+  /** 결과 없음·실패 안내(SRS-ITF-014). */
+  function problem(res, term) {
+    const code = res.status === 'failed' ? 'E-DIC-002' : 'E-DIC-001';
+    return h('div', { class: 'dict-problem' },
+      h('div', { class: 'error-box', role: 'alert' },
+        h('strong', null, t(`dict.err.${code}`)),
+        h('div', null, t(`dict.cause.${code}`)),
+        h('div', null, t(`dict.action.${code}`))),
+      res.suggestions?.length ? h('div', { class: 'field' }, h('span', { class: 'label' }, t('dict.suggest')),
+        h('div', { class: 'chip-row' }, res.suggestions.map((w) => h('button', { class: 'toggle-chip', lang: 'en', onClick: () => go({ kind: 'word', surface: w }) }, w)))) : null,
+      h('div', { class: 'row' },
+        res.status === 'failed' ? h('button', { class: 'btn', onClick: () => run() }, t('dict.retry')) : null,
+        opt.onManual ? h('button', { class: 'btn', onClick: () => { close(); opt.onManual?.(term); } }, t('dict.manual')) : null));
+  }
+
+  function renderWord(res) {
+    const e = res.entry, o = res.online;
+    const term = e?.term || res.lemma;
+    const out = [head(term, res.phonetic, res, null)];
+    // 원형 복원 안내와 다른 후보(running → run · running)
+    if (res.candidates.length > 1 || (e && e.term.toLowerCase() !== String(res.query).toLowerCase().replace(/[^a-z'-]/g, ''))) {
+      out.push(h('div', { class: 'chip-row dict-forms' },
+        h('span', { class: 'small muted' }, t('dict.forms', { query: res.query })),
+        res.candidates.map((c) => h('button', { class: 'toggle-chip', lang: 'en', 'aria-pressed': String(c === term.toLowerCase() || c === term),
+          onClick: () => { if (c !== term) { current = { kind: 'word', surface: res.query, lemma: c }; run(); } } }, c))));
+    }
+    if (res.status !== 'ok') { out.push(problem(res, term)); return out; }
+    if (e) out.push(senseList(e.senses, 'ko'));
+    else out.push(h('p', { class: 'note' }, t(o?.senses.some((s) => s.ko) ? 'dict.machineOnly' : 'dict.noKorean')));
+    if (o?.senses.length) out.push(h('details', { class: 'dict-online', open: !e },
+      h('summary', null, t('dict.online')), senseList(o.senses, 'en')));
+    out.push(sourceNote(e, o));
+    return out;
+  }
+
+  function renderPhrase(res) {
+    if (res.idiom) {
+      return [head(res.idiom.term, res.idiom.phonetic, res, h('span', { class: 'chip ok' }, t('dict.idiom'))),
+        senseList(res.idiom.senses, 'ko'), sourceNote(res.idiom, null)];
+    }
+    const out = [head(res.query, '', res, h('span', { class: 'chip plain' }, t('dict.literal')))];
+    out.push(h('p', { class: 'dict-literal' }, res.literal.text, res.literal.machine ? h('span', { class: 'chip warn small-chip' }, t('dict.machine')) : null));
+    if (res.inner) {
+      const e = res.inner.entry;
+      out.push(h('button', { class: 'dict-inner', onClick: () => go({ kind: 'phrase', words: res.words.slice(res.inner.start, res.inner.end) }) },
+        h('span', { class: 'chip ok' }, t('dict.idiom')), h('strong', { lang: 'en' }, e.term),
+        h('span', { class: 'muted' }, e.senses.find((s) => s.ko)?.ko || ''), icon('chevron', 16)));
+    }
+    out.push(h('div', { class: 'field' }, h('span', { class: 'label' }, t('dict.wordList')),
+      h('ul', { class: 'dict-words' }, res.wordList.map((w) => h('li', null, h('button', { onClick: () => go({ kind: 'word', surface: w.surface }) },
+        h('strong', { lang: 'en' }, w.surface), w.lemma !== w.surface.toLowerCase() ? h('span', { class: 'muted small', lang: 'en' }, ` (${w.lemma})`) : null,
+        h('span', { class: 'mean' }, w.meaning || t('dict.noMeaning')), icon('chevron', 16)))))));
+    return out;
+  }
+
+  async function run() {
+    ctl.abort();
+    ctl = new AbortController();
+    const signal = ctl.signal;
+    backBtn.hidden = !stack.length;
+    body.replaceChildren(h('p', { class: 'muted' }, t('dict.loading')));
+    const dict = getDictionary();
+    try {
+      const res = current.kind === 'phrase' && current.words.length >= PHRASE_MIN
+        ? await dict.lookupPhrase(current.words, { signal })
+        : await dict.lookupWord(current.kind === 'word' ? current.surface : current.words[0], { signal, lemma: current.kind === 'word' ? current.lemma : undefined });
+      if (signal.aborted) return;
+      body.replaceChildren(...(res.type === 'phrase' ? renderPhrase(res) : renderWord(res)));
+    } catch (err) {
+      if (signal.aborted) return;
+      console.error(err);
+      const term = current.kind === 'word' ? current.surface : current.words.join(' ');
+      body.replaceChildren(problem({ status: 'failed', suggestions: [] }, term));
+    }
+  }
+
+  document.body.append(scrim);
+  document.addEventListener('keydown', onKey, true);
+  sheet.focus();
+  run();
+  return close;
+}
+
+/**
+ * 키보드·보조기기용 단어 고르기(SRS-DIC-001 대체 경로): 문장 단어를 칩으로 보여 주고,
+ * 탭하면 그 단어를, "구 선택"을 켜면 시작·끝 두 단어를 골라 구를 검색한다.
+ * @param {string} text 문장
+ * @param {(from: number, to: number, tokens: { text: string, start: number, end: number }[]) => void} onPick
+ * @param {{ text: string, start: number, end: number }[]} tokens
+ */
+export function openWordChooser(text, tokens, onPick) {
+  let phrase = false;
+  let first = -1;
+  const close = () => { scrim.remove(); document.removeEventListener('keydown', onKey, true); };
+  const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+  const hint = h('p', { class: 'small muted sheet-sub' }, t('dict.chooseHint'));
+  const chips = h('div', { class: 'chip-row word-chooser', lang: 'en' });
+  const paint = () => {
+    hint.textContent = t(phrase ? (first < 0 ? 'dict.choosePhraseStart' : 'dict.choosePhraseEnd') : 'dict.chooseHint');
+    chips.replaceChildren(...tokens.map((tk, i) => h('button', { class: 'toggle-chip', 'aria-pressed': String(i === first), onClick: () => {
+      if (!phrase) { close(); onPick(i, i, tokens); return; }
+      if (first < 0) { first = i; paint(); return; }
+      const a = Math.min(first, i), b = Math.max(first, i);
+      close();
+      onPick(a, Math.min(b, a + 4), tokens);
+    } }, tk.text)));
+  };
+  const toggle = h('label', { class: 'toggle' }, t('dict.phraseMode'),
+    h('input', { type: 'checkbox', onChange: (e) => { phrase = e.currentTarget.checked; first = -1; paint(); } }));
+  const sheet = h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('dict.lookupWord') },
+    h('h2', null, t('dict.lookupWord')), hint, chips, toggle, h('button', { class: 'sheet-item muted', onClick: close }, t('common.cancel')));
+  const scrim = h('div', { class: 'sheet-scrim', onClick: (e) => { if (e.target === scrim) close(); } }, sheet);
+  paint();
+  document.body.append(scrim);
+  document.addEventListener('keydown', onKey, true);
+  /** @type {HTMLElement | null} */ (chips.querySelector('button'))?.focus();
+  return close;
+}
+
+/**
+ * 선택 결과(WordPick)로 사전 팝업을 연다: 1단어 = 단어 검색, 2~5단어 = 구 검색.
+ * @param {{ text: string, tokens: { text: string, start: number, end: number }[], from: number, to: number }} pick
+ * @param {DictPopupOptions} [opt]
+ */
+export function openDictionaryForPick(pick, opt = {}) {
+  const words = pick.tokens.slice(pick.from, pick.to + 1).map((x) => x.text);
+  const context = { text: pick.text, start: pick.tokens[pick.from].start, end: pick.tokens[pick.to].end };
+  return openDictionary(words.length > 1 ? { kind: 'phrase', words } : { kind: 'word', surface: words[0] }, { context, ...opt });
+}

@@ -4,6 +4,8 @@
  * 키보드: Space 재생/일시정지, ←/→ 이전·다음 문장(페이지 모드에서는 이전·다음 쪽), Esc 선택 해제→정지,
  *         문장에서 Enter=선택, Shift+↑/↓ 범위 확장, Ctrl+F 검색.
  * 목차(장·절 3단계, 접기/펼치기, 현재 장·절 강조), 문서 내 검색, 스크롤/페이지 모드, 원문 표시 설정, 문서 정보 수정.
+ * 단어 검색(SRS-DIC-001/008): 단어 길게 누르기·더블클릭 = 단어, 길게 누른 뒤 끌기·마우스 끌기 = 구, 문장 메뉴 "단어 찾기".
+ * 마우스 단일 클릭의 선택·문장 메뉴는 더블클릭과 구분하려고 260ms 늦게 처리한다.
  */
 import { h } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
@@ -16,6 +18,9 @@ import { icon } from '../components/icons.js';
 import { openSheet, toast, confirmDialog } from '../components/feedback.js';
 import { setViewerSelection } from '../selection.js';
 import { openRecitationEntry } from './recitationEntry.js';
+import { attachWordPicker } from '../components/wordPick.js';
+import { openDictionaryForPick, openWordChooser } from '../components/dictPopup.js';
+import { wordTokens } from '../../words/index.js';
 
 const { chapterLabel } = structure;
 const RATES = [0.5, 0.7, 0.8, 0.9, 1.0, 1.2, 1.5, 2.0];
@@ -206,6 +211,7 @@ export async function renderViewer(main, documentId) {
       items: [
         { label: t('viewer.play'), icon: icon('play', 20), onSelect: () => playItems([i]) },
         { label: t('viewer.playFromHere'), icon: icon('next', 20), onSelect: () => { clearSelection(); playItems(sentences.map((_, k) => k).slice(i)); } },
+        { label: t('viewer.lookup'), icon: icon('search', 20), onSelect: () => chooseWord(i) },
         { label: t('viewer.selectRange'), onSelect: () => { mode = 'range'; anchor = i; paint(); } },
         { label: t('viewer.selectMulti'), onSelect: () => { mode = 'multi'; paint(); } },
         { label: t('viewer.editStructure'), icon: icon('edit', 20), onSelect: () => { location.hash = `#/doc/${doc.id}/structure/${sentences[i].id}`; } },
@@ -213,13 +219,40 @@ export async function renderViewer(main, documentId) {
     });
   }
 
+  let actionTimer = 0;
   function onSentence(i, e) {
-    if (mode === 'range' && anchor !== null) { selectRange(anchor, i); mode = 'normal'; }
+    clearTimeout(actionTimer);
+    const single = !(mode === 'range' && anchor !== null) && !(mode === 'multi' || e.ctrlKey || e.metaKey) && !(e.shiftKey && anchor !== null);
+    // 마우스 단일 클릭은 더블클릭(단어 검색)과 구분하려고 선택·메뉴를 잠시 미룬다.
+    // 선택 바가 먼저 나타나면 본문이 밀려 두 번째 클릭이 다른 곳에 떨어지기 때문이다. 더블클릭이면 단어 선택이 타이머를 취소한다.
+    if (single && e.pointerType === 'mouse') { actionTimer = setTimeout(() => selectOne(i), 260); return; }
+    if (single) { selectOne(i); return; }
+    if (mode === 'range') { selectRange(anchor, i); mode = 'normal'; }
     else if (mode === 'multi' || e.ctrlKey || e.metaKey) { selection.has(i) ? selection.delete(i) : selection.add(i); anchor = i; }
-    else if (e.shiftKey && anchor !== null) selectRange(anchor, i);
-    else { selection = new Set([i]); anchor = i; openActions(i); }
+    else selectRange(anchor, i);
     setCurrent(i, false);
     paint();
+  }
+
+  /** 단일 선택 + 문장 메뉴. */
+  function selectOne(i) {
+    selection = new Set([i]);
+    anchor = i;
+    setCurrent(i, false);
+    paint();
+    openActions(i);
+  }
+
+  // ---------- 단어·구 검색(SRS-DIC-001/008) ----------
+  const lookupOpts = (i) => ({ sentenceId: sentences[i].id, documentId });
+  const picker = attachWordPicker(reader, {
+    selector: '.s',
+    getText: (el) => sentences[Number(el.dataset.i)].text,
+    onPick: (pick) => { clearTimeout(actionTimer); openDictionaryForPick(pick, lookupOpts(Number(pick.el.dataset.i))); },
+  });
+  function chooseWord(i) {
+    const text = sentences[i].text;
+    openWordChooser(text, wordTokens(text), (from, to, tokens) => openDictionaryForPick({ text, tokens, from, to }, lookupOpts(i)));
   }
 
   reader.addEventListener('click', (e) => {
@@ -567,6 +600,8 @@ export async function renderViewer(main, documentId) {
     removeEventListener('resize', layout);
     clearTimeout(scrollTimer);
     clearTimeout(searchTimer);
+    clearTimeout(actionTimer);
+    picker.dispose();
     player.stop();
     position.dispose();
   };
