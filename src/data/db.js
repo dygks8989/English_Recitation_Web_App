@@ -4,7 +4,7 @@
  */
 
 export const DB_NAME = 'recitation';
-export const DB_VERSION = 9;
+export const DB_VERSION = 10;
 
 /** 저장소 이름 상수. 데이터 사전(SRS 5장) 엔터티와 1:1. */
 export const STORES = Object.freeze({
@@ -35,6 +35,8 @@ export const STORES = Object.freeze({
   audio: 'audio',
   sentenceMastery: 'sentence_mastery',
   statDaily: 'stat_daily',
+  apiUsage: 'api_usage',
+  logs: 'logs',
 });
 
 /**
@@ -148,6 +150,12 @@ function upgrade(db, oldVersion, tx) {
       if (!cur.value.next_review_at) cur.update({ ...cur.value, mastery: cur.value.mastery ?? 0, next_review_at: cur.value.created_at });
       cur.continue();
     };
+  }
+  if (to(10)) {
+    // 외부 API 월간 사용량(SRS-ITF-015): [공급자, 종류, 연월] 복합키.
+    db.createObjectStore(STORES.apiUsage, { keyPath: ['provider', 'kind', 'year_month'] });
+    // 로그(SRS-MNT-004): 자동 증가 seq로 순서를 두어 오래된 순 삭제(최대 10,000건)를 범위 삭제로 한다.
+    db.createObjectStore(STORES.logs, { keyPath: 'seq', autoIncrement: true }).createIndex('created_at', 'created_at');
   }
 }
 

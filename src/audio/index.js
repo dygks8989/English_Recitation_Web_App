@@ -7,17 +7,22 @@ import { createPiperProvider } from './tts/piper.js';
 import { registerSTTProvider } from './stt/provider.js';
 import { createWebSpeechSTT } from './stt/webspeech.js';
 import { createDeviceSTT } from './stt/device.js';
+import { createAzurePronProvider, registerPronProvider } from './pron/provider.js';
 
 export { registerTTSProvider, getTTSProvider, listTTSProviders } from './tts/provider.js';
 export { Player } from './player.js';
 export { MODEL_CATALOG, findModel, modelSize } from './models/catalog.js';
 export { installModel, deleteModel, listInstalledModels, getInstalledModel, readModelFile } from './models/manager.js';
 export { createRecorder, mapMicError, RecordingMonitor, rmsDb } from './recorder.js';
-export { registerSTTProvider, getSTTProvider, listSTTProviders, getPronunciationProvider, STT_TIMEOUT_MS } from './stt/provider.js';
+export { registerSTTProvider, getSTTProvider, listSTTProviders, STT_TIMEOUT_MS } from './stt/provider.js';
 export { createWebSpeechSTT, mapSpeechError } from './stt/webspeech.js';
 
 export { createPiperProvider, PIPER_ID, warmPiperEngine } from './tts/piper.js';
 export { cacheKey, normalizeText } from './tts/cache.js';
+
+export { getPronunciationProvider, pronProvider, registerPronProvider, createAzurePronProvider, AZURE_SECRET, quotaError } from './pron/provider.js';
+export { parseAzureResult, assessmentHeader, azureEndpoint, azureErrorKey, isValidRegion, AZURE_ID } from './pron/azure.js';
+export { PRON_LIMITS, PRON_MONTHLY_MINUTES, PRON_WEAK_WORD, monthlyLimitSec } from './pron/limits.js';
 
 export { createDeviceSTT, DEVICE_STT_ID, warmSttEngine, decodeTo16k } from './stt/device.js';
 
@@ -34,5 +39,7 @@ export async function initAudio() {
   registerTTSProvider(piperProvider);
   deviceSTT = createDeviceSTT();
   registerSTTProvider(deviceSTT);
-  await Promise.all([piperProvider.refresh(), deviceSTT.refresh()]);
+  const pron = createAzurePronProvider();
+  registerPronProvider(pron);
+  await Promise.all([piperProvider.refresh(), deviceSTT.refresh(), pron.refresh()]);
 }

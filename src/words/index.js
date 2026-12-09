@@ -2,7 +2,7 @@
  * words 모듈 공개 인터페이스: 사전·숙어 검색(SRS-DIC), 단어장(SRS-WBK), 단어 학습(SRS-WQZ).
  * 다른 모듈은 이 파일만 import한다(SRS-SYS-009).
  */
-import { STORES, transaction, promisify, get, put, getSetting } from '../data/index.js';
+import { STORES, transaction, promisify, get, put, getSetting, addApiUsage, log } from '../data/index.js';
 import { DictData } from './data.js';
 import { createBundledDictionary } from './bundled.js';
 import { createFreeDictionary } from './freeDictionary.js';
@@ -43,6 +43,11 @@ export function getDictionary() {
       getTranslator: getTranslationProvider,
       wordKeys: () => data.wordKeys(),
       rank: () => data.rank(),
+      // 사전 호출 수 집계(SRS-ITF-015)와 API 호출 로그(SRS-MNT-004). 실패해도 검색은 계속한다.
+      onCall: ({ provider, ms, status }) => {
+        addApiUsage(provider, 'dict', 1, 'call').catch(() => {});
+        log(typeof status === 'number' && status < 500 ? 'INFO' : 'WARN', 'api', 'dictionary request', { provider, ms: Math.round(ms), status });
+      },
     });
   }
   return service;

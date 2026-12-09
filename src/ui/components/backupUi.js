@@ -37,7 +37,7 @@ function progressDialog(title) {
 }
 
 /** 브라우저가 내려받기로 저장한다. */
-function download(file) {
+export function download(file) {
   const url = URL.createObjectURL(file);
   const a = h('a', { href: url, download: file.name, style: 'display: none' });
   document.body.append(a);

@@ -23,6 +23,7 @@
  */
 import { DB_VERSION, STORES, openDbAt, promisify } from './db.js';
 import { transaction, KeyedError, now } from './repository.js';
+import { log } from './log.js';
 import { ZipWriter, ZipError, openZipBlob, encodeEntry, decodeEntry, sha256Hex, safeEntryName, ZIP_LIMITS } from './zip.js';
 
 /** 앱 버전(manifest 기록용). package.json version과 맞춘다. */
@@ -30,8 +31,8 @@ export const APP_VERSION = '0.1.0';
 /** 백업 형식 이름·버전. */
 export const BACKUP_FORMAT = 'rbak';
 export const BACKUP_FORMAT_VERSION = 1;
-/** 백업에 넣지 않는 저장소(기기별 데이터). */
-export const BACKUP_EXCLUDED_STORES = Object.freeze([STORES.voiceModels]);
+/** 기기별 저장소(백업에 넣지 않고, 복원해도 현재 기기 값 유지): 설치 모델, 이 기기의 API 사용량·로그. */
+export const BACKUP_EXCLUDED_STORES = Object.freeze([STORES.voiceModels, STORES.apiUsage, STORES.logs]);
 /** 백업·복원 대상 저장소. */
 export const BACKUP_STORES = Object.freeze(Object.values(STORES).filter((s) => !BACKUP_EXCLUDED_STORES.includes(s)));
 /** 백업 대상 OPFS 디렉터리(file_meta 경로 앞부분). */
@@ -303,6 +304,7 @@ export async function createBackup(opt = {}) {
     await sink.flush();
     await writable.close();
     const file = await handle.getFile();
+    log('INFO', 'op', 'backup created', { bytes: file.size, files: manifest.files.length, audio: includeAudioCache });
     return { file: new File([file], name, { type: 'application/zip' }), manifest };
   } catch (err) {
     await writable.abort?.().catch(() => {});
@@ -480,8 +482,10 @@ export async function restoreBackup(file, opt = {}) {
     }
     await opfsRemove(SNAP, true);
     tick();
+    log('INFO', 'op', 'backup restored', { schema: manifest.schema_version ?? null, files: manifest.files.length });
     return { manifest, stores: counts, files: manifest.files.filter((f) => f.path.startsWith('files/')).length };
   } catch (err) {
+    log('ERROR', 'op', 'restore failed', { error: err?.key || err?.name || 'error' });
     // 되돌리기: 새로 쓴 파일 삭제, 스냅샷 복귀.
     for (const p of written) await opfsRemove(p);
     for (const p of snapped) {

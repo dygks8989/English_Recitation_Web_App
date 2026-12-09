@@ -152,6 +152,20 @@ test('PRF-005 ①: 온라인 결과 30일 캐시 → 같은 요청 재호출 0�
   assert.equal(f.calls.length, 2);
 });
 
+test('ITF-015 ①: 사전 호출 수 집계는 실제 네트워크 호출만(캐시 적중 제외), 실패도 1회로 센다', async () => {
+  const calls = [];
+  const store = new Map();
+  const cache = { get: async (k) => store.get(k), put: async (k, v) => { store.set(k, v); } };
+  const s = svc({ online: createFreeDictionary({ fetchImpl: fakeFetch(() => json(freeJson)) }), cache, onCall: (c) => calls.push(c) });
+  await s.lookupWord('endure');
+  await s.lookupWord('endured');
+  assert.equal(calls.length, 1);
+  assert.deepEqual([calls[0].provider, calls[0].status], ['freedictionary', 200]);
+  const bad = svc({ online: createFreeDictionary({ fetchImpl: fakeFetch(() => json({}, 503)) }), onCall: (c) => calls.push(c) });
+  await bad.lookupWord('qwxzv');
+  assert.deepEqual([calls.length, calls[1].status], [2, 503]);
+});
+
 test('ITF-014 ①·ITF-012 ②: 결과 없음(404)과 검색 실패(네트워크·타임아웃·서버) 구분', async () => {
   const unknown = 'qwxzv';
   const nf = await svc({ online: createFreeDictionary({ fetchImpl: fakeFetch(() => json({ title: 'No Definitions Found' }, 404)) }) }).lookupWord(unknown);

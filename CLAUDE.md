@@ -40,6 +40,7 @@
 - 기기 내 음성 모델: 목록은 `audio/models/catalog.js`(무료·상업 이용 가능 라이선스만, URL·크기·SHA-256 고정), 내려받기·검증·삭제는 `manager.js`(OPFS `models/<id>/`, `voice_models`). TTS는 `tts/piper.js` 공급자 + `piperWorker.js`(classic 워커: `vendor/piper-phonemize` espeak-ng WASM(GPL-3.0, 영어 데이터만) + `vendor/onnxruntime-web`, 둘 다 수정 금지). 오디오 생성형 공급자의 합성 결과는 `tts/cache.js` 캐시 키로 `audio` 저장소 + OPFS `audio/`에 재사용하고, speak 핸들의 pause/resume으로 위치를 유지한다.
 - 숙련도·복습·통계: 규칙은 `learning/mastery.js`·`stats.js`(순수 함수), 저장은 `review.js`. 문장·단어 숙련도와 일별 요약(`stat_daily`)은 `addHistory`·`recordWordResults`와 같은 트랜잭션에서 갱신하므로 학습 결과는 반드시 이 둘로 저장한다. 통계 화면은 `stat_daily`만 집계하고, `_built` 행이 없으면 원자료로 `rebuildDaily()`.
 - 음성 인식은 `STTProvider`(live: Web Speech / file: 기기 내 모델) 어댑터로만 쓴다. 기기 내 인식은 `stt/device.js`(녹음 → `decodeTo16k` 16kHz 모노 → `sttWorker.js` 모듈 워커, Moonshine tiny + vendor onnxruntime-web, `stt/engine/`의 디코딩·토크나이저). 평가 시도는 단계 완료 시 이력과 한 트랜잭션(`addHistory(records, attempts)`)으로 저장한다.
+- 발음 평가는 `audio/pron/`(`limits.js` = 공급자 제한 설정 파일, `azure.js` 요청·응답 변환, `provider.js` 평가 흐름)만 거친다. 키는 `data/secrets.js`(추출 불가 AES-GCM, `api.<이름>`)로만 저장·복호화하고 공급자 요청 헤더에만 붙인다. 외부 API 호출은 `data/apiUsage.js`로 월 사용량을 더하고, 외부 호출·오류·주요 작업은 `data/log.js` `log(level, category, message, meta)`로 남긴다(메타에 키·녹음·원문 금지, sanitize가 비밀 이름 제거·자르기·가림). `api_usage`·`logs`는 기기별 저장소(백업 제외).
 - 공개 함수에는 JSDoc을 단다. 주요 알고리즘에는 처리 로직 주석을 단다(SRS-MNT-002).
 
 ## 명령

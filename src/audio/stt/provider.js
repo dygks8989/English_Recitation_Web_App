@@ -47,11 +47,3 @@ export function getSTTProvider(id) {
 
 /** 등록된 공급자 목록. */
 export const listSTTProviders = () => [...registry.values()];
-
-/**
- * 발음 평가 공급자(SRS-ITF-009). 클라우드 어댑터(S7) 전까지는 없음 → 화면은 "발음 평가 미사용"을 표시한다.
- * @returns {null}
- */
-export function getPronunciationProvider() {
-  return null;
-}

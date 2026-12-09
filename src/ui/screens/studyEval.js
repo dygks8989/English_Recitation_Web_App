@@ -14,7 +14,8 @@
 import { h, replaceChildren } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { getSetting, saveFile, opfsAvailable } from '../../data/index.js';
-import { getTTSProvider, getSTTProvider, getPronunciationProvider, createRecorder } from '../../audio/index.js';
+import { getTTSProvider, getSTTProvider, createRecorder } from '../../audio/index.js';
+import { pronCard, runPron } from '../components/pronResult.js';
 import { EvalSession } from '../../learning/index.js';
 import { icon } from '../components/icons.js';
 import { toast } from '../components/feedback.js';
@@ -128,6 +129,10 @@ export function mountEval(p) {
   let lastBlob = null;
   let lastUrl = '';
   let stopping = false;
+  /** 발음 평가 상태(SRS-SPK-010): 결과 화면의 시도마다 하나. */
+  let pronView = null;
+  /** @type {Promise<any>[]} 진행 중인 발음 평가(단계 완료 전에 기다린다) */
+  const pronPending = [];
   const maxMs = Math.round(Number(getSetting('learning.maxRecordSec')) * 1000);
 
   const stt = () => getSTTProvider(getSetting('learning.sttProvider'));
@@ -249,9 +254,32 @@ export function mountEval(p) {
         recordings.push({ fileId, sentenceIds: session.targets.map((s) => s.id) });
       } catch { toast(t('error.save')); }
     }
-    session.submit(result.text, { stt_confidence: result.confidence, recording_path: fileId, duration_ms: Math.round(elapsed) });
+    const attempt = session.submit(result.text, { stt_confidence: result.confidence, recording_path: fileId, duration_ms: Math.round(elapsed) });
     rec = 'ready';
+    startPron(attempt, lastBlob);
     afterSubmit();
+  }
+
+  /**
+   * 발음 평가 시작(SRS-SPK-010). 결과는 시도 레코드의 pron_scores_json에 넣어 단계 완료 때 함께 저장된다.
+   * 연습 시도는 평가하지 않는다(사용량 절약).
+   */
+  function startPron(attempt, blob) {
+    const text = session.targets.map((x) => x.text).join(' ');
+    pronView = { attemptId: attempt.id, status: 'off', reason: attempt.practice ? 'practice' : null };
+    if (attempt.practice || !blob) { if (!blob) pronView.reason = 'noRecording'; return; }
+    const view = pronView;
+    const job = runPron({
+      blob, text, locale: getSetting('voice.locale'),
+      onState: (st) => {
+        Object.assign(view, st);
+        if (st.status === 'done') attempt.pron_scores_json = st.result;
+        if (pronView === view && !disposed) host.querySelector('#pron-card')?.replaceWith(pronCard(view, retryPron));
+      },
+    });
+    pronPending.push(job);
+    function retryPron() { p.onActivity(); startPron(attempt, blob); host.querySelector('#pron-card')?.replaceWith(pronCard(pronView, retryPron)); }
+    view.retry = retryPron;
   }
 
   /** 재녹음: 진행 중 녹음·인식을 버리고 다시 시작(SRS-SPK-003 ②). */
@@ -270,13 +298,18 @@ export function mountEval(p) {
     host.querySelector('.eval-result')?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
   }
 
-  function goNext() {
+  async function goNext() {
     p.onActivity();
     listenUsed = false;
     peeking = false;
+    pronView = null;
     const done = session.next();
     p.onUnit(session.state.unit);
-    if (done) { dispose(); p.onComplete(session.attempts, recordings); return; }
+    if (done) {
+      // 진행 중인 발음 평가 결과가 시도와 함께 저장되도록 기다린다(최대 35초).
+      if (pronPending.length) await Promise.race([Promise.allSettled(pronPending), new Promise((r) => setTimeout(r, 35000))]);
+      dispose(); p.onComplete(session.attempts, recordings); return;
+    }
     paint();
     p.onState();
   }
@@ -469,7 +502,6 @@ export function mountEval(p) {
       if (passed) actions.push(h('button', { class: 'btn primary', onClick: goNext }, t(session.state.unit + 1 < session.state.units || st.repeats === 0 || st.repeat + 1 < st.repeats ? 'eval.next' : 'eval.finishStep'), ' ›'));
       else actions.push(h('button', { class: 'btn primary', onClick: () => { p.onActivity(); session.retry(); paint(); } }, t(kind === 'speak' ? 'eval.recordAgain' : 'eval.writeAgain')));
     }
-    const pron = getPronunciationProvider();
     return h('div', { class: 'eval-result' },
       h('section', { class: 'card result-card', 'aria-labelledby': 'res-rate' },
         h('div', { class: 'row', style: 'align-items: flex-end' },
@@ -488,9 +520,7 @@ export function mountEval(p) {
           h('button', { class: 'btn', disabled: !lastUrl, onClick: () => { p.onActivity(); playRecording(); } }, icon('play', 18), t('eval.myRecording')),
           h('button', { class: 'btn', onClick: () => { p.onActivity(); speakTexts(session.targets.map((s) => s.text)); } }, icon('play', 18), t('eval.original')),
           h('button', { class: 'btn', disabled: !lastUrl, onClick: playAB }, t('eval.ab')))),
-      kind === 'speak' ? h('section', { class: 'card result-card', 'aria-labelledby': 'res-pron' },
-        h('h2', { id: 'res-pron', class: 'result-label' }, t('eval.pron')),
-        pron ? null : h('p', { class: 'small muted', style: 'margin: 0' }, t('eval.pronOff'))) : null,
+      kind === 'speak' ? pronCard(pronView || { status: 'off', reason: null }, pronView?.retry) : null,
       lookupCard(session.targets),
       h('div', { class: 'eval-actions' },
         !practice && !perfect || (practice && session.hasErrors) ? h('label', { class: 'toggle small' }, t('eval.blanks'),

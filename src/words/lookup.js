@@ -69,7 +69,8 @@ export const firstMeaning = (ko) => String(ko || '').split(/[,;]/)[0].trim();
  *   wordKeys?: () => Promise<string[]>,
  *   rank?: () => Promise<(w: string) => number>,
  *   now?: () => number,
- * }} deps
+ *   onCall?: (call: { provider: string, ms: number, status: number | string }) => void,
+ * }} deps onCall: 온라인 공급자를 실제로 부를 때마다(캐시 적중 제외) 호출 — 사용량 집계·로그(SRS-ITF-015, MNT-004)
  */
 export function createDictionaryService(deps) {
   const { bundled } = deps;
@@ -85,7 +86,15 @@ export function createDictionaryService(deps) {
     const key = `${p.id}:${term.toLowerCase()}`;
     let hit = memory.get(key) || await deps.cache?.get(key).catch(() => undefined);
     if (hit && now() - hit.at < ttl) { memory.set(key, hit); return { result: hit.result }; }
-    const result = await p.lookup(term, { signal });
+    const t0 = now();
+    let result;
+    try {
+      result = await p.lookup(term, { signal });
+    } catch (err) {
+      deps.onCall?.({ provider: p.id, ms: now() - t0, status: err?.code === 'server' ? err.cause : (err?.code || err?.name || 'error') });
+      throw err;
+    }
+    deps.onCall?.({ provider: p.id, ms: now() - t0, status: result ? 200 : 404 });
     hit = { result, at: now() };
     memory.set(key, hit);
     await deps.cache?.put(key, hit).catch(() => {});

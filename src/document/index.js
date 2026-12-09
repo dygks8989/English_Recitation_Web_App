@@ -1,7 +1,7 @@
 /**
  * document 모듈 공개 인터페이스: 원문 등록·구조화·조회.
  */
-import { transaction, getAll, get, newId, now, promisify, KeyedError, STORES, saveFile } from '../data/index.js';
+import { transaction, getAll, get, newId, now, promisify, KeyedError, STORES, saveFile, log } from '../data/index.js';
 import { normalizeWhitespace, splitParagraphs } from './normalize.js';
 import { splitSentences } from './segment.js';
 import { detectHeadings, normalizeLevels } from './headings.js';
@@ -175,6 +175,7 @@ export async function registerDocument(meta, paragraphs, origin = {}) {
     for (const x of rec.sentences) tx.objectStore(STORES.sentences).put(x);
     await promisify(tx.objectStore(STORES.packages).put(pkg));
   });
+  log('INFO', 'op', 'document registered', { document_id: doc.id, sentences: sentenceCount, file_type: origin.fileName ? origin.fileName.split('.').pop() : 'text' });
   return { documentId: doc.id, packageId: pkg.id, sentenceCount };
 }
 

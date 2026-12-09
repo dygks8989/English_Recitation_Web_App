@@ -6,7 +6,7 @@
  * - 완료본을 편집하면 편집본(status 'draft', draft_of = 완료본 ID)에 자동 저장되고, 저장 시 완료본 ID로 덮어쓴 뒤 편집본을 지운다.
  *   그 전까지 학습 모드는 완료본을 쓴다. 완료본의 진도(progress)와 생성일은 유지한다.
  */
-import { transaction, promisify, now, KeyedError, STORES } from '../data/index.js';
+import { transaction, promisify, now, KeyedError, STORES, log } from '../data/index.js';
 import { applyMasteryInTx, addDailyInTx } from './review.js';
 import {
   CONTENT_LIMITS, newComposition, draftFrom, duplicateComposition, validateComposition, contentSentenceIds, cleanStep,
@@ -188,6 +188,7 @@ export async function deleteContent(contentId) {
       tx.objectStore(STORES.contents).delete(id);
     }
   });
+  log('INFO', 'op', 'content deleted', { content_id: contentId });
 }
 
 /**

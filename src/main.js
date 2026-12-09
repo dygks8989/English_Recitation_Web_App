@@ -4,7 +4,7 @@
 import { t } from './core/i18n.js';
 import { startRouter } from './core/router.js';
 import {
-  loadSettings, getSetting, setSetting, onSettingChange, installLifecycleFlush, flushAll, applyRecordingRetention, cleanupBackupTemp, now,
+  loadSettings, getSetting, setSetting, onSettingChange, installLifecycleFlush, flushAll, applyRecordingRetention, cleanupBackupTemp, now, log, trimLogs,
 } from './data/index.js';
 import { toast } from './ui/components/feedback.js';
 import { initAudio } from './audio/index.js';
@@ -53,6 +53,11 @@ async function main() {
   refreshTheme();
   onSettingChange((key) => { if (key.startsWith('display.')) refreshTheme(); });
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', refreshTheme);
+
+  // 오류 로그(SRS-MNT-004): 처리되지 않은 오류·거부를 남긴다(메시지는 log.js가 자르고 비밀 값을 가린다).
+  addEventListener('error', (e) => log('ERROR', 'error', e.message || 'error', { source: String(e.filename || '').split('/').pop(), line: e.lineno }));
+  addEventListener('unhandledrejection', (e) => log('ERROR', 'error', String(e.reason?.message || e.reason || 'rejection'), { code: e.reason?.key || null }));
+  trimLogs().catch(() => {});
 
   await initAudio();
   installLifecycleFlush();

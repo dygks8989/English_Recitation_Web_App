@@ -1,6 +1,6 @@
 /**
  * 설정(SRS-SYS-010): 화면·음성·뷰어·학습 그룹. 변경은 즉시 적용·저장된다(SRS-REL-008).
- * 저장·백업 그룹은 백업·복원(SRS-REL-004/005), API 그룹은 발음 평가 구현 단계에서 추가한다.
+ * 저장·백업 그룹은 백업·복원(SRS-REL-004/005), 발음 평가 그룹은 API 키·월 한도·사용량(SEC-001, ITF-015), 로그는 MNT-004.
  */
 import { h } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
@@ -14,6 +14,7 @@ import { toast } from '../components/feedback.js';
 import { dictCacheCount, clearDictCache } from '../../words/index.js';
 import { runBackup, pickAndRestore, lastBackupText } from '../components/backupUi.js';
 import { BACKUP_REMIND_DAYS } from '../../data/index.js';
+import { pronSettingsBody, logSection } from '../components/pronSettings.js';
 
 const LOCALES = ['en-US', 'en-GB', 'en-AU'];
 
@@ -183,8 +184,12 @@ export async function renderSettings(main) {
       h('button', { class: 'btn', style: 'min-height: 36px', disabled: !cacheN, onClick: async () => { await clearDictCache(); toast(t('settings.dictCacheCleared')); rerender(); } }, t('settings.dictCacheClear'))),
     h('p', { class: 'small muted', style: 'margin: 0' }, t('settings.dictSource')));
 
+  // ---------- 발음 평가(SRS-SEC-001, ITF-009/015) ----------
+  const pronGroup = group('settings.pron', 'pron', rerender, ...(await pronSettingsBody(rerender)));
+  const logGroup = await logSection();
+
   main.replaceChildren(
     appBar({ title: t('settings.title'), root: true, actions: [h('span', { class: 'status-dot', style: 'padding-right: 8px' }, t('settings.autosave'))] }),
-    h('div', { class: 'page' }, display, voice, viewer, learning, backupGroup, docGroup, dictGroup, h('p', { class: 'small muted', style: 'margin: 0' }, t('settings.more'))),
+    h('div', { class: 'page' }, display, voice, viewer, learning, pronGroup, backupGroup, docGroup, dictGroup, logGroup),
   );
 }
