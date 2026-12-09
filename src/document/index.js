@@ -12,6 +12,7 @@ export { splitSentences, ABBREVIATIONS } from './segment.js';
 export { extractFile, summarize, DocError, extOf, SUPPORTED, IMAGE_PDF } from './extract/index.js';
 export { detectHeadings, matchPattern, looksLikeTitle } from './headings.js';
 export * as structure from './structure.js';
+export { searchSentences, searchRegex, QUERY_MAX } from './search.js';
 
 /** 입력·메타 필드 길이 제한(SRS-DOC-001, SRS-DOC-006). */
 export const LIMITS = Object.freeze({
@@ -418,6 +419,33 @@ export async function saveReadingPosition(documentId, sentenceId) {
     pkg.last_position = { sentence_id: sentenceId };
     pkg.last_studied_at = now();
     await promisify(os.put(pkg));
+  });
+}
+
+/**
+ * 문서 정보 수정(SRS-DOC-006 ③). 학습 패키지 이름·분류가 문서와 같았으면 함께 바꾼다.
+ * @param {string} documentId
+ * @param {{ title: string, author?: string, description?: string, category?: string, source?: string }} meta
+ * @returns {Promise<any>} 바뀐 문서
+ */
+export async function updateDocumentInfo(documentId, meta) {
+  const err = validateMeta(meta);
+  if (err) throw new KeyedError(err.key, err.params);
+  return transaction([STORES.documents, STORES.packages], 'readwrite', async (tx) => {
+    const ds = tx.objectStore(STORES.documents);
+    const doc = await promisify(ds.get(documentId));
+    if (!doc) throw new KeyedError('viewer.notFound');
+    const next = { ...doc, title: meta.title.trim(), author: meta.author?.trim() || '', description: meta.description?.trim() || '',
+      category: meta.category?.trim() || '', source: meta.source?.trim() || '', updated_at: now() };
+    await promisify(ds.put(next));
+    const ps = tx.objectStore(STORES.packages);
+    for (const pkg of await promisify(ps.index('document_id').getAll(documentId))) {
+      if (pkg.name === doc.title) pkg.name = next.title;
+      if ((pkg.category || '') === (doc.category || '')) pkg.category = next.category;
+      pkg.updated_at = next.updated_at;
+      await promisify(ps.put(pkg));
+    }
+    return next;
   });
 }
 

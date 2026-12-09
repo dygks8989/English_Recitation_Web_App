@@ -10,6 +10,7 @@ const PATHS = {
   stats: 'M5 20V10M12 20V4M19 20v-7',
   settings: 'M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1',
   back: 'M15 5l-7 7 7 7',
+  toc: 'M4 6h16M8 12h12M8 18h12M4 12h.01M4 18h.01',
   close: 'M6 6l12 12M18 6 6 18',
   plus: 'M12 5v14M5 12h14',
   search: 'm20 20-3.5-3.5',

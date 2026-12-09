@@ -15,6 +15,13 @@ export const DEFAULTS = Object.freeze({
   'voice.volume': 1.0,
   'voice.gapMs': 300,
   'viewer.autoScroll': true,
+  'viewer.mode': 'scroll', // scroll | page (SRS-VWR-001)
+  'viewer.fontSize': 18, // 12~32px, 2px 단위 (SRS-VWR-010)
+  'viewer.lineHeight': 1.7, // 1.0~2.5, 0.1 단위
+  'viewer.width': 'normal', // narrow | normal | wide
+  'viewer.theme': 'app', // app(앱 화면 설정) | light | dark | sepia
+  'viewer.font': 'serif', // serif | sans
+  'viewer.showNumbers': false, // 문장 번호 표시
   'learning.autoNextStep': true, // 단계 완료 시 다음 단계 자동 진행(SRS-LRN-007)
   'learning.strictWriting': false, // 쓰기 비교 엄격 모드: 대소문자·문장부호 비교(SRS-WRT-003)
   'learning.allowPaste': false, // 쓰기 입력란 붙여넣기 허용(SRS-WRT-001)

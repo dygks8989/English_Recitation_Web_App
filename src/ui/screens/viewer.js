@@ -1,23 +1,29 @@
 /**
- * 문서 뷰어(SRS-VWR-001/002/005~007/009)와 재생(SRS-AUD-002~007/012).
+ * 문서 뷰어(SRS-VWR-001~010)와 재생(SRS-AUD-002~007/012).
  * 선택: 탭=단일+액션 시트, Shift+클릭·"범위 선택"=범위, Ctrl/Cmd+클릭·"다중 선택"=비연속.
- * 키보드: Space 재생/일시정지, ←/→ 이전·다음 문장, Esc 선택 해제→정지, 문장에서 Enter=선택, Shift+↑/↓ 범위 확장.
+ * 키보드: Space 재생/일시정지, ←/→ 이전·다음 문장(페이지 모드에서는 이전·다음 쪽), Esc 선택 해제→정지,
+ *         문장에서 Enter=선택, Shift+↑/↓ 범위 확장, Ctrl+F 검색.
+ * 목차(장·절 3단계, 접기/펼치기, 현재 장·절 강조), 문서 내 검색, 스크롤/페이지 모드, 원문 표시 설정, 문서 정보 수정.
  */
 import { h } from '../../core/dom.js';
-import { structure } from '../../document/index.js';
-
-const { chapterLabel } = structure;
 import { t } from '../../core/i18n.js';
-import { loadDocument, getPackageByDocument, saveReadingPosition } from '../../document/index.js';
+import { loadDocument, getPackageByDocument, saveReadingPosition, structure, searchSentences, QUERY_MAX,
+  updateDocumentInfo, listCategories, LIMITS } from '../../document/index.js';
 import { Player, getTTSProvider } from '../../audio/index.js';
 import { AutoSaver, getSetting, setSetting } from '../../data/index.js';
 import { appBar } from '../components/shell.js';
 import { icon } from '../components/icons.js';
-import { openSheet, toast } from '../components/feedback.js';
+import { openSheet, toast, confirmDialog } from '../components/feedback.js';
 import { setViewerSelection } from '../selection.js';
 import { openRecitationEntry } from './recitationEntry.js';
 
+const { chapterLabel } = structure;
 const RATES = [0.5, 0.7, 0.8, 0.9, 1.0, 1.2, 1.5, 2.0];
+/** 원문 표시 설정 범위(SRS-VWR-010). */
+export const READER_LIMITS = Object.freeze({ fontSize: [12, 32, 2], lineHeight: [1.0, 2.5, 0.1] });
+const WIDTHS = { narrow: 520, normal: 640, wide: 720 };
+/** 스크롤이 멈춘 뒤 현재 위치를 갱신하기까지(SRS-VWR-009 ≤ 0.3초). */
+const SCROLL_IDLE_MS = 150;
 
 /**
  * @param {HTMLElement} main
@@ -30,7 +36,8 @@ export async function renderViewer(main, documentId) {
     main.replaceChildren(appBar({ title: t('viewer.notFound'), back: '#/' }));
     return () => {};
   }
-  const { doc, items, sentences } = data;
+  const { items, tree, sentences } = data;
+  let doc = data.doc;
   const total = sentences.length;
   const indexOf = new Map(sentences.map((s, i) => [s.id, i]));
   const pkg = await getPackageByDocument(documentId);
@@ -46,6 +53,16 @@ export async function renderViewer(main, documentId) {
 
   const position = new AutoSaver((sid) => saveReadingPosition(documentId, sid));
 
+  // 문장 → 속한 장·절(가장 가까운 앞 제목). 목차 강조·상태 표시에 쓴다.
+  /** @type {(string|null)[]} */
+  const chapterOf = [];
+  const chapterById = new Map();
+  { let cur = null;
+    for (const it of items) {
+      if (it.kind === 'chapter') { cur = it.id; chapterById.set(it.id, it); }
+      else for (const s of it.sentences) chapterOf[indexOf.get(s.id)] = cur;
+    } }
+
   // ---------- 본문 ----------
   /** @type {HTMLElement[]} */
   const spans = [];
@@ -55,7 +72,7 @@ export async function renderViewer(main, documentId) {
       h('div', { class: 'pno', 'aria-hidden': 'true' }, t('viewer.paragraph', { n: ++pno })),
       h('p', { class: p.block_type === 'list' ? 'li' : p.block_type === 'table' ? 'tr' : null }, p.sentences.flatMap((s) => {
         const i = indexOf.get(s.id);
-        const el = h('span', { class: 's', tabindex: 0, role: 'button', 'aria-label': `${t('viewer.sentenceLabel', { n: i + 1 })}: ${s.text}`, dataset: { i } }, s.text);
+        const el = h('span', { class: 's', tabindex: 0, role: 'button', 'aria-label': `${t('viewer.sentenceLabel', { n: i + 1 })}: ${s.text}`, dataset: { i, n: i + 1 } }, s.text);
         spans[i] = el;
         return [el, ' '];
       })),
@@ -108,7 +125,19 @@ export async function renderViewer(main, documentId) {
   function setCurrent(i, scroll) {
     current = i;
     position.change(sentences[i].id);
-    if (scroll) spans[i]?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    if (scroll) reveal(spans[i], 'center');
+  }
+
+  /** 요소가 보이게 한다. 페이지 모드는 쪽 단위로, 스크롤 모드는 부드럽게. */
+  function reveal(el, block = 'center') {
+    if (!el) return;
+    quietScroll();
+    if (paged) {
+      const r = el.getBoundingClientRect(), rr = reader.getBoundingClientRect();
+      if (r.top >= rr.top && r.bottom <= rr.bottom) return;
+      reader.scrollTop += r.top - rr.top - 8;
+      paintPage();
+    } else el.scrollIntoView({ block, behavior: block === 'start' ? 'auto' : 'smooth' });
   }
 
   function paint() {
@@ -120,7 +149,10 @@ export async function renderViewer(main, documentId) {
     selbar.hidden = selection.size === 0 && mode === 'normal';
     selText.textContent = mode === 'range' ? t('viewer.rangeHint') : mode === 'multi' && selection.size === 0 ? t('viewer.multiHint') : t('viewer.selected', { count: selection.size });
     const pct = Math.round(((current + 1) / total) * 100);
-    status.textContent = t('viewer.status', { index: current + 1, total, percent: pct });
+    const ch = chapterById.get(chapterOf[current]);
+    status.textContent = ch ? t('viewer.statusChapter', { chapter: chapterLabel(ch), index: current + 1, total, percent: pct })
+      : t('viewer.status', { index: current + 1, total, percent: pct });
+    paintTocCurrent(ch?.id ?? null);
     progressText.textContent = `${current + 1}/${total}`;
     trackFill.style.width = pct + '%';
     rateBtn.textContent = `${Number(getSetting('voice.rate')).toFixed(1)}×`;
@@ -155,6 +187,7 @@ export async function renderViewer(main, documentId) {
 
   function stepSentence(d) {
     if (player.state !== 'idle') { player.step(d); return; }
+    if (!total) return;
     setCurrent(Math.max(0, Math.min(total - 1, current + d)), true);
     spans[current].focus({ preventScroll: true });
     paint();
@@ -211,26 +244,329 @@ export async function renderViewer(main, documentId) {
 
   const onKey = (e) => {
     if (document.querySelector('.sheet-scrim')) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); openSearch(); return; }
     const tag = /** @type {HTMLElement} */ (e.target).tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
     if (e.key === ' ' && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); togglePlay(); }
-    else if (e.key === 'ArrowLeft') { e.preventDefault(); stepSentence(-1); }
-    else if (e.key === 'ArrowRight') { e.preventDefault(); stepSentence(1); }
-    else if (e.key === 'Escape') { if (selection.size || mode !== 'normal') clearSelection(); else player.stop(); }
+    else if (e.key === 'ArrowLeft' || (paged && e.key === 'PageUp')) { e.preventDefault(); paged ? turnPage(-1) : stepSentence(-1); }
+    else if (e.key === 'ArrowRight' || (paged && e.key === 'PageDown')) { e.preventDefault(); paged ? turnPage(1) : stepSentence(1); }
+    else if (e.key === 'Escape') {
+      if (tocOpen && !wideToc()) closeToc();
+      else if (selection.size || mode !== 'normal') clearSelection(); else player.stop();
+    }
   };
   document.addEventListener('keydown', onKey);
 
-  main.replaceChildren(
-    h('div', { class: 'viewer' }, appBar({ title: doc.title, sub: status, back: '#/',
-      actions: [h('a', { class: 'icon-btn', href: `#/doc/${doc.id}/structure`, 'aria-label': t('viewer.editStructure') }, icon('edit')),
-        h('button', { class: 'icon-btn', 'aria-label': t('viewer.recitation'), disabled: !pkg, onClick: () => openEntry() }, icon('recite'))] }), selbar, reader),
-    playerbar,
-  );
+  // ---------- 목차(SRS-VWR-003/004) ----------
+  let tocOpen = false;
+  /** @type {Map<string, HTMLElement>} */
+  const tocItems = new Map();
+  const collapsed = new Set();
+  const wideToc = () => matchMedia('(min-width: 1200px)').matches;
+  const tocList = h('ul', { class: 'toc-tree', role: 'tree', 'aria-label': t('viewer.toc') });
+  function tocNode(n) {
+    const hasKids = n.children.length > 0;
+    const open = !collapsed.has(n.id);
+    const btn = h('button', { class: 'toc-link', dataset: { id: n.id }, onClick: () => jumpChapter(n) }, n.label || t('struct.untitled'));
+    tocItems.set(n.id, btn);
+    return h('li', { role: 'treeitem', 'aria-expanded': hasKids ? String(open) : null, class: `lv${n.level}` },
+      h('div', { class: 'toc-row' },
+        hasKids ? h('button', { class: 'icon-btn sm toc-fold', 'aria-label': t(open ? 'viewer.tocCollapse' : 'viewer.tocExpand', { name: n.label }),
+          onClick: () => { open ? collapsed.add(n.id) : collapsed.delete(n.id); paintToc(); } }, icon(open ? 'down' : 'chevron', 16)) : h('span', { class: 'toc-fold' }),
+        btn),
+      hasKids && open ? h('ul', { role: 'group' }, n.children.map(tocNode)) : null);
+  }
+  function paintToc() {
+    tocItems.clear();
+    tocList.replaceChildren(...tree.map(tocNode));
+    paintTocCurrent(chapterOf[current] ?? null);
+  }
+  function paintTocCurrent(id) {
+    // 현재 장·절과 그 상위를 강조(SRS-VWR-009).
+    const chain = new Set();
+    for (let c = id; c; c = findNode(c)?.parent) chain.add(c);
+    tocItems.forEach((el, cid) => {
+      el.classList.toggle('in', chain.has(cid));
+      if (cid === id) el.setAttribute('aria-current', 'location'); else el.removeAttribute('aria-current');
+    });
+  }
+  const nodeIndex = new Map();
+  (function walk(ns) { for (const n of ns) { nodeIndex.set(n.id, n); walk(n.children); } })(tree);
+  const findNode = (id) => nodeIndex.get(id);
+  function jumpChapter(n) {
+    const el = reader.querySelector(`#ch-${CSS.escape(n.id)}`);
+    if (!wideToc()) closeToc();
+    if (n.firstSentence != null && indexOf.has(n.firstSentence)) { current = indexOf.get(n.firstSentence); position.change(n.firstSentence); }
+    reveal(el, 'start');
+    paint();
+    spans[current]?.focus({ preventScroll: true });
+  }
+  const tocScrim = h('div', { class: 'toc-scrim', hidden: true, onClick: () => closeToc() });
+  const tocPanel = h('aside', { class: 'toc-panel', hidden: true, 'aria-label': t('viewer.toc') },
+    h('div', { class: 'toc-head' }, h('h2', null, t('viewer.toc')), h('span', { class: 'small muted' }, t('viewer.tocCount', { n: nodeIndex.size })),
+      h('span', { class: 'spacer' }), h('button', { class: 'icon-btn', 'aria-label': t('common.close'), onClick: () => closeToc() }, icon('close', 20))),
+    tree.length ? tocList : h('p', { class: 'small muted', style: 'padding: 0 16px' }, t('viewer.tocEmpty')));
+  function openToc() {
+    tocOpen = true; tocPanel.hidden = false; tocScrim.hidden = wideToc();
+    viewer.classList.add('toc-on');
+    paintToc();
+    (tocPanel.querySelector('[aria-current]') || tocPanel.querySelector('button'))?.focus();
+  }
+  function closeToc() { tocOpen = false; tocPanel.hidden = true; tocScrim.hidden = true; viewer.classList.remove('toc-on'); }
+
+  // ---------- 문서 내 검색(SRS-VWR-008) ----------
+  let hits = [];
+  let hitAt = -1;
+  /** @type {Set<number>} */
+  let marked = new Set();
+  const sopt = { caseSensitive: false, wholeWord: false };
+  const sInput = h('input', { id: 'vw-search', class: 'input', type: 'search', maxlength: QUERY_MAX, placeholder: t('viewer.searchPh'), 'aria-label': t('viewer.search'), lang: 'en' });
+  const sCount = h('span', { class: 'small search-count', role: 'status' });
+  const optBtn = (key, label) => h('button', { class: 'toggle-chip', 'aria-pressed': 'false', onClick: (e) => {
+    sopt[key] = !sopt[key]; e.currentTarget.setAttribute('aria-pressed', String(sopt[key])); runSearch();
+  } }, label);
+  const searchbar = h('div', { class: 'searchbar', hidden: true },
+    h('div', { class: 'row' }, sInput,
+      h('button', { class: 'icon-btn sm', 'aria-label': t('viewer.searchPrev'), onClick: () => gotoHit(-1) }, icon('up', 18)),
+      h('button', { class: 'icon-btn sm', 'aria-label': t('viewer.searchNext'), onClick: () => gotoHit(1) }, icon('down', 18)),
+      h('button', { class: 'icon-btn sm', 'aria-label': t('viewer.searchClose'), onClick: () => closeSearch() }, icon('close', 18))),
+    h('div', { class: 'row' }, optBtn('caseSensitive', t('viewer.optCase')), optBtn('wholeWord', t('viewer.optWord')), h('span', { class: 'spacer' }), sCount));
+  let searchTimer = 0;
+  sInput.addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(runSearch, 150); });
+  sInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); clearTimeout(searchTimer); if (sInput.value !== lastQuery) runSearch(); gotoHit(e.shiftKey ? -1 : 1); }
+    else if (e.key === 'Escape') { e.preventDefault(); closeSearch(); }
+  });
+  let lastQuery = '';
+  function runSearch() {
+    lastQuery = sInput.value;
+    hits = searchSentences(sentences, sInput.value, sopt);
+    hitAt = -1;
+    // 다음 결과는 현재 문장 이후부터.
+    const k = hits.findIndex((x) => x.i >= current);
+    hitAt = hits.length ? (k < 0 ? 0 : k) - 1 : -1;
+    paintHits();
+    if (!sInput.value.trim()) sCount.textContent = '';
+    else sCount.textContent = hits.length ? t('viewer.searchCount', { n: hits.length }) : t('viewer.searchNone');
+  }
+  function paintHits() {
+    const byS = new Map();
+    hits.forEach((x, k) => { if (!byS.has(x.i)) byS.set(x.i, []); byS.get(x.i).push([x, k]); });
+    for (const i of marked) if (!byS.has(i)) spans[i].textContent = sentences[i].text;
+    for (const [i, list] of byS) {
+      const text = sentences[i].text;
+      const parts = [];
+      let p = 0;
+      for (const [x, k] of list) {
+        if (x.start > p) parts.push(text.slice(p, x.start));
+        parts.push(h('mark', { class: 'hit' + (k === hitAt ? ' cur' : '') }, text.slice(x.start, x.end)));
+        p = x.end;
+      }
+      if (p < text.length) parts.push(text.slice(p));
+      spans[i].replaceChildren(...parts);
+    }
+    marked = new Set(byS.keys());
+  }
+  function gotoHit(d) {
+    if (!hits.length) return;
+    hitAt = (hitAt + d + hits.length) % hits.length;
+    paintHits();
+    const x = hits[hitAt];
+    current = x.i;
+    position.change(sentences[x.i].id);
+    reveal(spans[x.i].querySelector('mark.cur') || spans[x.i], 'center');
+    sCount.textContent = t('viewer.searchAt', { k: hitAt + 1, n: hits.length });
+    paint();
+  }
+  function openSearch() { searchbar.hidden = false; sInput.focus(); sInput.select(); layout(); }
+  function closeSearch() { searchbar.hidden = true; sInput.value = ''; hits = []; paintHits(); sCount.textContent = ''; layout(); spans[current]?.focus({ preventScroll: true }); }
+
+  // ---------- 스크롤/페이지 모드(SRS-VWR-001)·현재 위치(SRS-VWR-009) ----------
+  let paged = getSetting('viewer.mode') === 'page';
+  const pageInd = h('div', { class: 'page-ind small', 'aria-live': 'polite' });
+  let quietUntil = 0;
+  const quietScroll = () => { quietUntil = performance.now() + 700; };
+  function layout() {
+    viewer.classList.toggle('paged', paged);
+    if (paged) {
+      const top = reader.getBoundingClientRect().top + (paged ? 0 : scrollY);
+      reader.style.height = Math.max(200, innerHeight - Math.max(0, top) - playerbar.offsetHeight - 28) + 'px';
+      paintPage();
+    } else reader.style.height = '';
+  }
+  function paintPage() {
+    if (!paged) { pageInd.textContent = ''; return; }
+    // 쪽 넘김 한 번은 잘린 줄을 다시 보여 주므로 화면 높이보다 조금 짧다(약 92%).
+    const step = (reader.clientHeight || 1) * 0.92;
+    const pages = 1 + Math.ceil(Math.max(0, reader.scrollHeight - reader.clientHeight - 2) / step);
+    const pg = Math.min(pages, 1 + Math.round(reader.scrollTop / step));
+    pageInd.textContent = t('viewer.page', { k: pg, n: pages });
+  }
+  /** 쪽 넘김: 다음 쪽은 아래가 잘린 첫 요소의 맨 위부터 시작해 내용이 빠지지 않게 한다. */
+  function turnPage(d) {
+    const rr = reader.getBoundingClientRect();
+    const before = reader.scrollTop;
+    if (d > 0) {
+      const els = reader.querySelectorAll('.s, .rh, .pno');
+      let next = null;
+      for (const el of els) { const r = el.getBoundingClientRect(); if (r.bottom > rr.bottom - 2) { next = r; break; } }
+      let delta = next ? next.top - rr.top - 8 : reader.clientHeight;
+      if (delta < reader.clientHeight * 0.3) delta = reader.clientHeight - 32;
+      reader.scrollTop += delta;
+    } else reader.scrollTop = Math.max(0, reader.scrollTop - reader.clientHeight + 32);
+    if (reader.scrollTop !== before) syncPosition(true);
+    paintPage();
+  }
+  /** 화면 맨 위에 보이는 첫 문장을 현재 위치로(이진 탐색: 10,000문장에서도 수십 번 측정). */
+  function syncPosition(force = false) {
+    if (!total || (!force && (performance.now() < quietUntil || player.state === 'playing'))) return;
+    const edge = paged ? reader.getBoundingClientRect().top : (searchbar.hidden ? 56 : searchbar.getBoundingClientRect().bottom) + 4;
+    let lo = 0, hi = total - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (spans[mid].getBoundingClientRect().bottom > edge) hi = mid; else lo = mid + 1;
+    }
+    if (lo !== current) { current = lo; position.change(sentences[lo].id); paint(); }
+  }
+  let scrollTimer = 0;
+  const onScroll = () => { clearTimeout(scrollTimer); scrollTimer = setTimeout(() => { syncPosition(); paintPage(); }, SCROLL_IDLE_MS); };
+  addEventListener('scroll', onScroll, { passive: true });
+  reader.addEventListener('scroll', onScroll, { passive: true });
+  addEventListener('resize', layout);
+  // 스와이프(페이지 모드): 가로 이동이 60px 이상이고 세로보다 크면 쪽 넘김, 뒤따르는 클릭은 무시한다.
+  let swipe = null;
+  let swallowClick = false;
+  reader.addEventListener('pointerdown', (e) => { if (paged && e.isPrimary) swipe = { x: e.clientX, y: e.clientY }; });
+  reader.addEventListener('pointerup', (e) => {
+    if (!swipe) return;
+    const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
+    swipe = null;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy)) { swallowClick = true; turnPage(dx < 0 ? 1 : -1); setTimeout(() => { swallowClick = false; }, 0); }
+  });
+  reader.addEventListener('click', (e) => { if (swallowClick) { e.stopImmediatePropagation(); swallowClick = false; } }, true);
+  async function setMode(m) {
+    const keep = current;
+    paged = m === 'page';
+    await setSetting('viewer.mode', m);
+    layout();
+    reveal(spans[keep], 'start');
+    if (paged) { const r = spans[keep]?.getBoundingClientRect(), rr = reader.getBoundingClientRect(); if (r) reader.scrollTop += r.top - rr.top - 8; }
+    current = keep;
+    paintPage(); paint();
+  }
+
+  // ---------- 원문 표시 설정(SRS-VWR-010) ----------
+  function applyDisplay() {
+    const v = viewer.style;
+    v.setProperty('--read-size', getSetting('viewer.fontSize') + 'px');
+    v.setProperty('--read-lh', String(getSetting('viewer.lineHeight')));
+    v.setProperty('--read-width', (WIDTHS[getSetting('viewer.width')] || WIDTHS.normal) + 'px');
+    const th = getSetting('viewer.theme');
+    if (th === 'app') delete viewer.dataset.rt; else viewer.dataset.rt = th;
+    viewer.dataset.font = getSetting('viewer.font');
+    viewer.classList.toggle('show-no', !!getSetting('viewer.showNumbers'));
+    if (paged) layout();
+  }
+  function openDisplay() {
+    const close = () => { scrim.remove(); document.removeEventListener('keydown', onEsc, true); };
+    const onEsc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+    const set = async (key, val) => { const p = setSetting(key, val); applyDisplay(); paintSheet(); await p; };
+    const stepper = (key, label, [min, max, step], fmt) => {
+      const val = Number(getSetting(key));
+      const to = (d) => Math.round(Math.min(max, Math.max(min, Number(getSetting(key)) + d * step)) * 10) / 10;
+      return h('div', { class: 'toggle' }, h('span', null, label),
+        h('div', { class: 'row stepper' },
+          h('button', { class: 'icon-btn sm', 'aria-label': t('viewer.dec', { name: label }), disabled: val <= min, onClick: () => set(key, to(-1)) }, '−'),
+          h('output', { 'aria-live': 'polite' }, fmt(val)),
+          h('button', { class: 'icon-btn sm', 'aria-label': t('viewer.inc', { name: label }), disabled: val >= max, onClick: () => set(key, to(1)) }, '+')));
+    };
+    const seg = (key, label, opts) => h('div', { class: 'field' }, h('span', { class: 'label' }, label),
+      h('div', { class: 'segmented', role: 'radiogroup', 'aria-label': label }, opts.map(([v, l]) => h('button', {
+        type: 'button', role: 'radio', 'aria-checked': String(getSetting(key) === v), onClick: () => (key === 'viewer.mode' ? setMode(v).then(paintSheet) : set(key, v)),
+      }, l))));
+    const body = h('div', { class: 'display-sheet' });
+    const paintSheet = () => body.replaceChildren(
+      seg('viewer.mode', t('viewer.mode'), [['scroll', t('viewer.modeScroll')], ['page', t('viewer.modePage')]]),
+      stepper('viewer.fontSize', t('viewer.fontSize'), READER_LIMITS.fontSize, (v) => `${v}px`),
+      stepper('viewer.lineHeight', t('viewer.lineHeight'), READER_LIMITS.lineHeight, (v) => v.toFixed(1)),
+      seg('viewer.width', t('viewer.width'), [['narrow', t('viewer.widthNarrow')], ['normal', t('viewer.widthNormal')], ['wide', t('viewer.widthWide')]]),
+      seg('viewer.theme', t('viewer.theme'), [['app', t('viewer.themeApp')], ['light', t('viewer.themeLight')], ['dark', t('viewer.themeDark')], ['sepia', t('viewer.themeSepia')]]),
+      seg('viewer.font', t('viewer.font'), [['serif', t('viewer.fontSerif')], ['sans', t('viewer.fontSans')]]),
+      h('label', { class: 'toggle' }, t('viewer.showNumbers'), h('input', { type: 'checkbox', checked: !!getSetting('viewer.showNumbers'), onChange: (e) => set('viewer.showNumbers', e.currentTarget.checked) })));
+    paintSheet();
+    const sheet = h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('viewer.display') },
+      h('h2', null, t('viewer.display')), body, h('button', { class: 'sheet-item muted', onClick: close }, t('common.close')));
+    const scrim = h('div', { class: 'sheet-scrim light', onClick: (e) => { if (e.target === scrim) close(); } }, sheet);
+    document.body.append(scrim);
+    document.addEventListener('keydown', onEsc, true);
+    sheet.querySelector('button')?.focus();
+  }
+
+  // ---------- 문서 정보 수정(SRS-DOC-006 ③) ----------
+  async function editInfo() {
+    const cats = await listCategories();
+    const field = (id, label, max, value, opt = {}) => h('div', { class: 'field' },
+      h('label', { for: `di-${id}` }, label, opt.required ? null : h('span', { class: 'muted small' }, ` (${t('common.optional')})`)),
+      h(opt.multiline ? 'textarea' : 'input', { id: `di-${id}`, class: opt.multiline ? 'textarea' : 'input', maxlength: max, required: !!opt.required,
+        list: id === 'category' ? 'di-cats' : null, style: opt.multiline ? 'min-height: 88px; font-family: var(--font-ui); font-size: 15px' : null }, opt.multiline ? value : null));
+    const box = h('div', { class: 'doc-info-form' },
+      field('title', t('register.titleLabel'), LIMITS.title, null, { required: true }),
+      field('author', t('register.author'), LIMITS.author),
+      field('category', t('register.category'), LIMITS.category),
+      field('source', t('register.source'), LIMITS.source),
+      field('desc', t('register.description'), LIMITS.description, doc.description || '', { multiline: true }),
+      h('datalist', { id: 'di-cats' }, cats.map((c) => h('option', { value: c }))));
+    const inp = (id) => /** @type {HTMLInputElement} */ (box.querySelector(`#di-${id}`));
+    inp('title').value = doc.title; inp('author').value = doc.author || ''; inp('category').value = doc.category || ''; inp('source').value = doc.source || '';
+    const read = () => ({ title: inp('title').value, author: inp('author').value, category: inp('category').value, source: inp('source').value, description: inp('desc').value });
+    const ok = await confirmDialog({ title: t('viewer.docInfo'), content: box, confirmLabel: t('common.save'),
+      onConfirm: () => { if (!inp('title').value.trim()) { inp('title').focus(); toast(t('register.err.title')); return false; } return true; } });
+    if (!ok) return;
+    try {
+      doc = await updateDocumentInfo(documentId, read());
+      titleEl.firstChild.nodeValue = doc.title;
+      reader.setAttribute('aria-label', doc.title);
+      toast(t('viewer.docInfoSaved'));
+    } catch (err) { toast(t(err.key || 'player.error', err.params)); }
+  }
+
+  function openMore() {
+    openSheet({
+      title: doc.title,
+      items: [
+        { label: t('viewer.docInfo'), icon: icon('file', 20), onSelect: editInfo },
+        { label: t('viewer.display'), icon: icon('settings', 20), onSelect: openDisplay },
+        { label: t(paged ? 'viewer.toScroll' : 'viewer.toPage'), onSelect: () => setMode(paged ? 'scroll' : 'page') },
+        { label: t('viewer.editStructure'), icon: icon('edit', 20), onSelect: () => { location.hash = `#/doc/${doc.id}/structure`; } },
+      ],
+    });
+  }
+
+  const titleBar = appBar({ title: doc.title, sub: status, back: '#/',
+    actions: [
+      h('button', { class: 'icon-btn', 'aria-label': t('viewer.toc'), onClick: () => (tocOpen ? closeToc() : openToc()) }, icon('toc')),
+      h('button', { class: 'icon-btn', 'aria-label': t('viewer.search'), 'aria-keyshortcuts': 'Control+F', onClick: () => (searchbar.hidden ? openSearch() : closeSearch()) }, icon('search')),
+      h('button', { class: 'icon-btn', 'aria-label': t('viewer.recitation'), disabled: !pkg, onClick: () => openEntry() }, icon('recite')),
+      h('button', { class: 'icon-btn', 'aria-label': t('viewer.more'), onClick: openMore }, icon('more'))] });
+  const titleEl = /** @type {HTMLElement} */ (titleBar.querySelector('h1'));
+  const viewer = h('div', { class: 'viewer' }, titleBar, searchbar, selbar,
+    h('div', { class: 'viewer-body' }, reader, tocPanel), pageInd, tocScrim, playerbar);
+  main.replaceChildren(viewer);
+  applyDisplay();
   paint();
-  if (current > 0) spans[current].scrollIntoView({ block: 'center' });
+  layout();
+  if (current > 0) {
+    quietScroll();
+    if (paged) { const r = spans[current].getBoundingClientRect(), rr = reader.getBoundingClientRect(); reader.scrollTop += r.top - rr.top - 8; paintPage(); }
+    else spans[current].scrollIntoView({ block: 'center' });
+  }
 
   return () => {
     document.removeEventListener('keydown', onKey);
+    removeEventListener('scroll', onScroll);
+    removeEventListener('resize', layout);
+    clearTimeout(scrollTimer);
+    clearTimeout(searchTimer);
     player.stop();
     position.dispose();
   };
