@@ -144,7 +144,7 @@ export function validateComposition(comp) {
     const qs = comp.quizzes || [];
     if (qs.length === 0) problems.push({ key: 'editor.err.noQuiz' });
     if (qs.length > QUIZ_LIMITS.perContent) problems.push({ key: 'editor.err.tooManyQuiz', params: { max: QUIZ_LIMITS.perContent } });
-    for (const q of qs) if (!q.sentence_ids.length || (q.quiz_type === 'blank' && !q.payload.blanks?.length)) problems.push({ key: 'editor.err.emptyQuiz', quizId: q.id });
+    for (const q of qs) if ((!q.sentence_ids.length && !q.payload?.vocabulary_id) || (q.quiz_type === 'blank' && !q.payload.blanks?.length)) problems.push({ key: 'editor.err.emptyQuiz', quizId: q.id });
     return problems;
   }
   if (comp.steps.length === 0) problems.push({ key: 'editor.err.noStep' });

@@ -19,6 +19,7 @@ import { renderEditor } from './ui/screens/editor.js';
 import { renderStudy } from './ui/screens/study.js';
 import { renderQuizPlay } from './ui/screens/quizPlay.js';
 import { renderWords } from './ui/screens/words.js';
+import { renderWordStudy } from './ui/screens/wordStudy.js';
 import { renderWordDetail } from './ui/screens/wordDetail.js';
 import { renderLabels } from './ui/screens/labels.js';
 
@@ -69,6 +70,7 @@ async function main() {
     { pattern: '/quiz/:id/:from', render: (p) => { shell.setTab(null); return renderQuizPlay(el, p.id, p.from); } },
     { pattern: '/settings', render: () => { shell.setTab('settings'); return renderSettings(el); } },
     { pattern: '/words', render: () => { shell.setTab('words'); return renderWords(el); } },
+    { pattern: '/words/study', render: () => { shell.setTab(null); return renderWordStudy(el); } },
     { pattern: '/words/labels', render: () => { shell.setTab('words'); return renderLabels(el); } },
     { pattern: '/word/:id', render: (p) => { shell.setTab('words'); return renderWordDetail(el, p.id); } },
     { pattern: '/review', render: () => { shell.setTab('review'); renderPlaceholder(el, 'nav.review', 'placeholder.review'); } },

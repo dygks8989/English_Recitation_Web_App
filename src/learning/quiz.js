@@ -1,6 +1,6 @@
 /**
  * 퀴즈 문항(SRS-CNT-016~019): 문장 기반 문항 5종의 자동 생성·직접 제작·채점.
- * (뜻 맞히기·단어 맞히기는 단어장(S6) 이후. 유형 목록에는 두되 wordBased로 표시한다.)
+ * 뜻 맞히기·단어 맞히기(wordBased)는 문장 대신 단어장 단어(ctx.vocab, 레이블로 고른 단어)로 낸다.
  *
  * 문항 = { id, quiz_type, answer_mode, difficulty, source, sentence_ids, payload, answer, source_quiz_id }
  * - blank: payload { blanks: [{s,e}], form } — 빈칸 정답은 원문에서 계산(blanks.js)
@@ -9,6 +9,8 @@
  * - sentence_order: payload { order: 섞인 문장 순번 } (sentence_ids = 원문 순서) — 완전 일치 시 정답
  * - next_sentence: sentence_ids [제시, 정답], payload { clue: 'first'|'count'|'none' }, answer_mode write|speak
  *   — 쓰기 WRT-006·말하기 SPK-009 일치율 ≥ 통과 기준
+ * - meaning·word: sentence_ids [], payload { vocabulary_id, term, meanings, format: 'input'|'choice', choices, clue }
+ *   — 출제 시점의 표제어·뜻을 복사해 둔다(단어를 지워도 문항은 남는다). 채점은 단어 학습과 같은 규칙(SRS-WQZ-008)
  *
  * 자동 생성 처리 로직(CNT-017):
  * 1. 유형별 출제 가능 대상(후보)을 만든다. 같은 유형 안에서 후보는 한 번만 쓴다.
@@ -22,6 +24,7 @@
 import { newId } from '../data/index.js';
 import { generateBlanks, blankTokens, blankAnswer, blankCorrect, seededRandom, shuffled } from './blanks.js';
 import { compareTexts } from './compare.js';
+import { meaningsOf, meaningChoices, gradeWordAnswer } from '../words/index.js';
 
 /** 문항 유형 7종(SRS-CNT-016). wordBased: 단어장 단어 대상(S6). */
 export const QUIZ_TYPES = Object.freeze([
@@ -47,7 +50,20 @@ export const QUIZ_RULES = Object.freeze({
   sentence_order: { low: 3, mid: 5, high: 8 },
   next_sentence: { low: 'first', mid: 'count', high: 'none' },
   blankCount: { low: 2, mid: 3, high: 4 },
+  meaning: { low: 'choice', mid: 'input', high: 'input' }, // 하: 4지선다(보기가 모자라면 입력), 중·상: 입력
+  word: { low: 'first', mid: 'count', high: 'none' }, // 단서: 하 첫 글자·글자 수, 중 글자 수, 상 없음(발음 듣기는 항상)
 });
+
+/** 단어 문항의 후보 키(문장 ID 자리에 쓴다). */
+const VOCAB_PREFIX = 'vocab:';
+const isWordType = (type) => QUIZ_TYPES.some((x) => x.id === type && x.wordBased);
+
+/**
+ * 문항의 출제 대상 키(재생성 시 중복 제외용): 문장 문항은 문장 ID, 단어 문항은 'vocab:ID'.
+ * @param {any} item
+ * @returns {string[]}
+ */
+export const quizTarget = (item) => (isWordType(item.quiz_type) ? [VOCAB_PREFIX + item.payload.vocabulary_id] : item.sentence_ids);
 
 /** 문장의 단어(문장부호를 뗀 단어 부분). */
 export const sentenceWords = (text) => blankTokens(text).filter((t) => t.word).map((t) => t.core);
@@ -69,8 +85,8 @@ export function shuffleOrder(items, rand) {
 }
 
 /**
- * 출제 문맥: 문서 문장(문서 순)과 출제 대상 문장 ID.
- * @typedef {{ docSentences: { id: string, text: string, paragraph_id?: string }[], targetIds: string[] }} QuizContext
+ * 출제 문맥: 문서 문장(문서 순)과 출제 대상 문장 ID. 단어 문항은 vocab(출제 대상 단어)·vocabPool(4지선다 보기 후보 = 단어장 전체).
+ * @typedef {{ docSentences: { id: string, text: string, paragraph_id?: string }[], targetIds: string[], vocab?: any[], vocabPool?: any[] }} QuizContext
  */
 
 /** 문장 ID → 문서 순번. */
@@ -88,6 +104,7 @@ export function quizCandidates(type, difficulty, ctx, opt = {}) {
   const order = orderOf(ctx);
   const targets = ctx.targetIds.filter((id) => order.has(id)).sort((a, b) => order.get(a) - order.get(b));
   const text = (id) => ctx.docSentences[order.get(id)].text;
+  if (isWordType(type)) return (ctx.vocab || []).filter((v) => meaningsOf(v).length).map((v) => [VOCAB_PREFIX + v.id]);
   switch (type) {
     case 'blank': {
       const o = blankOpt(difficulty, opt.blankForm);
@@ -169,6 +186,16 @@ export function buildQuizItem(type, ids, difficulty, ctx, rand, opt = {}) {
       item.answer_mode = opt.answerMode === 'speak' ? 'speak' : 'write';
       item.payload = { clue: QUIZ_RULES.next_sentence[difficulty] };
       break;
+    case 'meaning': case 'word': {
+      const vid = String(ids[0]).slice(VOCAB_PREFIX.length);
+      const v = (ctx.vocab || []).find((x) => x.id === vid) || (ctx.vocabPool || []).find((x) => x.id === vid);
+      if (!v) throw new Error('vocab not found ' + vid);
+      item.sentence_ids = [];
+      const choices = type === 'meaning' && (opt.meaningFormat || QUIZ_RULES.meaning[difficulty]) === 'choice' ? meaningChoices(v, ctx.vocabPool || ctx.vocab || [], rand) : null;
+      item.payload = { vocabulary_id: v.id, term: v.display, phonetic: v.phonetic || '', meanings: meaningsOf(v), format: choices ? 'choice' : 'input', choices,
+        clue: type === 'word' ? QUIZ_RULES.word[difficulty] : null };
+      break;
+    }
     default: throw new Error('unsupported quiz type ' + type);
   }
   item.answer = quizAnswer(item, text);
@@ -181,6 +208,8 @@ export function buildQuizItem(type, ids, difficulty, ctx, rand, opt = {}) {
  * @param {(id: string) => string} text 문장 ID → 원문
  */
 export function quizAnswer(item, text) {
+  if (item.quiz_type === 'meaning') return item.payload.meanings?.[0] || '';
+  if (item.quiz_type === 'word') return item.payload.term || '';
   const s0 = text(item.sentence_ids[0]);
   switch (item.quiz_type) {
     case 'blank': {
@@ -201,7 +230,7 @@ export function quizAnswer(item, text) {
  * @returns {{ ok: true, items: any[] } | { ok: false, max: number }}
  */
 export function generateQuiz(p, ctx) {
-  const types = p.types.filter((t) => QUIZ_TYPES.some((x) => x.id === t && !x.wordBased));
+  const types = p.types.filter((t) => QUIZ_TYPES.some((x) => x.id === t));
   const count = Math.max(1, Math.min(QUIZ_LIMITS.generateMax, Math.round(p.count)));
   if (!types.length) return { ok: false, max: 0 };
   const cands = types.map((t) => quizCandidates(t, p.difficulty, ctx, p));
@@ -227,10 +256,10 @@ export function generateQuiz(p, ctx) {
  */
 export function regenerateQuizItem(item, ctx, exclude = []) {
   const rand = seededRandom(Date.now() ^ Math.floor(Math.random() * 2 ** 31));
-  const opt = { blankForm: item.payload.form, answerMode: item.answer_mode, source: item.source };
+  const opt = { blankForm: item.payload.form, answerMode: item.answer_mode, source: item.source, meaningFormat: item.quiz_type === 'meaning' ? item.payload.format : undefined };
   const used = new Set(exclude.map((ids) => ids.join('|')));
   const pool = quizCandidates(item.quiz_type, item.difficulty, ctx, opt).filter((ids) => !used.has(ids.join('|')));
-  const ids = pool.length ? pool[Math.floor(rand() * pool.length)] : item.sentence_ids;
+  const ids = pool.length ? pool[Math.floor(rand() * pool.length)] : quizTarget(item);
   const next = buildQuizItem(item.quiz_type, ids, item.difficulty, ctx, rand, opt);
   return { ...next, id: item.id, source_quiz_id: item.source_quiz_id };
 }
@@ -244,6 +273,10 @@ export function regenerateQuizItem(item, ctx, exclude = []) {
  * @returns {{ correct: boolean, rate: number | null, detail?: any }}
  */
 export function gradeQuizItem(item, response, text, opt = {}) {
+  if (isWordType(item.quiz_type)) {
+    const p = item.payload;
+    return { correct: gradeWordAnswer({ type: item.quiz_type, format: p.format, meanings: p.meanings, answer: quizAnswer(item, text), term: p.term }, String(response ?? '')), rate: null };
+  }
   const s0 = text(item.sentence_ids[0]);
   switch (item.quiz_type) {
     case 'blank': {
@@ -284,6 +317,17 @@ export function nextSentenceClue(item, text) {
   const words = sentenceWords(text(item.sentence_ids[1]));
   const clue = item.payload.clue;
   return { first: clue === 'first' ? words[0] : null, count: clue === 'none' ? null : words.length };
+}
+
+/**
+ * 단어 맞히기 단서(난이도): 하 첫 글자·글자 수, 중 글자 수, 상 없음. 글자 수는 공백을 뺀 글자 수(구는 단어별).
+ * @param {any} item
+ * @returns {{ first: string | null, lengths: number[] | null }}
+ */
+export function wordClue(item) {
+  const words = String(item.payload.term || '').split(/\s+/).filter(Boolean);
+  const clue = item.payload.clue;
+  return { first: clue === 'first' ? words[0]?.[0] || null : null, lengths: clue === 'none' ? null : words.map((w) => w.length) };
 }
 
 /**

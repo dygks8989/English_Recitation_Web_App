@@ -25,5 +25,5 @@ export {
 export { tagWords, STOPWORDS } from './pos.js';
 export {
   QUIZ_TYPES, QUIZ_LIMITS, QUIZ_RULES, QUIZ_PASS_RATE, quizCandidates, allocate, buildQuizItem, generateQuiz, regenerateQuizItem,
-  gradeQuizItem, quizAnswer, nextSentenceClue, manualQuizItem, sentenceWords, shuffleOrder,
+  gradeQuizItem, quizAnswer, nextSentenceClue, manualQuizItem, sentenceWords, shuffleOrder, quizTarget, wordClue,
 } from './quiz.js';

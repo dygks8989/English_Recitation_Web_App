@@ -30,6 +30,7 @@ export const DEFAULTS = Object.freeze({
   'learning.silenceStop': true, // 무음 자동 종료(SRS-SPK-003, P-16)
   'learning.silenceSec': 3, // 무음 지속 기준(초)
   'learning.sttProvider': 'webspeech', // 음성 인식 공급자(SRS-ITF-006)
+  'learning.wordRetry': 3, // 단어 학습 오답 말미 재출제 횟수 0~3(SRS-WQZ-010)
   'dictionary.online': true, // 온라인 사전 보강(영영 풀이·예문, SRS-ITF-012). 끄면 내장 사전만 쓴다.
   'document.maxFileMB': 20, // 단일 파일 최대 크기 5~50MB(SRS-DOC-005)
   'notice.copyrightAck': false, // 저작권 고지 최초 확인(SRS-DOC-008). GROUPS에 넣지 않아 기본값 복원 대상이 아니다.

@@ -559,3 +559,21 @@ label.vocab-item input { grid-area: chk; width: 22px; height: 22px; accent-color
 .stack { display: flex; flex-direction: column; gap: 12px; }
 .link { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px; }
 .toggle-chip[aria-pressed='true'] .muted { color: inherit; opacity: .85; }
+
+/* ---------- 단어 학습(SRS-WQZ) ---------- */
+.wq-setup { padding-bottom: 40px; }
+.wq-setup .result-label { margin: 0; }
+.wq-main { gap: 14px; }
+.wq-term { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.wq-term strong { font-family: var(--font-read); font-size: 30px; }
+.wq-meanings { margin: 0; padding-left: 22px; font-size: 18px; display: flex; flex-direction: column; gap: 4px; }
+.wq-sentence { margin: 0; }
+.wq-blank { display: inline-block; min-width: 4ch; padding: 0 4px; border-bottom: 2px solid var(--accent); color: var(--accent-ink); font-weight: 700; }
+.wq-input { flex: 1; min-width: 0; font-size: 18px; }
+.wq-choices { display: grid; gap: 8px; }
+.wq-choice { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 10px 14px; text-align: left; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); font-size: 16px; }
+.wq-choice:not(:disabled):hover { border-color: var(--accent); }
+.wq-choice.ok { background: var(--ok-bg); border-color: var(--ok-ink); box-shadow: inset 0 0 0 1px var(--ok-ink); }
+.wq-choice.bad { background: var(--err-bg); border-color: var(--err-ink); box-shadow: inset 0 0 0 1px var(--err-ink); }
+.wq-choice:disabled { opacity: 1; cursor: default; }
+.appbar .btn.small-btn { gap: 4px; }

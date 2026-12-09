@@ -33,7 +33,7 @@ export const EXAMPLE_LIMIT = 3;
  */
 
 /** 단어 발음 듣기. */
-function speakTerm(term) {
+export function speakTerm(term) {
   const p = getTTSProvider(getSetting('voice.provider'));
   p?.speak(term, { locale: getSetting('voice.locale'), voiceId: getSetting('voice.voiceName') || undefined, rate: getSetting('voice.rate'), volume: getSetting('voice.volume') });
 }

@@ -222,6 +222,7 @@ export async function setWordLabels(vocabId, labelIds) {
 export function statsByWord(results) {
   const m = new Map();
   for (const r of results) {
+    if (r.round > 0) continue; // 세션 말미 재출제는 누적 정답률에 넣지 않는다(같은 단어를 맞힐 때까지 다시 내므로)
     const s = m.get(r.vocabulary_id) || { total: 0, correct: 0, rate: null, last_at: null };
     s.total++;
     if (r.is_correct) s.correct++;
@@ -270,6 +271,23 @@ export function filterSortVocab(items, opt = {}) {
     wrong: (a, b) => wrong(b) - wrong(a) || a.vocab.lemma.localeCompare(b.vocab.lemma),
   }[opt.sort || 'date'];
   return [...out].sort(cmp);
+}
+
+/** 모든 문맥 문장(단어 학습 문맥 문제용). */
+export async function listAllContexts() {
+  return getAll(C);
+}
+
+/**
+ * 단어 학습 시도 저장(SRS-WQZ-011). 같은 ID는 덮어쓴다("정답으로 인정" 갱신).
+ * @param {any[]} records wordResultRecord() 결과
+ */
+export async function saveWordResults(records) {
+  if (!records.length) return;
+  await transaction([R], 'readwrite', async (tx) => {
+    const st = tx.objectStore(R);
+    for (const r of records) st.put(r);
+  });
 }
 
 /**

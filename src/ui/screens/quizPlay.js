@@ -6,6 +6,7 @@
  * - 단어 배열·문장 순서: 섞인 칩을 탭해 순서대로 놓기(놓은 칩을 탭하면 되돌림)
  * - 받아쓰기: 문장 음성(난이도별 속도·재생 횟수 제한·단어 수 표시) 듣고 입력
  * - 다음 문장 잇기: 제시 문장 + 단서, 쓰기 입력 또는 말하기(음성 인식, 실패 시 쓰기로 대신 답하기)
+ * - 뜻 맞히기: 영어 단어(발음 듣기) → 한국어 뜻 입력 또는 4지선다 / 단어 맞히기: 뜻 → 영어 입력(난이도별 단서 + 발음 듣기 힌트)
  * 경로: #/quiz/:id/:from — from = resume | restart
  */
 import { h, replaceChildren } from '../../core/dom.js';
@@ -15,8 +16,9 @@ import { getTTSProvider, getSTTProvider } from '../../audio/index.js';
 import { loadPackageText } from '../../document/index.js';
 import {
   loadComposition, gradeQuizItem, sentenceWords, blankTokens, blankAnswer, nextSentenceClue, ActivityClock, buildQuizHistory,
-  addHistory, saveProgress,
+  addHistory, saveProgress, wordClue,
 } from '../../learning/index.js';
+import { speakTerm } from '../components/dictPopup.js';
 import { icon } from '../components/icons.js';
 import { toast } from '../components/feedback.js';
 import { blankSentence } from '../components/blankSentence.js';
@@ -231,6 +233,43 @@ export async function renderQuizPlay(main, contentId, from) {
       h('div', { class: 'cue-actions' }, h('button', { class: 'btn', onClick: () => { stt?.abort(); stt = null; speakFallback = true; paint(); } }, t('quiz.writeInstead')))];
   }
 
+  /** 뜻·단어 맞히기(SRS-WQZ-005/006과 같은 규칙). */
+  function wordView(q, res) {
+    const p = q.payload;
+    const listen = (label) => h('button', { class: 'btn', onClick: () => { activity(); speakTerm(p.term); } }, icon('volume', 18), label);
+    if (q.quiz_type === 'meaning') {
+      const head = h('section', { class: 'study-text eval-cue' },
+        h('p', { class: 'muted small', style: 'margin: 0' }, t('quiz.prompt.meaning')),
+        h('div', { class: 'wq-term' }, h('strong', { lang: 'en' }, p.term), p.phonetic ? h('span', { class: 'muted' }, p.phonetic) : null,
+          h('button', { class: 'icon-btn', 'aria-label': t('wqz.listen'), onClick: () => speakTerm(p.term) }, icon('volume'))));
+      if (p.format === 'choice') {
+        return [head, h('div', { class: 'wq-choices', role: 'group', 'aria-label': t('wqz.choices') }, p.choices.map((c, i) => h('button', {
+          class: 'wq-choice' + (res ? (c === q.answer ? ' ok' : c === res.response ? ' bad' : '') : ''), disabled: !!res,
+          onClick: () => check(q, c) }, h('span', { class: 'chip-no' }, i + 1), c)))];
+      }
+      return [head, ...wordInput(q, res, 'ko')];
+    }
+    const clue = wordClue(q);
+    const clueText = clue.lengths ? (clue.first ? `${clue.first}… · ` : '') + clue.lengths.map((n) => t('quiz.clueLetters', { n })).join(' + ') : '';
+    return [h('section', { class: 'study-text eval-cue' },
+      h('p', { class: 'muted small', style: 'margin: 0' }, t('quiz.prompt.word')),
+      h('ol', { class: 'wq-meanings' }, p.meanings.filter((m, i, a) => !a.some((x, j) => j !== i && x.length > m.length && x.includes(m))).slice(0, 5).map((m) => h('li', null, m))),
+      clueText ? h('p', { class: 'small', style: 'margin: 0' }, t('quiz.clueWord', { clue: clueText })) : null,
+      h('div', { class: 'cue-actions' }, listen(t('wqz.hintListen')))),
+    ...wordInput(q, res, 'en')];
+  }
+
+  function wordInput(q, res, lang) {
+    const input = h('input', { id: 'quiz-word', class: 'input wq-input', type: 'text', lang, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false',
+      'aria-label': t('eval.inputLabel'), placeholder: t(lang === 'ko' ? 'wqz.ph.meaning' : 'wqz.ph.word'), readOnly: !!res,
+      onInput: (e) => { activity(); drafts.set(q.id, e.target.value); },
+      onKeydown: (e) => { if (e.key === 'Enter' && !e.isComposing && !res) { e.preventDefault(); submit(); } } });
+    input.value = res ? String(res.response || '') : drafts.get(q.id) || '';
+    const submit = () => { if (!input.value.trim()) { toast(t('eval.typeFirst')); return; } check(q, input.value); };
+    return [h('div', { class: 'row', style: 'gap: 8px' }, input, res ? null : h('button', { class: 'btn primary', onClick: submit }, t('blank.check'))),
+      () => { if (!res) input.focus(); }];
+  }
+
   /** 채점 결과(정답·오답 즉시 표시). */
   function feedback(q, res) {
     const showDiff = (q.quiz_type === 'dictation' || q.quiz_type === 'next_sentence') && res.detail?.ops;
@@ -242,7 +281,8 @@ export async function renderQuizPlay(main, contentId, from) {
       showDiff ? renderDiff(res.detail, q.answer_mode === 'speak' && !speakFallback ? 'speak' : 'write')
         : h('p', { class: 'blank-original', lang: 'en', style: 'margin: 0' }, h('span', { class: 'small muted', lang: 'ko' }, t('quiz.answerIs'), ' '), q.answer),
       h('div', { class: 'cue-actions' },
-        h('button', { class: 'btn', onClick: () => speak(q.quiz_type === 'next_sentence' ? [text(q.sentence_ids[1])] : q.sentence_ids.map(text)) }, icon('play', 18), t('eval.original')),
+        q.payload?.vocabulary_id ? h('button', { class: 'btn', onClick: () => speakTerm(q.payload.term) }, icon('volume', 18), t('wqz.listen'))
+          : h('button', { class: 'btn', onClick: () => speak(q.quiz_type === 'next_sentence' ? [text(q.sentence_ids[1])] : q.sentence_ids.map(text)) }, icon('play', 18), t('eval.original')),
         h('button', { class: 'btn', onClick: () => { results.delete(q.id); drafts.delete(q.id); shownAt = Date.now(); paint(); } }, t('quiz.retryItem')),
         h('button', { class: 'btn primary', onClick: () => (idx + 1 < items.length ? go(idx + 1) : finish()) }, t(idx + 1 < items.length ? 'quiz.next' : 'quiz.finish'), ' ›')));
   }
@@ -311,6 +351,7 @@ export async function renderQuizPlay(main, contentId, from) {
     else if (q.quiz_type === 'word_order') parts = [h('p', { class: 'muted', style: 'margin: 0' }, t('quiz.wordOrderPrompt')), ...orderView(q, res, sentenceWords(text(q.sentence_ids[0])), false)];
     else if (q.quiz_type === 'sentence_order') parts = [h('p', { class: 'muted', style: 'margin: 0' }, t('quiz.sentenceOrderPrompt')), ...orderView(q, res, q.sentence_ids.map(text), true)];
     else if (q.quiz_type === 'dictation') parts = dictationView(q, res);
+    else if (q.quiz_type === 'meaning' || q.quiz_type === 'word') parts = wordView(q, res);
     else parts = nextView(q, res);
     const after = parts.filter((x) => typeof x === 'function');
     replaceChildren(body, ...parts.filter((x) => x && typeof x !== 'function'), res ? feedback(q, res) : null);

@@ -7,6 +7,7 @@ import { DictData } from './data.js';
 import { createBundledDictionary } from './bundled.js';
 import { createFreeDictionary } from './freeDictionary.js';
 import { createDictionaryService } from './lookup.js';
+import { lemmaCandidates } from './lemma.js';
 import { registerDictionaryProvider, getDictionaryProvider, getTranslationProvider } from './provider.js';
 
 export { wordTokens, normalizeWord, lemmaCandidates, phraseCandidates, suffixCandidates } from './lemma.js';
@@ -59,4 +60,19 @@ export async function clearDictCache() {
 }
 
 export { VOCAB_LIMITS, LABEL_COLORS, lemmaKey, findVocab, addFavorite, removeFavorites, updateVocab, removeContext, saveLabel, deleteLabel,
-  listLabels, setLabelFor, setWordLabels, statsByWord, listVocabulary, filterSortVocab, getVocabDetail } from './vocab.js';
+  listLabels, setLabelFor, setWordLabels, statsByWord, listVocabulary, filterSortVocab, getVocabDetail,
+  listAllContexts, saveWordResults } from './vocab.js';
+export { WQZ_LIMITS, WQZ_TYPES, enKey, koKey, meaningsOf, primaryMeaning, selectQuizWords, findTermSpan, contextSentence, meaningChoices,
+  buildWordQuestions, gradeWordAnswer, WordQuizSession, wordResultRecord, shuffleWith } from './wordQuiz.js';
+
+/**
+ * 원형 후보 함수(내장 사전 원형 표 사용). 사전 데이터를 불러온 뒤 돌려준다.
+ * @returns {Promise<(w: string) => string[]>}
+ */
+export async function getLemmaOf() {
+  getDictionary();
+  const bundled = /** @type {any} */ (getDictionaryProvider('bundled'));
+  await bundled.ready();
+  const dict = bundled.lemmaDict();
+  return (w) => lemmaCandidates(w, dict);
+}

@@ -34,6 +34,7 @@
 - 파일 등록: `document/extract/`(sniff 검증 → txt·docx·hwpx·pdf 추출 → 블록 중간 구조) → `structureBlocks` → `registerDocument`. 검증(크기·확장자·시그니처)을 통과하기 전에는 파서를 부르지 않는다. ZIP·XML은 자체 구현(DecompressionStream), PDF만 `vendor/pdfjs/`(pdfjs-dist legacy 빌드, 수정 금지, 필요 시에만 동적 import)를 쓴다. 오류는 `DocError(code, cause)` → ko.json `doc.err.*`/`doc.cause.*`/`doc.action.*`.
 - 문서 구조: 장·절은 `chapters`(최대 3단계), 문단은 `parent_id/parent_type`로 장·절에 속한다. 구조 편집은 `document/structure.js`의 평면 모델(문서 순 chapter/para 항목)에서 조작하고 `toRecords`로 부모·순서를 계산, `saveStructure`가 바뀐 레코드만 한 트랜잭션으로 쓴다. 문장 ID는 병합 시 첫 ID 유지(`merged_into`), 수정·병합·분리는 `sentence_revisions`.
 - 사전: `vendor/dict/`는 npm `@langle/en-ko`·`@langle/en` 파일 원본(수정 금지, 형식·버전은 그 README). 검색은 `words/lookup.js` `createDictionaryService`(원형 복원 `lemma.js` → 내장 `bundled.js` → 온라인 보강 `freeDictionary.js`, 결과 30일 `dict_cache`)로만 한다. 단어·구 선택은 `ui/components/wordPick.js`(길게 누르기·더블클릭·끌기, CSS Highlight로 표시해 DOM 불변), 팝업은 `dictPopup.js`. 시험은 vendor 파일을 fs로 읽어 실제 데이터로 한다.
+- 단어장 쓰기는 `words/vocab.js`, 단어 학습 출제·채점·세션은 `words/wordQuiz.js`(순수 함수). 퀴즈 콘텐츠 ②③(wordBased)도 이 채점을 쓰고, 문항에 표제어·뜻을 복사해 둔다(sentence_ids 빈 배열, payload.vocabulary_id).
 - 음성 인식은 `STTProvider`(live: Web Speech / file: 클라우드) 어댑터로만 쓴다. 평가 시도는 단계 완료 시 이력과 한 트랜잭션(`addHistory(records, attempts)`)으로 저장한다.
 - 공개 함수에는 JSDoc을 단다. 주요 알고리즘에는 처리 로직 주석을 단다(SRS-MNT-002).
 

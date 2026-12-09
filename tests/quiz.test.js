@@ -141,3 +141,34 @@ test('CNT-018: 문항 500개 제한, 검증, 편집본 ID 연결, 콘텐츠 문�
   assert.equal(d.quizzes[0].source_quiz_id, item.id);
   assert.deepEqual(contentSentenceIds(comp, new Map([['a1', 1]])), ['a1']);
 });
+
+test('CNT-016 ②③: 뜻·단어 맞히기 문항 생성·채점(단어장 단어)', async () => {
+  const { generateQuiz, gradeQuizItem, quizAnswer, quizTarget, wordClue, regenerateQuizItem, QUIZ_RULES: R } = await import('../src/learning/index.js');
+  const V = (id, lemma, ko) => ({ id, lemma, display: lemma, phonetic: '', senses: [{ pos: 'verb', ko, en: '', examples: [] }], created_at: '2026-12-01T00:00:00Z' });
+  const vocab = [V('a', 'endure', '견디다, 오래가다'), V('b', 'nation', '국가'), V('c', 'liberty', '자유'), V('d', 'equal', '평등한'), V('e', 'bring forth', '낳다'), { ...V('f', 'blank', ''), senses: [] }];
+  const ctx = { docSentences: [{ id: 's1', text: 'A b c.' }], targetIds: ['s1'], vocab, vocabPool: vocab };
+  const r = generateQuiz({ types: ['meaning', 'word'], count: 10, difficulty: 'low', seed: 3 }, ctx);
+  assert.equal(r.ok, true);
+  assert.equal(r.items.length, 10);
+  const m = r.items.filter((q) => q.quiz_type === 'meaning');
+  assert.equal(m.length, 5);
+  assert.ok(m.every((q) => q.payload.format === 'choice' && new Set(q.payload.choices).size === 4 && q.sentence_ids.length === 0));
+  const w = r.items.filter((q) => q.quiz_type === 'word');
+  assert.ok(w.every((q) => q.payload.clue === 'first'));
+  // 뜻 없는 단어(f)는 후보가 아니다 → 6개 요청 시 E-QIZ-001
+  assert.deepEqual(generateQuiz({ types: ['word'], count: 6, difficulty: 'mid', seed: 1 }, ctx), { ok: false, max: 5 });
+  const qe = generateQuiz({ types: ['meaning'], count: 5, difficulty: 'mid', seed: 1 }, ctx).items.find((q) => q.payload.term === 'endure');
+  assert.equal(qe.payload.format, 'input');
+  assert.equal(quizAnswer(qe, () => ''), '견디다, 오래가다');
+  assert.equal(gradeQuizItem(qe, '오래 가다', () => '').correct, true);
+  assert.equal(gradeQuizItem(qe, '견디', () => '').correct, false);
+  const qw = generateQuiz({ types: ['word'], count: 5, difficulty: 'low', seed: 1 }, ctx).items.find((q) => q.payload.term === 'bring forth');
+  assert.equal(gradeQuizItem(qw, ' Bring  Forth ', () => '').correct, true);
+  assert.deepEqual(wordClue(qw), { first: 'b', lengths: [5, 5] });
+  assert.deepEqual(wordClue({ payload: { term: 'nation', clue: 'none' } }), { first: null, lengths: null });
+  assert.deepEqual(quizTarget(qw), ['vocab:e']);
+  const re = regenerateQuizItem(qw, ctx, [quizTarget(qw)]);
+  assert.equal(re.id, qw.id);
+  assert.notEqual(re.payload.vocabulary_id, 'e');
+  assert.equal(R.meaning.high, 'input');
+});

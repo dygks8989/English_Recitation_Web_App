@@ -833,6 +833,71 @@ try {
   await page.getByRole('alertdialog').getByRole('button', { name: '즐겨찾기 해제' }).click();
   await page.getByText('단어 3개 / 전체 3개').waitFor();
 
+  // ---------- S6 ③ 단어 학습(WQZ) ----------
+  await page.getByRole('link', { name: '단어 학습' }).click();
+  await page.locator('.label-filter', { hasText: 'verbs' }).click();
+  await page.getByText('조건에 맞는 단어 1개 중 1개를 냅니다.').waitFor(); // WQZ-002
+  await page.locator('.label-filter', { hasText: 'verbs' }).click();
+  await page.getByText('조건에 맞는 단어 3개 중 3개를 냅니다.').waitFor();
+  await page.getByRole('radio', { name: '등록순' }).click();
+  await page.locator('#wq-retry').selectOption('1');
+  await page.screenshot({ path: `${OUT}/38-wqz-setup.png`, fullPage: true });
+  await page.getByRole('button', { name: '학습 시작' }).click();
+  await page.getByText('문항 1 / 3').waitFor();
+  await page.screenshot({ path: `${OUT}/39-wqz-question.png` });
+  // 1번: 오답 → 정답으로 인정, 2·3번: 오답 → 말미 재출제(1회) → 다시 오답
+  for (let i = 0; i < 5; i++) {
+    if (await page.locator('.wq-choice').count()) await page.locator('.wq-choice:not(.ok)').first().click();
+    else { await page.locator('#wq-input').fill('zzz'); await page.keyboard.press('Enter'); }
+    await page.locator('.quiz-feedback.is-bad').waitFor();
+    if (i === 0) { await page.getByRole('button', { name: '정답으로 인정' }).click(); await page.getByText('정답(인정)').waitFor(); }
+    if (i === 3) await page.getByText('다시 풀기 1 / 2').waitFor();
+    await page.locator('.quiz-feedback .btn.primary').click();
+  }
+  await page.getByText('3문제 중 1개 정답').waitFor(); // WQZ-009
+  await page.screenshot({ path: `${OUT}/40-wqz-result.png`, fullPage: true });
+  const wres = await idb((db) => new Promise((res) => { db.transaction('word_quiz_results').objectStore('word_quiz_results').getAll().onsuccess = (e) => res(e.target.result); }));
+  if (wres.length !== 5 || wres.filter((r) => r.round === 1).length !== 2 || wres.filter((r) => r.accepted && r.is_correct).length !== 1
+    || !wres.every((r) => r.vocabulary_id && r.quiz_type && typeof r.response_ms === 'number' && r.created_at)) fail('WQZ-011: 결과 저장 ' + JSON.stringify(wres));
+  await page.getByRole('button', { name: '오답만 다시 학습 (2)' }).click(); // WQZ-010 ②
+  await page.getByText('문항 1 / 2').waitFor();
+  await page.getByRole('button', { name: '학습 종료' }).click();
+  await page.locator('select[aria-label="범위"]').selectOption('period');
+  await page.locator('#wq-from').fill('2099-01-01');
+  await page.locator('#wq-from').dispatchEvent('change');
+  await page.getByText('조건에 맞는 단어가 없습니다', { exact: false }).first().waitFor(); // WQZ-001 ②
+  // 퀴즈 콘텐츠 ②뜻·③단어 맞히기(CNT-016)
+  await page.goto(base + `#/pkg/${pkgId}/edit`);
+  await page.getByRole('button', { name: '새 콘텐츠' }).click();
+  await dialog.getByRole('button', { name: /^퀴즈/ }).click();
+  await page.locator('#ed-name').fill('단어 퀴즈');
+  const wqId = await page.evaluate(() => location.hash.split('/')[2]);
+  await page.getByRole('button', { name: '자동 생성' }).click();
+  await page.getByRole('button', { name: '✓ 빈칸 채우기' }).click();
+  await page.getByRole('button', { name: '뜻 맞히기', exact: true }).click();
+  await page.getByRole('button', { name: '단어 맞히기', exact: true }).click();
+  await page.getByText('뜻이 있는 단어 3개에서 냅니다.', { exact: false }).waitFor();
+  await page.locator('#qg-count').fill('4');
+  await page.locator('#qg-count').dispatchEvent('change');
+  await page.getByRole('button', { name: '4문항 생성' }).click();
+  await page.locator('.gen-item').nth(3).waitFor();
+  await page.getByRole('button', { name: '문항 4개 추가' }).click();
+  await page.locator('.savebar').getByRole('button', { name: '저장' }).click();
+  await page.getByText('완료', { exact: true }).first().waitFor();
+  const wItems = (await quizRows(wqId)).filter((r) => !r.step_id);
+  if (wItems.length !== 4 || !wItems.every((r) => r.vocabulary_id && r.payload_json.term)) fail('CNT-016 ②③: 단어 문항 저장 ' + JSON.stringify(wItems.map((r) => r.quiz_type)));
+  await page.goto(base + `#/quiz/${wqId}/restart`);
+  for (let i = 0; i < wItems.length; i++) {
+    const q = wItems[i];
+    await page.getByText(`문항 ${i + 1} / 4`).waitFor();
+    if (q.payload_json.format === 'choice') await page.locator('.wq-choice', { hasText: q.answer }).click();
+    else { await page.locator('#quiz-word').fill(q.quiz_type === 'word' ? q.payload_json.term.toUpperCase() : q.answer); await page.keyboard.press('Enter'); }
+    await page.getByText('정답이에요').waitFor();
+    if (i === 0) await page.screenshot({ path: `${OUT}/41-quiz-word.png` });
+    await page.locator('.quiz-feedback').getByRole('button', { name: i < 3 ? /다음 문항/ : /결과 보기/ }).click();
+  }
+  await page.getByText('4문항 중 4문항 정답').waitFor();
+
   if (errors.length) fail('콘솔 오류: ' + errors.join('\n'));
   console.log('SMOKE OK', { spoken: spoken.length });
 } catch (err) {

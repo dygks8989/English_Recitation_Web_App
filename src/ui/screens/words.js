@@ -9,6 +9,7 @@ import { appBar } from '../components/shell.js';
 import { icon } from '../components/icons.js';
 import { toast, confirmDialog } from '../components/feedback.js';
 import { labelChip, openLabelAssign } from '../components/vocabUi.js';
+import { presetWordStudy } from './wordStudy.js';
 
 /** 화면 간 유지하는 필터 상태. */
 const view = { labels: /** @type {string[]} */ ([]), mode: /** @type {'and'|'or'} */ ('or'), sort: /** @type {'date'|'alpha'|'wrong'} */ ('date'), query: '' };
@@ -103,6 +104,7 @@ export async function renderWords(main) {
   paintList();
   main.replaceChildren(
     appBar({ title: t('wbk.title'), root: true, actions: [
+      items.length ? h('a', { class: 'btn small-btn primary', href: '#/words/study', onClick: () => presetWordStudy(view.labels, view.mode) }, icon('play', 16), t('wqz.title')) : null,
       h('a', { class: 'icon-btn', href: '#/words/labels', 'aria-label': t('wbk.labels') }, icon('label')),
     ] }),
     h('div', { class: 'page vocab-page' },

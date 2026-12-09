@@ -146,7 +146,7 @@ front.push(table(['버전', '일자', '변경 내용', '작성'], [
   ['1.1', '2026-12-07', '실행 구조 변경: Node.js 로컬 백엔드·SQLite → 서버 없는 PWA·IndexedDB/OPFS, 모바일(Android) 우선, API 키 사용자 기기 저장(DEC-001/002/006 재확정). 관련 요구사항 수정 및 SRS-AUD-014, SRS-REL-007 추가, 모바일 기준으로 정량 기준 조정', '개발팀'],
   ['1.2', '2026-12-07', '콘텐츠 모델 개정: 콘텐츠 유형(암송/퀴즈), 단계 유형 9종, 단계 추가 순서·간편 순서 변경, 초안/완료 상태 도입(SRS-CNT-001/006~009/011~013 수정). 암송 콘텐츠 학습·편집 모드 선택, 학습 모드 콘텐츠 선택, 퀴즈 문항 유형 6종·자동 생성·직접 제작·풀이(SRS-CNT-014~019), 자동 저장(SRS-REL-008), 메인 테마 색(SRS-USA-006), 다크 모드(SRS-USA-007) 추가. 설정 화면 그룹에 화면 그룹 추가(SRS-SYS-010)', '개발팀'],
   ['1.3', '2026-12-07', '퀴즈 문항 유형에 다음 문장 잇기(쓰기·말하기 응답) 추가(SRS-CNT-016~018). 빈칸 형태(한 단어·연속 구간·분산·혼합) 정의 및 분산 복수 빈칸 직접 지정(SRS-BLK-002~004). 드래그로 숙어·구 검색, 숙어 표시 및 비숙어 직역 표시(SRS-DIC-008)', '개발팀'],
-  ['1.4', '2026-12-09', '사전 공급자 확정: 기기 내장 영한 사전(오프라인)을 기본으로 하고 외부 사전 API·번역 어댑터로 보강(DEC-002, SRS-ITF-012 수정). 사전 결과 캐시 엔터티(DictCache) 추가', '개발팀'],
+  ['1.4', '2026-12-09', '사전 공급자 확정: 기기 내장 영한 사전(오프라인)을 기본으로 하고 외부 사전 API·번역 어댑터로 보강(DEC-002, SRS-ITF-012 수정). 사전 결과 캐시 엔터티(DictCache) 추가. WordQuizResult에 세션·형식·정답 인정·재출제 회차 속성 추가', '개발팀'],
 ], [1000, 1500, 5638, 1500], { center: [0, 1, 3] }));
 front.push(gap());
 front.push(para('목차', { size: 28, bold: true, after: 120 }));
@@ -380,7 +380,7 @@ back.push(table(['엔터티', '구분', '설명', '주요 속성 (FK: 참조 속
   ['LearningHistory', 'SSRS', '학습 이력', 'id, target_type, target_id, content_id, step_id, method, target_snapshot, content_name_snapshot, started_at, ended_at, active_seconds, score, result_json', 'STA-001, DAT-010'],
   ['SpeechAttempt', 'SSRS', '말하기 시도', 'id, sentence_id, history_id(FK), recording_path, stt_text, stt_confidence, diff_json, match_rate, pron_scores_json, created_at', 'SPK-004~011, STA-004'],
   ['WritingAttempt', '추가', '쓰기 시도', 'id, sentence_id, history_id(FK), input_text, diff_json, match_rate, play_count, created_at', 'WRT-003~006, STA-004'],
-  ['WordQuizResult', '추가', '단어 문제 결과', 'id, vocabulary_id, quiz_type, response, is_correct, response_ms, created_at', 'WQZ-011'],
+  ['WordQuizResult', '추가', '단어 문제 결과', 'id, session_id, vocabulary_id, quiz_type(meaning·word·context), format(input·choice), response, is_correct, accepted(정답 인정), response_ms, round(0 = 본 출제, 1~3 = 말미 재출제, 누적 정답률은 0만 집계), created_at', 'WQZ-011'],
   ['SentenceMastery', '추가', '문장 숙련도·복습', 'sentence_id(PK,FK), mastery(0~5), is_weak, next_review_at, recent_scores_json', 'STA-003/005/006'],
   ['DictCache', '추가', '외부 사전 결과 캐시', 'key(PK: 공급자:표제어), result(표준 스키마 또는 결과 없음), at(조회 시각) — 30일 유효', 'PRF-005, ITF-012'],
   ['ApiUsage', '추가', 'API 월간 사용량', 'provider, kind, year_month, amount, unit — 복합 PK', 'ITF-015'],

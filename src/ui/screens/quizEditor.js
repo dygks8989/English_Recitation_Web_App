@@ -4,14 +4,17 @@
  * - 자동 생성: 유형(복수)·출제 대상(범위)·문제 수(1~200)·난이도·빈칸 형태·응답 방식 → 미리보기에서 문항별 재생성·삭제 → 추가.
  *   대상이 부족하면 E-QIZ-001로 가능한 최대 수를 안내한다.
  * - 직접 제작·수정: 유형 → 대상 문장 → 빈칸 위치(탭 지정)·응답 방식·난이도. 콘텐츠당 500문항.
+ * - 뜻·단어 맞히기는 문장 대신 단어장 단어로 낸다: 자동 생성은 레이블(합집합·교집합, 없으면 전체), 직접 제작은 단어 하나를 고른다.
  * 편집 내용은 editor.js의 자동 저장(초안)으로 저장된다.
  */
 import { h, replaceChildren } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import {
   QUIZ_TYPES, QUIZ_LIMITS, QUIZ_RULES, generateQuiz, regenerateQuizItem, manualQuizItem, buildQuizItem, quizCandidates, allocate,
-  moveItem, addQuizItems, sentenceWords, blankTokens, quizAnswer, seededRandom, formatRanges,
+  moveItem, addQuizItems, sentenceWords, blankTokens, quizAnswer, seededRandom, formatRanges, quizTarget,
 } from '../../learning/index.js';
+import { listVocabulary, listLabels, selectQuizWords, meaningsOf } from '../../words/index.js';
+import { labelChip } from '../components/vocabUi.js';
 import { icon } from '../components/icons.js';
 import { openSheet, toast, confirmDialog } from '../components/feedback.js';
 import { blankPicker } from '../components/blankPicker.js';
@@ -42,6 +45,8 @@ export function quizPreview(q, byId, order) {
     case 'dictation': return t('quiz.preview.dictation', { n: no(q.sentence_ids[0]), rate: q.payload.rate.toFixed(1) });
     case 'sentence_order': return t('quiz.preview.sentenceOrder', { range: formatRanges(q.sentence_ids.map((id) => order.get(id) ?? -1)), count: q.sentence_ids.length });
     case 'next_sentence': return t('quiz.preview.next', { n: no(q.sentence_ids[0]), mode: t(`quiz.mode.${q.answer_mode}`) }) + ' — ' + text(q.sentence_ids[0]);
+    case 'meaning': return `${q.payload.term} → ? (${t(`wqz.format.${q.payload.format}`)})`;
+    case 'word': return `${q.payload.meanings?.[0] || ''} → ?`;
     default: return '';
   }
 }
@@ -82,7 +87,12 @@ export function mountQuizEditor(p) {
   const docSentences = ctx.sentences;
   const allIds = docSentences.map((s) => s.id);
   const text = (id) => byId.get(id)?.text || '';
-  const quizCtx = (targetIds = allIds) => ({ docSentences, targetIds });
+  /** 단어장(단어 문항용). 패널을 열 때 다시 읽는다. */
+  let vocabItems = /** @type {any[]} */ ([]);
+  let vocabLabels = /** @type {any[]} */ ([]);
+  const loadVocab = async () => { [vocabItems, vocabLabels] = await Promise.all([listVocabulary(), listLabels()]); };
+  const pool = () => vocabItems.map((x) => x.vocab);
+  const quizCtx = (targetIds = allIds, vocab = pool()) => ({ docSentences, targetIds, vocab, vocabPool: pool() });
   const countEl = h('span', { class: 'muted' });
   const list = h('ol', { class: 'steps', 'aria-labelledby': 'qz-h' });
 
@@ -132,8 +142,9 @@ export function mountQuizEditor(p) {
       title: t('quiz.itemTitle', { n: i + 1, type: t(`quiz.type.${q.quiz_type}`) }),
       items: [
         { label: t('quiz.edit'), icon: icon('edit', 20), onSelect: () => editItem(q.id) },
-        { label: t('quiz.regenerate'), icon: icon('replay', 20), onSelect: () => {
-          comp.quizzes[i] = regenerateQuizItem(q, quizCtx(), comp.quizzes.filter((x) => x.quiz_type === q.quiz_type).map((x) => x.sentence_ids));
+        { label: t('quiz.regenerate'), icon: icon('replay', 20), onSelect: async () => {
+          if (QUIZ_TYPES.find((x) => x.id === q.quiz_type).wordBased) await loadVocab();
+          comp.quizzes[i] = regenerateQuizItem(q, quizCtx(), comp.quizzes.filter((x) => x.quiz_type === q.quiz_type).map(quizTarget));
           changed(); render(q.id); toast(t('quiz.regenerated'));
         } },
         { label: t('quiz.delete'), onSelect: async () => {
@@ -146,9 +157,12 @@ export function mountQuizEditor(p) {
   }
 
   // ---------- 자동 생성(CNT-017) ----------
-  function openGenerate() {
+  async function openGenerate() {
     if (comp.quizzes.length >= QUIZ_LIMITS.perContent) { toast(t('quiz.limit', { max: QUIZ_LIMITS.perContent })); return; }
-    const opt = { types: ['blank'], count: 10, difficulty: 'mid', blankForm: 'scatter', answerMode: 'write', from: 0, to: docSentences.length - 1 };
+    await loadVocab();
+    const opt = { types: ['blank'], count: 10, difficulty: 'mid', blankForm: 'scatter', answerMode: 'write', from: 0, to: docSentences.length - 1,
+      labels: /** @type {string[]} */ ([]), labelMode: 'or' };
+    const wordTargets = () => selectQuizWords(vocabItems, { labels: opt.labels, mode: /** @type {any} */ (opt.labelMode), count: 'all', order: 'date' });
     /** @type {any[]} */
     let preview = [];
     const form = h('div', { class: 'field', style: 'gap: 14px' });
@@ -165,10 +179,19 @@ export function mountQuizEditor(p) {
           h('div', { class: 'chip-row' }, QUIZ_TYPES.map((x) => {
             const on = opt.types.includes(x.id);
             return h('button', {
-              type: 'button', class: 'toggle-chip', 'aria-pressed': String(on), disabled: x.wordBased, title: x.wordBased ? t('quiz.wordBasedSoon') : null,
+              type: 'button', class: 'toggle-chip', 'aria-pressed': String(on),
               onClick: () => { opt.types = on ? opt.types.filter((y) => y !== x.id) : [...opt.types, x.id]; /* 선택 순서 = 나머지 배분 순서 */ paintForm(); },
-            }, on ? '✓ ' : '', t(`quiz.type.${x.id}`), x.wordBased ? ` · ${t('quiz.wordBasedSoon')}` : '');
+            }, on ? '✓ ' : '', t(`quiz.type.${x.id}`));
           }))),
+        opt.types.some((x) => QUIZ_TYPES.find((y) => y.id === x).wordBased) ? h('fieldset', { class: 'chips-field' },
+          h('legend', { class: 'label' }, t('quiz.gen.words')),
+          vocabLabels.length ? h('div', { class: 'chip-row' }, vocabLabels.map((l) => h('button', {
+            type: 'button', class: 'toggle-chip label-filter', 'aria-pressed': String(opt.labels.includes(l.id)), onClick: () => {
+              opt.labels = opt.labels.includes(l.id) ? opt.labels.filter((y) => y !== l.id) : [...opt.labels, l.id]; paintForm();
+            } }, labelChip(l)))) : null,
+          opt.labels.length > 1 ? segmented(t('wqz.labelMode'), [{ value: 'or', label: t('wqz.mode.or') }, { value: 'and', label: t('wqz.mode.and') }], opt.labelMode,
+            (v) => { opt.labelMode = v; paintForm(); }) : null,
+          h('p', { class: 'small muted', style: 'margin: 0' }, vocabItems.length ? t('quiz.gen.wordCount', { n: wordTargets().filter((v) => meaningsOf(v).length).length }) : t('quiz.gen.noVocab'))) : null,
         h('div', { class: 'cond-grid' },
           h('div', { class: 'field' }, h('label', { for: 'qg-from' }, t('editor.rangeFrom')), sel('qg-from', opt.from, (v) => { opt.from = v; })),
           h('div', { class: 'field' }, h('label', { for: 'qg-to' }, t('editor.rangeTo')), sel('qg-to', opt.to, (v) => { opt.to = v; })),
@@ -188,7 +211,7 @@ export function mountQuizEditor(p) {
     }
 
     function generate() {
-      const r = generateQuiz({ ...opt }, quizCtx(targets()));
+      const r = generateQuiz({ ...opt }, quizCtx(targets(), wordTargets()));
       if (!r.ok) {
         replaceChildren(result, h('div', { class: 'error-box', role: 'alert' },
           h('strong', null, t('error.qiz001')), h('p', { style: 'margin: 4px 0' }, t('error.qiz001.body', { max: r.max })),
@@ -208,7 +231,7 @@ export function mountQuizEditor(p) {
           h('span', { class: 'chip' }, t(`quiz.type.${q.quiz_type}`)),
           h('span', { class: 'gen-text', lang: 'en' }, quizPreview(q, byId, order)),
           h('button', { class: 'icon-btn sm', 'aria-label': t('quiz.regenerateN', { n: i + 1 }), onClick: () => {
-            preview[i] = regenerateQuizItem(q, quizCtx(targets()), preview.filter((x) => x.quiz_type === q.quiz_type).map((x) => x.sentence_ids));
+            preview[i] = regenerateQuizItem(q, quizCtx(targets(), wordTargets()), preview.filter((x) => x.quiz_type === q.quiz_type).map(quizTarget));
             paintPreview();
           } }, icon('replay', 18)),
           h('button', { class: 'icon-btn sm', 'aria-label': t('quiz.deleteN', { n: i + 1 }), onClick: () => { preview.splice(i, 1); paintPreview(); } }, icon('close', 18))))),
@@ -224,13 +247,20 @@ export function mountQuizEditor(p) {
   }
 
   // ---------- 직접 제작·수정(CNT-018) ----------
-  function addManual() {
+  async function addManual() {
     if (comp.quizzes.length >= QUIZ_LIMITS.perContent) { toast(t('quiz.limit', { max: QUIZ_LIMITS.perContent })); return; }
+    await loadVocab();
     openSheet({
       title: t('quiz.manual'),
       items: QUIZ_TYPES.map((x) => ({
-        label: quizTypeLabel(x.id) + (x.wordBased ? ` · ${t('quiz.wordBasedSoon')}` : ''), desc: t(`quiz.desc.${x.id}`), disabled: x.wordBased,
+        label: quizTypeLabel(x.id), desc: t(`quiz.desc.${x.id}`),
         onSelect: () => {
+          if (x.wordBased) {
+            const v = pool().find((y) => meaningsOf(y).length);
+            if (!v) { toast(t('quiz.gen.noVocab')); return; }
+            itemPanel(manualQuizItem(x.id, [`vocab:${v.id}`], quizCtx(), { difficulty: 'mid' }), true);
+            return;
+          }
           const cands = quizCandidates(x.id, 'low', quizCtx(), { blankForm: 'single' });
           const first = x.id === 'next_sentence' ? quizCandidates('next_sentence', 'mid', quizCtx())[0]
             : x.id === 'sentence_order' ? allIds.slice(0, Math.min(3, allIds.length)) : cands[0] || [allIds[0]];
@@ -243,9 +273,11 @@ export function mountQuizEditor(p) {
     });
   }
 
-  function editItem(id) {
+  async function editItem(id) {
     const q = comp.quizzes.find((x) => x.id === id);
-    if (q) itemPanel(structuredClone(q), false);
+    if (!q) return;
+    if (QUIZ_TYPES.find((x) => x.id === q.quiz_type).wordBased) await loadVocab();
+    itemPanel(structuredClone(q), false);
   }
 
   /**
@@ -255,9 +287,11 @@ export function mountQuizEditor(p) {
    */
   function itemPanel(item, isNew) {
     const body = h('div', { class: 'field', style: 'gap: 16px' });
-    const rebuild = (ids) => {
+    const wordType = QUIZ_TYPES.find((x) => x.id === item.quiz_type).wordBased;
+    const rebuild = (ids, extra = {}) => {
       const keep = { id: item.id, source: item.source, source_quiz_id: item.source_quiz_id };
-      const next = buildQuizItem(item.quiz_type, ids, item.difficulty, quizCtx(), seededRandom(Date.now()), { blankForm: item.payload.form, answerMode: item.answer_mode, source: item.source });
+      if (wordType && !pool().some((v) => `vocab:${v.id}` === ids[0])) return; // 단어장에서 지운 단어: 복사해 둔 내용 유지
+      const next = buildQuizItem(item.quiz_type, ids, item.difficulty, quizCtx(), seededRandom(Date.now()), { blankForm: item.payload.form, answerMode: item.answer_mode, source: item.source, ...extra });
       Object.assign(item, next, keep);
       if (item.quiz_type === 'blank' && item.source === 'manual') item.payload.blanks = [];
     };
@@ -273,8 +307,19 @@ export function mountQuizEditor(p) {
             item.difficulty = v;
             if (type === 'dictation') item.payload = { ...QUIZ_RULES.dictation[v] };
             if (type === 'next_sentence') item.payload = { clue: QUIZ_RULES.next_sentence[v] };
+            if (wordType) { rebuild(quizTarget(item), { meaningFormat: item.payload.format }); paint(); }
           })),
-        type === 'sentence_order'
+        wordType ? h('div', { class: 'field' }, h('label', { for: 'qi-v' }, t('quiz.targetWord')),
+          h('select', { id: 'qi-v', class: 'select', onChange: (e) => { rebuild([`vocab:${e.target.value}`], { meaningFormat: item.payload.format }); paint(); } },
+            pool().some((v) => v.id === item.payload.vocabulary_id) ? null : h('option', { value: item.payload.vocabulary_id, selected: true }, `${item.payload.term} (${t('quiz.wordRemoved')})`),
+            pool().filter((v) => meaningsOf(v).length).map((v) => h('option', { value: v.id, selected: v.id === item.payload.vocabulary_id }, `${v.display} — ${meaningsOf(v)[0]}`)))) : null,
+        type === 'meaning' ? h('div', { class: 'field' }, h('span', { class: 'label' }, t('wqz.meaningFormat')),
+          segmented(t('wqz.meaningFormat'), ['input', 'choice'].map((v) => ({ value: v, label: t(`wqz.format.${v}`) })), item.payload.format, (v) => {
+            rebuild(quizTarget(item), { meaningFormat: v });
+            if (v === 'choice' && item.payload.format !== 'choice') toast(t('quiz.choiceShort'));
+            paint();
+          })) : null,
+        wordType ? null : type === 'sentence_order'
           ? h('div', { class: 'cond-grid' },
             h('div', { class: 'field' }, h('label', { for: 'qi-from' }, t('editor.rangeFrom')),
               sentenceSelect('qi-from', item.sentence_ids[0], allIds.slice(0, -1), (sid) => {
@@ -343,5 +388,7 @@ function ruleText(opt) {
   if (opt.types.includes('dictation')) parts.push(t(`quiz.rule.dictation.${d}`));
   if (opt.types.includes('sentence_order')) parts.push(t('quiz.rule.sentenceOrder', { n: QUIZ_RULES.sentence_order[d] }));
   if (opt.types.includes('next_sentence')) parts.push(t(`quiz.rule.next.${d}`));
+  if (opt.types.includes('meaning')) parts.push(t(`quiz.rule.meaning.${d}`));
+  if (opt.types.includes('word')) parts.push(t(`quiz.rule.word.${d}`));
   return `${t(`cond.level.${d}`)} = ${parts.join(' / ')}`;
 }

@@ -60,7 +60,7 @@ async function writeComposition(tx, comp, docOrder) {
   });
   (comp.quizzes || []).forEach((q, i) => {
     const { sentence_ids: ids, payload, ...rest } = q;
-    tx.objectStore(STORES.quizzes).put({ ...rest, content_id: comp.content.id, step_id: null, order_no: i, sentence_ids_json: ids, payload_json: payload, vocabulary_id: null });
+    tx.objectStore(STORES.quizzes).put({ ...rest, content_id: comp.content.id, step_id: null, order_no: i, sentence_ids_json: ids, payload_json: payload, vocabulary_id: payload?.vocabulary_id || null });
   });
 }
 

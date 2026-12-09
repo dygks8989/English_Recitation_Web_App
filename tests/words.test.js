@@ -233,3 +233,131 @@ test('WBK-001·005: 표제어 키, 레이블 색 12종·한도', () => {
   assert.equal(new Set(LABEL_COLORS).size, 12);
   assert.deepEqual([VOCAB_LIMITS.contexts, VOCAB_LIMITS.labels, VOCAB_LIMITS.labelsPerWord, VOCAB_LIMITS.memo], [20, 100, 20, 500]);
 });
+
+// ---------- 단어 학습(SRS-WQZ) ----------
+import {
+  selectQuizWords, buildWordQuestions, gradeWordAnswer, WordQuizSession, findTermSpan, meaningChoices, meaningsOf, wordResultRecord, koKey,
+  statsByWord as statsOf,
+} from '../src/words/index.js';
+import { seededRandom } from '../src/learning/index.js';
+
+const W = (id, lemma, ko, extra = {}) => ({ id, lemma, display: lemma, senses: [{ pos: 'noun', ko, en: '', examples: [] }], created_at: extra.at || `2026-12-0${(id.charCodeAt(0) % 9) + 1}T03:00:00.000Z`, phonetic: '', ...extra });
+const qItem = (v, labelIds = [], stats = { total: 0, correct: 0, rate: null }) => ({ vocab: v, labelIds, stats });
+
+test('WQZ-002~004: 레이블 합집합·교집합(중복 없음)·범위·순서·개수', () => {
+  const vs = Array.from({ length: 30 }, (_, i) => W('w' + String(i).padStart(2, '0'), 'word' + i, '뜻' + i, { at: new Date(Date.UTC(2026, 11, 1 + (i % 9), 3)).toISOString() }));
+  const items = vs.map((v, i) => qItem(v, [i % 2 ? 'A' : null, i % 3 ? null : 'B'].filter(Boolean),
+    i < 10 ? { total: 4, correct: i % 5, rate: Math.round(((i % 5) / 4) * 100) } : { total: 0, correct: 0, rate: null }));
+  const rand = seededRandom(1);
+  const or = selectQuizWords(items, { labels: ['A', 'B'], mode: 'or', count: 'all' }, rand);
+  assert.equal(or.length, items.filter((x) => x.labelIds.length).length);
+  assert.equal(new Set(or.map((v) => v.id)).size, or.length);
+  const and = selectQuizWords(items, { labels: ['A', 'B'], mode: 'and', count: 'all' }, rand);
+  assert.ok(and.length > 0 && and.every((v) => { const x = items.find((y) => y.vocab.id === v.id); return x.labelIds.includes('A') && x.labelIds.includes('B'); }));
+  const onlyA = selectQuizWords(items, { labels: ['A'], count: 'all' }, rand);
+  assert.ok(onlyA.every((v) => items.find((y) => y.vocab.id === v.id).labelIds.includes('A')));
+  assert.equal(selectQuizWords(items, { range: 'unlearned', count: 'all' }, rand).length, 20);
+  const wrong = selectQuizWords(items, { range: 'wrong', top: 2, order: 'date', count: 'all' }, rand);
+  assert.equal(wrong.length, 2);
+  assert.ok(wrong.every((v) => items.find((y) => y.vocab.id === v.id).stats.correct === 0));
+  const period = selectQuizWords(items, { range: 'period', from: '2026-12-02', to: '2026-12-03', count: 'all', order: 'date' }, rand);
+  assert.ok(period.length > 0 && period.every((v) => { const d = new Date(v.created_at); return d.getDate() >= 2 && d.getDate() <= 3; }));
+  assert.equal(selectQuizWords(items, { count: 7 }, rand).length, 7);
+  assert.equal(selectQuizWords(items, { count: 2 }, rand).length, 5); // 최소 5
+  const byDate = selectQuizWords(items, { count: 'all', order: 'date' }, rand);
+  assert.ok(byDate.every((v, i) => i === 0 || byDate[i - 1].created_at <= v.created_at));
+});
+
+test('WQZ-005: 4지선다 보기 중복 0건, 보기가 모자라면 입력형', () => {
+  const pool = [W('a', 'endure', '견디다, 오래가다'), W('b', 'tolerate', '견디다'), W('c', 'nation', '국가'), W('d', 'country', '국가'),
+    W('e', 'liberty', '자유'), W('f', 'equal', '평등한'), W('g', 'war', '전쟁'), W('h', 'field', '들판')];
+  for (let s = 0; s < 200; s++) {
+    const ch = meaningChoices(pool[0], pool, seededRandom(s));
+    assert.equal(ch.length, 4);
+    assert.equal(new Set(ch.map(koKey)).size, 4);
+    assert.ok(ch.includes('견디다, 오래가다') && !ch.includes('견디다'));
+  }
+  const qs = buildWordQuestions([pool[0]], { types: ['meaning'], meaningFormat: 'choice' }, { pool: pool.slice(0, 3), contextsOf: () => [], lemmaOf: () => [], rand: seededRandom(2) });
+  assert.equal(qs[0].format, 'input');
+});
+
+test('WQZ-007: 문맥 빈칸(활용형·숙어) → 문맥 없으면 예문 → 둘 다 없으면 다른 유형', async () => {
+  await bundled.ready();
+  const dict = bundled.lemmaDict();
+  const lemmaOf = (w) => lemmaCandidates(w, dict);
+  const s = 'Four score and seven years ago our fathers brought forth on this continent, a new nation.';
+  const span = findTermSpan(s, 'bring forth', lemmaOf);
+  assert.equal(s.slice(span.start, span.end), 'brought forth');
+  const t2 = 'He finally made up his mind.';
+  const sp2 = findTermSpan(t2, "make up one's mind", lemmaOf);
+  assert.equal(t2.slice(sp2.start, sp2.end), 'made up his mind');
+  assert.equal(findTermSpan('It endured for years.', 'endure', lemmaOf) && 'ok', 'ok');
+  assert.equal(findTermSpan('Nothing here.', 'endure', lemmaOf), null);
+  const v1 = W('x', 'endure', '견디다');
+  const v2 = W('y', 'liberty', '자유', { senses: [{ pos: 'noun', ko: '자유', en: '', examples: ['They fought for liberty.'] }] });
+  const v3 = W('z', 'equal', '평등한');
+  const ctx = { x: [{ sentence_snapshot: 'Can a nation so conceived long endure?' }] };
+  const qs = buildWordQuestions([v1, v2, v3], { types: ['context'] }, { pool: [], contextsOf: (id) => ctx[id] || [], lemmaOf, rand: seededRandom(3) });
+  assert.equal(qs[0].type, 'context');
+  assert.equal(qs[0].sentence.source, 'context');
+  assert.equal(qs[0].answer, 'endure');
+  assert.equal(qs[1].sentence.source, 'example');
+  assert.equal(qs[1].answer, 'liberty');
+  assert.equal(qs[2].type, 'meaning');
+  assert.ok(qs[2].fallback);
+});
+
+test('WQZ-008: 판정 시험 데이터 100건 정확도 100%', () => {
+  const qm = { type: 'meaning', format: 'input', meanings: meaningsOf({ senses: [{ ko: '견디다, 오래가다' }, { ko: '(고통을) 참다' }] }), answer: '견디다, 오래가다', term: 'endure' };
+  const qc = { type: 'meaning', format: 'choice', meanings: ['국가'], answer: '국가', choices: ['국가', '자유', '전쟁', '들판'], term: 'nation' };
+  const qw = { type: 'word', format: 'input', meanings: ['국가'], answer: 'Nation', term: 'Nation' };
+  const qi = { type: 'word', format: 'input', meanings: ['낳다'], answer: 'bring forth', term: 'bring forth' };
+  const qx = { type: 'context', format: 'input', meanings: ['낳다'], answer: 'brought forth', term: 'bring forth' };
+  const qa = { type: 'context', format: 'input', meanings: ['아니다'], answer: 'isn’t', term: 'is not' };
+  const cases = [
+    [qm, '견디다', true], [qm, '오래가다', true], [qm, ' 견디다 ', true], [qm, '견 디 다', true], [qm, '견디다.', true], [qm, '견디다, 오래가다', true],
+    [qm, '견디다,오래가다', true], [qm, '참다', true], [qm, '(고통을) 참다', true], [qm, '고통을참다', true], [qm, '견디', false], [qm, '오래', false],
+    [qm, '참기', false], [qm, '', false], [qm, '   ', false], [qm, 'endure', false], [qm, '견디다!', true], [qm, '「견디다」', true], [qm, '견디다?', true], [qm, '버티다', false],
+    [qc, '국가', true], [qc, '자유', false], [qc, '전쟁', false], [qc, '들판', false], [qc, ' 국가', false], [qc, '', false],
+    [qw, 'nation', true], [qw, 'Nation', true], [qw, 'NATION', true], [qw, ' nation ', true], [qw, 'nations', false], [qw, 'natoin', false], [qw, 'na tion', false], [qw, '', false],
+    [qi, 'bring forth', true], [qi, 'Bring Forth', true], [qi, 'bring  forth', true], [qi, ' bring forth ', true], [qi, 'bringforth', false], [qi, 'brought forth', false], [qi, 'bring', false],
+    [qx, 'brought forth', true], [qx, 'Brought Forth', true], [qx, 'brought  forth', true], [qx, 'bring forth', false], [qx, 'brought', false], [qx, 'broughtforth', false],
+    [qa, "isn't", true], [qa, 'isn’t', true], [qa, 'ISN\'T', true], [qa, 'is not', false], [qa, 'isnt', false],
+  ];
+  // 100건: 위 사례 + 무작위 대소문자·공백 변형
+  const rand = seededRandom(9);
+  while (cases.length < 100) {
+    const [q, r, ok] = cases[Math.floor(rand() * 54)];
+    if (q.format === 'choice' || q.type === 'meaning') continue;
+    const v = r.split('').map((c) => (rand() < 0.5 ? c.toUpperCase() : c)).join('');
+    cases.push([q, `  ${v} `, ok]);
+  }
+  assert.equal(cases.length, 100);
+  for (const [q, r, ok] of cases) assert.equal(gradeWordAnswer(q, r), ok, `${q.answer} ← "${r}"`);
+});
+
+test('WQZ-009/010/011: 말미 재출제(최대 n회)·정답 인정·요약·저장 레코드·누적 정답률', () => {
+  let t0 = 1000;
+  const qs = ['a', 'b', 'c'].map((id) => ({ key: id + ':word', vocabulary_id: id, type: 'word', format: 'input', term: id + 'x', meanings: ['뜻'], answer: id + 'x', choices: null, sentence: null, fallback: false, phonetic: '' }));
+  const s = new WordQuizSession(qs, { retry: 2, clock: () => t0 });
+  t0 += 1500; s.answer('ax'); s.next();          // a 정답
+  t0 += 500; s.answer('wrong'); s.next();        // b 오답 → 말미
+  t0 += 500; s.answer('nope'); s.accept(); s.next(); // c 오답 → 정답 인정(재출제 없음)
+  assert.equal(s.queue.length, 4);
+  assert.equal(s.current.q.vocabulary_id, 'b');
+  assert.equal(s.current.round, 1);
+  s.answer('no'); s.next();                      // b 재출제 1 오답 → 2
+  s.answer('no'); s.next();                      // b 재출제 2 오답 → 끝(최대 2회)
+  assert.ok(s.done);
+  const sum = s.summary();
+  assert.deepEqual([sum.total, sum.correct, sum.rate, sum.wrong.map((q) => q.vocabulary_id), sum.retries], [3, 2, 67, ['b'], 2]);
+  const recs = s.attempts.map((a, i) => wordResultRecord(a, 'S', 'r' + i));
+  assert.deepEqual(Object.keys(recs[0]).sort(), ['accepted', 'created_at', 'format', 'id', 'is_correct', 'quiz_type', 'response', 'response_ms', 'round', 'session_id', 'vocabulary_id'].sort());
+  assert.equal(recs[0].response_ms, 1500);
+  assert.ok(recs[2].accepted && recs[2].is_correct);
+  const st = statsOf([...recs, { vocabulary_id: 'b', is_correct: true, round: 0, created_at: '2026-01-01' }]);
+  assert.deepEqual([st.get('b').total, st.get('b').correct, st.get('b').rate], [2, 1, 50]); // 재출제 시도 제외
+  const s0 = new WordQuizSession(qs, { retry: 0 });
+  s0.answer('x'); s0.next(); s0.answer('x'); s0.next(); s0.answer('x'); s0.next();
+  assert.ok(s0.done);
+});
