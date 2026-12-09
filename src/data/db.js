@@ -4,7 +4,7 @@
  */
 
 export const DB_NAME = 'recitation';
-export const DB_VERSION = 4;
+export const DB_VERSION = 5;
 
 /** 저장소 이름 상수. 데이터 사전(SRS 5장) 엔터티와 1:1. */
 export const STORES = Object.freeze({
@@ -23,14 +23,17 @@ export const STORES = Object.freeze({
   speechAttempts: 'speech_attempts',
   quizzes: 'quizzes',
   quizResults: 'quiz_results',
+  chapters: 'chapters',
+  sentenceRevisions: 'sentence_revisions',
 });
 
 /**
  * 버전별 스키마 마이그레이션.
  * @param {IDBDatabase} db
  * @param {number} oldVersion
+ * @param {IDBTransaction} [tx] 버전 변경 트랜잭션(데이터 이전용)
  */
-function upgrade(db, oldVersion) {
+function upgrade(db, oldVersion, tx) {
   if (oldVersion < 1) {
     db.createObjectStore(STORES.documents, { keyPath: 'id' }).createIndex('created_at', 'created_at');
     const p = db.createObjectStore(STORES.paragraphs, { keyPath: 'id' });
@@ -80,6 +83,54 @@ function upgrade(db, oldVersion) {
     r.createIndex('history_id', 'history_id');
     r.createIndex('created_at', 'created_at');
   }
+  if (oldVersion < 5) {
+    // 장·절(SRS-TXT-008/009)과 문장 개정 이력(SRS-TXT-011, SRS-DAT-007).
+    db.createObjectStore(STORES.chapters, { keyPath: 'id' }).createIndex('document_id', 'document_id');
+    db.createObjectStore(STORES.sentenceRevisions, { keyPath: 'id' }).createIndex('sentence_id', 'sentence_id');
+    if (oldVersion >= 1 && tx) migrateHeadingParagraphs(tx);
+  }
+}
+
+/**
+ * v4 이하에서 제목 문단(block_type 'heading')으로 저장한 제목을 장·절 레코드로 옮긴다.
+ * 문단 순서를 따라가며 제목은 장·절(레벨 1~3, 앞 장·절 + 1 이하)로, 나머지 문단은 가장 가까운 장·절에 소속시킨다.
+ * @param {IDBTransaction} tx
+ */
+function migrateHeadingParagraphs(tx) {
+  const paras = tx.objectStore(STORES.paragraphs);
+  const chapters = tx.objectStore(STORES.chapters);
+  paras.getAll().onsuccess = (e) => {
+    const byDoc = new Map();
+    for (const p of /** @type {any[]} */ (e.target.result)) {
+      if (!byDoc.has(p.document_id)) byDoc.set(p.document_id, []);
+      byDoc.get(p.document_id).push(p);
+    }
+    for (const list of byDoc.values()) {
+      if (!list.some((p) => p.block_type === 'heading')) continue;
+      list.sort((a, b) => a.order_no - b.order_no);
+      const stack = [];
+      const sibling = new Map();
+      let prev = 0;
+      let order = 0;
+      list.forEach((p, flow) => {
+        if (p.block_type === 'heading') {
+          const level = Math.min(Math.max(1, p.level || 1), prev + 1, 3);
+          prev = level;
+          while (stack.length && stack[stack.length - 1].level >= level) stack.pop();
+          const parent = stack[stack.length - 1]?.id ?? null;
+          const no = sibling.get(parent) ?? 0;
+          sibling.set(parent, no + 1);
+          const c = { id: p.id, document_id: p.document_id, parent_chapter_id: parent, level, number: '', title: p.content, order_no: no, flow_no: flow };
+          chapters.put(c);
+          stack.push(c);
+          paras.delete(p.id);
+        } else {
+          const parent = stack[stack.length - 1]?.id ?? null;
+          paras.put({ ...p, parent_id: parent, parent_type: parent ? 'chapter' : null, order_no: order++, flow_no: flow });
+        }
+      });
+    }
+  };
 }
 
 /** @type {Promise<IDBDatabase> | null} */
@@ -94,7 +145,7 @@ export function openDb(factory = globalThis.indexedDB) {
   if (dbPromise) return dbPromise;
   dbPromise = new Promise((resolve, reject) => {
     const req = factory.open(DB_NAME, DB_VERSION);
-    req.onupgradeneeded = (e) => upgrade(req.result, e.oldVersion);
+    req.onupgradeneeded = (e) => upgrade(req.result, e.oldVersion, req.transaction);
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
     req.onblocked = () => reject(Object.assign(new Error('IndexedDB blocked'), { key: 'error.db' }));

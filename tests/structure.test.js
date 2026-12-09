@@ -1,0 +1,202 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { detectHeadings, matchPattern, looksLikeTitle, normalizeLevels } from '../src/document/headings.js';
+import * as S from '../src/document/structure.js';
+import { structureText } from '../src/document/index.js';
+
+const lv = (texts, opt) => detectHeadings(texts, opt).headings.map((h) => h && [h.level, h.number, h.title]);
+
+test('TXT-008: 7개 패턴 인식', () => {
+  assert.deepEqual(matchPattern('Chapter 3: The Battle'), { kind: 'chapter', number: 'Chapter 3', title: 'The Battle' });
+  assert.deepEqual(matchPattern('PART ONE'), { kind: 'part', number: 'PART ONE', title: '' });
+  assert.equal(matchPattern('Section 2.1 Methods').kind, 'section');
+  assert.deepEqual(matchPattern('제2장 전쟁과 평화'), { kind: 'jang', number: '제2장', title: '전쟁과 평화' });
+  assert.equal(matchPattern('IV. Results').kind, 'roman');
+  assert.equal(matchPattern('1. Introduction').kind, 'num1');
+  assert.equal(matchPattern('1.2 Background').kind, 'num2');
+  assert.equal(matchPattern('1.2.3 Details').kind, 'num3');
+  const { verses } = detectHeadings(['3:16 For God so loved the world.', '3:17 For God sent not his Son.', '4:1 When therefore the Lord knew.']);
+  assert.deepEqual(verses, [{ chapter: '3', number: '3:16' }, { chapter: '3', number: '3:17' }, { chapter: '4', number: '4:1' }]);
+});
+
+test('TXT-008: 번호 목록 문장·시각 표기는 제목이 아니다', () => {
+  assert.equal(matchPattern('1. Read the text aloud.'), null);
+  assert.equal(matchPattern('Chapter 3 was the longest chapter in the book, and everyone knew it.'), null);
+  assert.deepEqual(detectHeadings(['We met at 10:30 today.', 'Fine.']).verses, [null, null]);
+});
+
+test('TXT-008: 레벨은 위계 순위(최대 3단계)', () => {
+  assert.deepEqual(lv(['Part I', 'Chapter 1', 'Body text goes here.', '1.1 Origins', 'More body.', '1.1.1 Deep', 'Chapter 2']),
+    [[1, 'Part I', ''], [2, 'Chapter 1', ''], null, [3, '1.1', 'Origins'], null, [3, '1.1.1', 'Deep'], [2, 'Chapter 2', '']]);
+  assert.deepEqual([...normalizeLevels([2, 4, 2, 6])], [[2, 1], [4, 2], [6, 3]]);
+});
+
+test('TXT-007: 텍스트 특징 제목(대문자·단어 첫 글자 대문자, 종결부호 없음)', () => {
+  assert.ok(looksLikeTitle('THE GETTYSBURG ADDRESS'));
+  assert.ok(looksLikeTitle('A Speech at the Dedication of the Cemetery'));
+  assert.ok(!looksLikeTitle('Four score and seven years ago.'));
+  assert.ok(!looksLikeTitle('this is lower case'));
+  assert.deepEqual(lv(['The Gettysburg Address', 'Four score and seven years ago our fathers brought forth.'], { useTitleHeuristic: true }),
+    [[1, '', 'The Gettysburg Address'], null]);
+  assert.deepEqual(lv(['The Gettysburg Address', 'Body.']), [null, null]);
+});
+
+test('structureText: 제목 문단은 문장 없이 제목, 장:절은 장·절 제목을 넣는다', () => {
+  const s = structureText('Chapter 1\n\nIt was a bright cold day. Clocks struck.\n\nChapter 2\n\nThe end.');
+  assert.deepEqual(s.paragraphs.map((p) => [p.block_type, p.number || '', p.sentences.length]), [['heading', 'Chapter 1', 0], ['paragraph', '', 2], ['heading', 'Chapter 2', 0], ['paragraph', '', 1]]);
+  assert.equal(s.paragraphCount, 2);
+  const v = structureText('3:16 For God so loved the world.\n\n3:17 For God sent his Son.\n\n4:1 When the Lord knew.');
+  assert.deepEqual(v.paragraphs.filter((p) => p.block_type === 'heading').map((p) => [p.level, p.number]), [[1, '3'], [2, '3:16'], [2, '3:17'], [1, '4'], [2, '4:1']]);
+});
+
+/** 시험용 모델: [장(레벨), 문단(문장들)] */
+function model() {
+  const m = S.fromStructure('doc', [
+    { block_type: 'paragraph', text: '', sentences: ['Intro one.', 'Intro two.'] },
+    { block_type: 'heading', level: 1, number: 'Chapter 1', text: 'Start', sentences: [] },
+    { block_type: 'paragraph', text: '', sentences: ['A one.', 'A two.', 'A three.'] },
+    { block_type: 'heading', level: 2, number: '1.1', text: 'Sub', sentences: [] },
+    { block_type: 'paragraph', text: '', sentences: ['B one.'] },
+    { block_type: 'heading', level: 1, number: 'Chapter 2', text: 'Next', sentences: [] },
+    { block_type: 'paragraph', text: '', sentences: ['C one.', 'C two.'] },
+  ]);
+  return m;
+}
+const texts = (m) => S.liveSentences(m).map((x) => x.s.text);
+const ids = (m) => S.liveSentences(m).map((x) => x.s.id);
+const recordsOk = (r) => {
+  const orders = r.sentences.filter((s) => !s.deleted_at).map((s) => s.order_no);
+  assert.deepEqual(orders, orders.map((_, i) => i), '문장 순서 값 0..n-1');
+  assert.deepEqual(r.paragraphs.map((p) => p.order_no), r.paragraphs.map((_, i) => i), '문단 순서 값');
+  assert.equal(new Set(r.sentences.map((s) => s.order_no)).size, r.sentences.length, '중복 없음');
+};
+
+test('toRecords: 부모·형제 순서·문단 소속', () => {
+  const r = S.toRecords(model());
+  const [c1, c11, c2] = r.chapters;
+  assert.deepEqual(r.chapters.map((c) => [c.level, c.parent_chapter_id, c.order_no]), [[1, null, 0], [2, c1.id, 0], [1, null, 1]]);
+  assert.deepEqual(r.paragraphs.map((p) => p.parent_id), [null, c1.id, c11.id, c2.id]);
+  recordsOk(r);
+  const back = S.fromRecords('doc', r);
+  assert.deepEqual(S.toRecords(back), r, '저장 후 다시 읽으면 구조 100% 일치');
+  const tree = S.chapterTree(back);
+  assert.deepEqual(tree.map((n) => [n.label, n.children.length]), [['Chapter 1 Start', 1], ['Chapter 2 Next', 0]]);
+  assert.equal(tree[0].firstSentence, r.sentences[2].id);
+});
+
+test('TXT-005: 2개·5개 병합, 비인접 불가, 첫 ID 유지·흡수 기록', () => {
+  const m = model();
+  const all = ids(m);
+  assert.ok(!S.canMerge(m, [all[0], all[2]]));
+  assert.ok(!S.canMerge(m, [all[0]]));
+  const keep = S.mergeSentences(m, [all[1], all[0]]);
+  assert.equal(keep, all[0]);
+  assert.equal(texts(m)[0], 'Intro one. Intro two.');
+  assert.deepEqual(m.gone.map((g) => [g.id, g.merged_into]), [[all[1], all[0]]]);
+  assert.equal(m.revisions[0].change_type, 'merge');
+  const five = ids(m).slice(1, 6); // 장 경계를 넘는 5개
+  assert.ok(S.canMerge(m, five));
+  S.mergeSentences(m, five);
+  assert.equal(texts(m)[1], 'A one. A two. A three. B one. C one.');
+  recordsOk(S.toRecords(m));
+});
+
+test('TXT-006: 1회 분리 2문장, 반복 분리 3문장, 첫 부분 원래 ID', () => {
+  const m = model();
+  const id = ids(m)[2];
+  S.editSentence(m, id, 'one two three four five six');
+  const r1 = S.splitSentence(m, id, [2]);
+  assert.equal(r1[0], id);
+  assert.deepEqual(texts(m).slice(2, 4), ['one two', 'three four five six']);
+  const r2 = S.splitSentence(m, r1[1], [2]);
+  assert.deepEqual(texts(m).slice(2, 5), ['one two', 'three four', 'five six']);
+  assert.equal(new Set([...r1, ...r2]).size, 3);
+  assert.deepEqual(m.revisions.map((r) => r.change_type), ['edit', 'split', 'split']);
+});
+
+test('TXT-011: 수정 시 ID 유지·개정 이력 1건, 길이 제한', () => {
+  const m = model();
+  const id = ids(m)[0];
+  assert.ok(S.editSentence(m, id, '  Changed   text. '));
+  assert.equal(ids(m)[0], id);
+  assert.equal(texts(m)[0], 'Changed text.');
+  assert.deepEqual(m.revisions.map((r) => [r.sentence_id, r.prev_text]), [[id, 'Intro one.']]);
+  assert.ok(!S.editSentence(m, id, 'Changed text.'));
+  assert.throws(() => S.editSentence(m, id, ' '));
+  assert.throws(() => S.editSentence(m, id, 'x'.repeat(S.SENTENCE_MAX + 1)));
+});
+
+test('TXT-012/013: 삭제·원위치 복원·원 문단 없으면 복원된 문장 문단·영구 삭제', () => {
+  const m = model();
+  const [, i2, a1, a2] = ids(m);
+  S.deleteSentences(m, [i2, a2]);
+  assert.deepEqual(texts(m), ['Intro one.', 'A one.', 'A three.', 'B one.', 'C one.', 'C two.']);
+  const r = S.toRecords(m);
+  assert.equal(r.sentences.filter((s) => s.deleted_at).length, 2);
+  S.restoreSentence(m, a2);
+  assert.deepEqual(texts(m).slice(1, 4), ['A one.', 'A two.', 'A three.']);
+  assert.equal(ids(m)[2], a2);
+  // 원 문단을 없애고 복원 → 끝의 "복원된 문장" 문단
+  const firstPara = m.items[0];
+  m.items.splice(0, 1);
+  S.restoreSentence(m, i2);
+  const last = m.items[m.items.length - 1];
+  assert.ok(last.kind === 'para' && last.restored && last.sentences[0].id === i2);
+  void firstPara; void a1;
+  S.deleteSentences(m, [i2]);
+  S.purgeSentence(m, i2);
+  assert.ok(!S.toRecords(m).sentences.some((s) => s.id === i2));
+});
+
+test('TXT-010: 문장·문단 이동 후 순서 값 중복·누락 없음', () => {
+  const m = model();
+  const all = ids(m);
+  S.moveSentence(m, all[2], -1); // 문단 처음 → 앞 문단 끝으로
+  assert.deepEqual(texts(m).slice(0, 4), ['Intro one.', 'Intro two.', 'A one.', 'A two.']);
+  assert.equal(S.liveSentences(m)[2].para.id, m.items[0].id);
+  const pIdx = m.items.findIndex((x) => x.kind === 'para' && x.sentences[0]?.text === 'B one.');
+  S.moveParagraph(m, m.items[pIdx].id, -1); // 1.1 제목 위로 → Chapter 1 소속
+  const r = S.toRecords(m);
+  recordsOk(r);
+  const pB = r.paragraphs.find((p) => p.content === 'B one.');
+  assert.equal(pB.parent_id, r.chapters[0].id);
+  S.moveItem(m, 0, m.items.length - 1);
+  recordsOk(S.toRecords(m));
+});
+
+test('TXT-009: 장·절 추가·삭제·이름·번호·승격/강등·문단 소속 변경', () => {
+  const m = model();
+  const intro = m.items[0].id;
+  const id = S.addChapter(m, { level: 1, title: 'Prologue' }, intro);
+  assert.equal(S.chapterTree(m)[0].label, 'Prologue');
+  S.updateChapter(m, id, { title: 'Preface', number: '0' });
+  assert.equal(S.chapterTree(m)[0].label, '0 Preface');
+  const sub = m.items.find((x) => x.kind === 'chapter' && x.number === '1.1');
+  assert.ok(S.shiftLevel(m, sub.id, -1));
+  assert.equal(sub.level, 1);
+  assert.ok(S.shiftLevel(m, sub.id, 1));
+  assert.ok(!S.shiftLevel(m, sub.id, 1), '앞 장 레벨 + 1 이상 강등 불가');
+  S.assignParagraph(m, intro, sub.id);
+  assert.equal(S.toRecords(m).paragraphs.find((p) => p.id === intro).parent_id, sub.id);
+  S.assignParagraph(m, intro, null);
+  assert.equal(S.toRecords(m).paragraphs.find((p) => p.id === intro).parent_id, null);
+  S.deleteChapter(m, id);
+  assert.equal(S.toRecords(m).chapters.length, 3);
+});
+
+test('ERR-004: 의심 문장(3단어 미만·100단어 초과)', () => {
+  assert.ok(S.isSuspect('Too short'));
+  assert.ok(!S.isSuspect('This is fine.'));
+  assert.ok(S.isSuspect(Array(101).fill('w').join(' ')));
+});
+
+test('redetect: 한 문장 제목 문단을 장·절로 바꾸고 문장은 휴지통으로', () => {
+  const m = S.fromStructure('doc', [
+    { block_type: 'paragraph', text: '', sentences: ['Chapter 1'] },
+    { block_type: 'paragraph', text: '', sentences: ['Body sentence here.'] },
+  ]);
+  const n = S.redetect(m, (ts) => detectHeadings(ts).headings);
+  assert.equal(n, 1);
+  assert.deepEqual(m.items.map((i) => i.kind), ['chapter', 'para']);
+  assert.equal(m.trash.length, 1);
+});

@@ -4,10 +4,14 @@
 import { transaction, getAll, get, newId, now, promisify, KeyedError, STORES, saveFile } from '../data/index.js';
 import { normalizeWhitespace, splitParagraphs } from './normalize.js';
 import { splitSentences } from './segment.js';
+import { detectHeadings, normalizeLevels } from './headings.js';
+import { fromStructure, fromRecords, toRecords, chapterTree } from './structure.js';
 
 export { normalizeWhitespace, splitParagraphs } from './normalize.js';
 export { splitSentences, ABBREVIATIONS } from './segment.js';
 export { extractFile, summarize, DocError, extOf, SUPPORTED, IMAGE_PDF } from './extract/index.js';
+export { detectHeadings, matchPattern, looksLikeTitle } from './headings.js';
+export * as structure from './structure.js';
 
 /** 입력·메타 필드 길이 제한(SRS-DOC-001, SRS-DOC-006). */
 export const LIMITS = Object.freeze({
@@ -15,13 +19,43 @@ export const LIMITS = Object.freeze({
 });
 
 /**
- * 원문 텍스트를 문단·문장 구조로 변환한다(저장 없음).
+ * 원문 텍스트를 문단·문장 구조로 변환한다(저장 없음). 제목·장·절을 자동 인식한다(SRS-TXT-007/008).
  * @param {string} text
- * @returns {{ paragraphs: { text: string, sentences: string[] }[], sentenceCount: number }}
+ * @returns {{ paragraphs: StructParagraph[], sentenceCount: number, paragraphCount: number }}
  */
 export function structureText(text) {
-  const paragraphs = splitParagraphs(normalizeWhitespace(text)).map((p) => ({ text: p, sentences: splitSentences(p) }));
-  return { paragraphs, sentenceCount: paragraphs.reduce((n, p) => n + p.sentences.length, 0) };
+  const paragraphs = splitParagraphs(normalizeWhitespace(text)).map((p) => ({ block_type: 'paragraph', text: p, sentences: splitSentences(p) }));
+  return withCounts(applyDetection(paragraphs, true));
+}
+
+const withCounts = (paragraphs) => ({
+  paragraphs,
+  sentenceCount: paragraphs.reduce((n, p) => n + p.sentences.length, 0),
+  paragraphCount: paragraphs.filter((p) => p.block_type !== 'heading').length,
+});
+
+/**
+ * 문단 목록에 장·절 인식을 적용한다. 패턴 제목은 제목 문단으로 바꾸고, 장:절 표기 문단 앞에는 장·절 제목을 넣는다.
+ * @param {StructParagraph[]} paragraphs
+ * @param {boolean} useTitleHeuristic 원본 제목 정보가 없을 때 true
+ * @returns {StructParagraph[]}
+ */
+function applyDetection(paragraphs, useTitleHeuristic) {
+  const plain = paragraphs.map((p) => (p.block_type === 'paragraph' ? p.text : ''));
+  const { headings, verses } = detectHeadings(plain, { useTitleHeuristic });
+  const out = [];
+  let chapter = null;
+  paragraphs.forEach((p, i) => {
+    const hd = p.block_type === 'paragraph' && p.sentences.length <= 1 ? headings[i] : null;
+    if (hd) { out.push({ block_type: 'heading', level: hd.level, number: hd.number, text: hd.title, sentences: [] }); return; }
+    const v = verses[i];
+    if (v) {
+      if (v.chapter !== chapter) { chapter = v.chapter; out.push({ block_type: 'heading', level: 1, number: v.chapter, text: '', sentences: [] }); }
+      out.push({ block_type: 'heading', level: 2, number: v.number, text: '', sentences: [] });
+    }
+    out.push(p);
+  });
+  return out;
 }
 
 /**
@@ -51,7 +85,7 @@ export function validateRegistration(input) {
 }
 
 /**
- * @typedef {{ block_type: 'heading'|'paragraph'|'list'|'table', level?: number, text: string, sentences: string[] }} StructParagraph
+ * @typedef {{ block_type: 'heading'|'paragraph'|'list'|'table', level?: number, number?: string, text: string, sentences: string[] }} StructParagraph
  */
 
 /**
@@ -59,7 +93,7 @@ export function validateRegistration(input) {
  * 제목 블록은 문장을 만들지 않고(구조 정보), 표는 행 하나를 문단 하나로, 셀마다 문장을 나눈다.
  * @param {import('./extract/blocks.js').Block[]} blocks
  * @param {{ includeTables?: boolean, includeHeaderFooter?: boolean, includeFootnotes?: boolean, removeCandidates?: boolean }} [opt]
- * @returns {{ paragraphs: StructParagraph[], sentenceCount: number }}
+ * @returns {{ paragraphs: StructParagraph[], sentenceCount: number, paragraphCount: number }}
  */
 export function structureBlocks(blocks, opt = {}) {
   const o = { includeTables: true, includeHeaderFooter: false, includeFootnotes: false, removeCandidates: true, ...opt };
@@ -87,7 +121,11 @@ export function structureBlocks(blocks, opt = {}) {
       if (sentences.length) paragraphs.push({ block_type: b.type === 'list' ? 'list' : 'paragraph', text, sentences });
     }
   }
-  return { paragraphs, sentenceCount: paragraphs.reduce((n, p) => n + p.sentences.length, 0) };
+  // 원본 제목 레벨(1~6)을 1~3 위계로 맞추고, 패턴 제목(Chapter 1 등)은 항상, 텍스트 특징 제목은 원본에 제목이 없을 때만 인식한다.
+  const hasHeadings = paragraphs.some((p) => p.block_type === 'heading');
+  const map = normalizeLevels(paragraphs.filter((p) => p.block_type === 'heading').map((p) => p.level || 1));
+  for (const p of paragraphs) if (p.block_type === 'heading') p.level = map.get(p.level || 1);
+  return withCounts(applyDetection(paragraphs, !hasHeadings));
 }
 
 /**
@@ -98,8 +136,7 @@ export function structureBlocks(blocks, opt = {}) {
 export async function registerText(input) {
   const problem = validateRegistration(input);
   if (problem) throw new KeyedError(problem.key, problem.params);
-  const { paragraphs } = structureText(input.text);
-  return registerDocument(input, paragraphs.map((p) => ({ block_type: 'paragraph', text: p.text, sentences: p.sentences })));
+  return registerDocument(input, structureText(input.text).paragraphs);
 }
 
 /**
@@ -129,16 +166,12 @@ export async function registerDocument(meta, paragraphs, origin = {}) {
     } catch { /* OPFS 미지원·실패: 원본 없이 텍스트만 등록 */ }
   }
   const pkg = { id: newId(), document_id: doc.id, name: doc.title, description: '', category: doc.category, tags: [], settings_json: {}, created_at: t, updated_at: t, last_studied_at: null };
-  await transaction([STORES.documents, STORES.paragraphs, STORES.sentences, STORES.packages], 'readwrite', async (tx) => {
+  const rec = toRecords(fromStructure(doc.id, paragraphs));
+  await transaction([STORES.documents, STORES.chapters, STORES.paragraphs, STORES.sentences, STORES.packages], 'readwrite', async (tx) => {
     tx.objectStore(STORES.documents).put(doc);
-    let order = 0;
-    paragraphs.forEach((p, pi) => {
-      const para = { id: newId(), document_id: doc.id, parent_id: null, parent_type: null, order_no: pi, block_type: p.block_type || 'paragraph', level: p.level ?? null, content: p.text };
-      tx.objectStore(STORES.paragraphs).put(para);
-      for (const text of p.sentences) {
-        tx.objectStore(STORES.sentences).put({ id: newId(), document_id: doc.id, paragraph_id: para.id, order_no: order++, text, deleted_at: null, merged_from: null });
-      }
-    });
+    for (const c of rec.chapters) tx.objectStore(STORES.chapters).put(c);
+    for (const p of rec.paragraphs) tx.objectStore(STORES.paragraphs).put(p);
+    for (const x of rec.sentences) tx.objectStore(STORES.sentences).put(x);
     await promisify(tx.objectStore(STORES.packages).put(pkg));
   });
   return { documentId: doc.id, packageId: pkg.id, sentenceCount };
@@ -228,21 +261,139 @@ export async function listPackages() {
 }
 
 /**
- * 뷰어용 문서 구조를 읽는다.
+ * 뷰어용 문서 구조를 읽는다. items는 장·절과 문단을 문서 순서로 늘어놓은 목록이다.
  * @param {string} documentId
- * @returns {Promise<{ doc: any, paragraphs: { id: string, order_no: number, block_type: string, level: number|null, content: string, sentences: any[] }[], sentences: any[] } | null>}
+ * @returns {Promise<{ doc: any, items: any[], tree: any[], paragraphs: any[], sentences: any[] } | null>}
  */
 export async function loadDocument(documentId) {
   const doc = await get(STORES.documents, documentId);
   if (!doc) return null;
-  const [paras, sents] = await Promise.all([
-    getAll(STORES.paragraphs, { index: 'document_id', query: documentId }),
-    getAll(STORES.sentences, { index: 'document_id', query: documentId }),
-  ]);
-  const live = sents.filter((s) => !s.deleted_at).sort((a, b) => a.order_no - b.order_no);
-  const paragraphs = paras.sort((a, b) => a.order_no - b.order_no)
-    .map((p) => ({ id: p.id, order_no: p.order_no, block_type: p.block_type || 'paragraph', level: p.level ?? null, content: p.content, sentences: live.filter((s) => s.paragraph_id === p.id) }));
-  return { doc, paragraphs, sentences: live };
+  const rec = await readDocumentRecords(documentId);
+  const model = fromRecords(documentId, rec);
+  const byId = new Map(rec.sentences.map((s) => [s.id, s]));
+  const items = model.items.map((it) => (it.kind === 'chapter' ? it : { ...it, sentences: it.sentences.map((s) => byId.get(s.id)) }));
+  const paragraphs = items.filter((i) => i.kind === 'para');
+  const sentences = paragraphs.flatMap((p) => p.sentences);
+  return { doc, items, tree: chapterTree(model), paragraphs, sentences };
+}
+
+/** 문서의 장·절·문단·문장(삭제·흡수 포함) 레코드. */
+async function readDocumentRecords(documentId) {
+  return transaction([STORES.chapters, STORES.paragraphs, STORES.sentences], 'readonly', async (tx) => {
+    const q = (store) => promisify(tx.objectStore(store).index('document_id').getAll(documentId));
+    const [chapters, paragraphs, sentences] = await Promise.all([q(STORES.chapters), q(STORES.paragraphs), q(STORES.sentences)]);
+    return { chapters, paragraphs, sentences };
+  });
+}
+
+/**
+ * 구조 편집용 모델을 읽는다. saved는 저장 비교용 레코드 사본이다.
+ * @param {string} documentId
+ */
+export async function loadStructure(documentId) {
+  const doc = await get(STORES.documents, documentId);
+  if (!doc) return null;
+  const rec = await readDocumentRecords(documentId);
+  return { doc, model: fromRecords(documentId, rec), saved: indexRecords(toRecords(fromRecords(documentId, rec))) };
+}
+
+const indexRecords = (rec) => ({
+  chapters: new Map(rec.chapters.map((r) => [r.id, JSON.stringify(r)])),
+  paragraphs: new Map(rec.paragraphs.map((r) => [r.id, JSON.stringify(r)])),
+  sentences: new Map(rec.sentences.map((r) => [r.id, JSON.stringify(r)])),
+});
+
+/** 참조 저장소(콘텐츠 문장·단계 문장·퀴즈 문항). */
+const REF_STORES = [STORES.contentSentences, STORES.stepSentences, STORES.quizzes];
+
+/**
+ * 구조 편집 결과를 저장한다(SRS-TXT-014): 바뀐 레코드만 단일 트랜잭션으로 쓰고, 실패하면 전부 롤백한다.
+ * 병합으로 흡수된 문장 ID를 가리키던 콘텐츠 참조는 남은 문장 ID로 옮기고 중복은 지운다.
+ * @param {import('./structure.js').StructModel} model
+ * @param {ReturnType<typeof indexRecords>} saved 직전 저장 상태(성공하면 갱신됨)
+ * @returns {Promise<number>} 쓴 레코드 수
+ */
+export async function saveStructure(model, saved) {
+  const rec = toRecords(model);
+  const next = indexRecords(rec);
+  const changes = [];
+  for (const kind of ['chapters', 'paragraphs', 'sentences']) {
+    for (const r of rec[kind]) if (saved[kind].get(r.id) !== next[kind].get(r.id)) changes.push(['put', kind, r]);
+    for (const id of saved[kind].keys()) if (!next[kind].has(id)) changes.push(['delete', kind, id]);
+  }
+  const newlyGone = rec.sentences.filter((r) => r.merged_into && !(saved.sentences.get(r.id) || '').includes('"merged_into":"'));
+  const revisions = model.revisions.splice(0);
+  if (!changes.length && !revisions.length) return 0;
+  const store = { chapters: STORES.chapters, paragraphs: STORES.paragraphs, sentences: STORES.sentences };
+  await transaction([STORES.documents, STORES.chapters, STORES.paragraphs, STORES.sentences, STORES.sentenceRevisions, ...REF_STORES], 'readwrite', async (tx) => {
+    for (const [op, kind, r] of changes) {
+      if (op === 'put') tx.objectStore(store[kind]).put(r);
+      else tx.objectStore(store[kind]).delete(r);
+    }
+    for (const rv of revisions) tx.objectStore(STORES.sentenceRevisions).put(rv);
+    if (newlyGone.length) await remapReferences(tx, new Map(newlyGone.map((g) => [g.id, g.merged_into])));
+    const doc = await promisify(tx.objectStore(STORES.documents).get(model.documentId));
+    if (doc) {
+      doc.sentence_count = rec.sentences.filter((x) => !x.deleted_at).length;
+      doc.updated_at = now();
+      await promisify(tx.objectStore(STORES.documents).put(doc));
+    }
+  }).catch((e) => { model.revisions.unshift(...revisions); throw e; });
+  for (const k of ['chapters', 'paragraphs', 'sentences']) saved[k] = next[k];
+  return changes.length + revisions.length;
+}
+
+/** 흡수된 문장 참조를 남은 문장으로 옮긴다(같은 목록 안 중복은 첫 번째만 남기고 순번을 다시 매긴다). */
+async function remapReferences(tx, map) {
+  for (const [storeName, parent] of [[STORES.contentSentences, 'content_id'], [STORES.stepSentences, 'step_id']]) {
+    const os = tx.objectStore(storeName);
+    const parents = new Set();
+    for (const old of map.keys()) {
+      const rows = await promisify(os.index('sentence_id').getAll(old));
+      for (const r of rows) parents.add(r[parent]);
+    }
+    for (const pid of parents) {
+      const rows = (await promisify(os.index(parent).getAll(pid))).sort((a, b) => a.order_no - b.order_no);
+      const seen = new Set();
+      const ids = [];
+      for (const r of rows) { const id = map.get(r.sentence_id) || r.sentence_id; if (!seen.has(id)) { seen.add(id); ids.push(id); } }
+      for (const r of rows) os.delete([pid, r.order_no]);
+      ids.forEach((id, i) => os.put({ ...rows.find((r) => (map.get(r.sentence_id) || r.sentence_id) === id), [parent]: pid, order_no: i, sentence_id: id }));
+    }
+  }
+  const qs = tx.objectStore(STORES.quizzes);
+  const all = await promisify(qs.getAll());
+  for (const q of all) {
+    if (q.step_id) continue; // ⑨ 빈칸 문제는 문장별 ID라 옮기지 않는다(편집 저장 때 다시 맞춰짐).
+    const ids = q.sentence_ids_json || [];
+    if (!ids.some((id) => map.has(id))) continue;
+    const next = [...new Set(ids.map((id) => map.get(id) || id))];
+    qs.put({ ...q, sentence_ids_json: next });
+  }
+}
+
+/**
+ * 문장들을 참조하는 콘텐츠 수(SRS-TXT-012 삭제 확인). 편집본(draft)은 원본과 같은 콘텐츠로 센다.
+ * @param {string[]} sentenceIds
+ */
+export async function countReferences(sentenceIds) {
+  return transaction([STORES.contents, STORES.contentSentences, STORES.stepSentences, STORES.contentSteps, STORES.quizzes], 'readonly', async (tx) => {
+    const ids = new Set();
+    for (const sid of sentenceIds) {
+      for (const r of await promisify(tx.objectStore(STORES.contentSentences).index('sentence_id').getAll(sid))) ids.add(r.content_id);
+      for (const r of await promisify(tx.objectStore(STORES.stepSentences).index('sentence_id').getAll(sid))) {
+        const step = await promisify(tx.objectStore(STORES.contentSteps).get(r.step_id));
+        if (step) ids.add(step.content_id);
+      }
+    }
+    for (const q of await promisify(tx.objectStore(STORES.quizzes).getAll())) if ((q.sentence_ids_json || []).some((id) => sentenceIds.includes(id))) ids.add(q.content_id);
+    const top = new Set();
+    for (const id of ids) {
+      const c = await promisify(tx.objectStore(STORES.contents).get(id));
+      if (c) top.add(c.draft_of || c.id);
+    }
+    return top.size;
+  });
 }
 
 /**

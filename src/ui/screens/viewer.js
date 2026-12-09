@@ -4,6 +4,9 @@
  * 키보드: Space 재생/일시정지, ←/→ 이전·다음 문장, Esc 선택 해제→정지, 문장에서 Enter=선택, Shift+↑/↓ 범위 확장.
  */
 import { h } from '../../core/dom.js';
+import { structure } from '../../document/index.js';
+
+const { chapterLabel } = structure;
 import { t } from '../../core/i18n.js';
 import { loadDocument, getPackageByDocument, saveReadingPosition } from '../../document/index.js';
 import { Player, getTTSProvider } from '../../audio/index.js';
@@ -27,7 +30,7 @@ export async function renderViewer(main, documentId) {
     main.replaceChildren(appBar({ title: t('viewer.notFound'), back: '#/' }));
     return () => {};
   }
-  const { doc, paragraphs, sentences } = data;
+  const { doc, items, sentences } = data;
   const total = sentences.length;
   const indexOf = new Map(sentences.map((s, i) => [s.id, i]));
   const pkg = await getPackageByDocument(documentId);
@@ -48,7 +51,7 @@ export async function renderViewer(main, documentId) {
   const spans = [];
   let pno = 0;
   const reader = h('article', { class: 'reader', lang: 'en', 'aria-label': doc.title },
-    paragraphs.map((p) => p.block_type === 'heading' ? h(`h${Math.min((p.level || 1) + 1, 6)}`, { class: `rh rh${Math.min(p.level || 1, 3)}` }, p.content) : [
+    items.map((p) => p.kind === 'chapter' ? h(`h${p.level + 1}`, { class: `rh rh${p.level}`, id: `ch-${p.id}` }, chapterLabel(p)) : !p.sentences.length ? null : [
       h('div', { class: 'pno', 'aria-hidden': 'true' }, t('viewer.paragraph', { n: ++pno })),
       h('p', { class: p.block_type === 'list' ? 'li' : p.block_type === 'table' ? 'tr' : null }, p.sentences.flatMap((s) => {
         const i = indexOf.get(s.id);
@@ -172,6 +175,7 @@ export async function renderViewer(main, documentId) {
         { label: t('viewer.playFromHere'), icon: icon('next', 20), onSelect: () => { clearSelection(); playItems(sentences.map((_, k) => k).slice(i)); } },
         { label: t('viewer.selectRange'), onSelect: () => { mode = 'range'; anchor = i; paint(); } },
         { label: t('viewer.selectMulti'), onSelect: () => { mode = 'multi'; paint(); } },
+        { label: t('viewer.editStructure'), icon: icon('edit', 20), onSelect: () => { location.hash = `#/doc/${doc.id}/structure/${sentences[i].id}`; } },
       ],
     });
   }
@@ -218,7 +222,8 @@ export async function renderViewer(main, documentId) {
 
   main.replaceChildren(
     h('div', { class: 'viewer' }, appBar({ title: doc.title, sub: status, back: '#/',
-      actions: [h('button', { class: 'icon-btn', 'aria-label': t('viewer.recitation'), disabled: !pkg, onClick: () => openEntry() }, icon('recite'))] }), selbar, reader),
+      actions: [h('a', { class: 'icon-btn', href: `#/doc/${doc.id}/structure`, 'aria-label': t('viewer.editStructure') }, icon('edit')),
+        h('button', { class: 'icon-btn', 'aria-label': t('viewer.recitation'), disabled: !pkg, onClick: () => openEntry() }, icon('recite'))] }), selbar, reader),
     playerbar,
   );
   paint();

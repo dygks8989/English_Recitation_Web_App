@@ -113,7 +113,7 @@ export async function renderRegister(main, mode = 'text') {
       clearTimeout(previewTimer);
       previewTimer = setTimeout(() => {
         const s = structureText(text.value.slice(0, LIMITS.textMax));
-        preview.textContent = text.value.trim() ? t('register.preview', { paragraphs: s.paragraphs.length, sentences: s.sentenceCount }) : '';
+        preview.textContent = text.value.trim() ? t('register.preview', { paragraphs: s.paragraphCount, sentences: s.sentenceCount }) : '';
       }, 300);
     }
     text.addEventListener('input', update);
@@ -248,7 +248,7 @@ export async function renderRegister(main, mode = 'text') {
       const badge = (b) => b.candidate ? t('block.candidate') : b.origin && b.origin !== 'body' ? t(`block.${b.origin}`) : b.type === 'heading' ? t('block.heading', { level: b.level }) : t(`block.${b.type}`);
       const paint = () => {
         const s = structureBlocks(x.blocks, opt);
-        resultLine.textContent = t('file.result', { paragraphs: s.paragraphs.length, sentences: s.sentenceCount });
+        resultLine.textContent = t('file.result', { paragraphs: s.paragraphCount, sentences: s.sentenceCount });
         submit.disabled = !s.sentenceCount || !acked();
         blockList.replaceChildren(...x.blocks.slice(0, PREVIEW_BLOCKS).map((b) => h('li', { class: `block-item ${b.type}` + (excluded(b) ? ' excluded' : '') },
           h('span', { class: 'chip' }, badge(b)),

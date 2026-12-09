@@ -447,12 +447,12 @@ try {
   // 1) DOCX 미리보기: 블록 유형·요약·표 제외 반영
   await page.getByRole('heading', { name: /추출 결과 미리보기.*lincoln\.docx/ }).waitFor();
   if (await page.locator('#fp-h').count() !== 1) fail('EXT-007: 미리보기 없음');
-  await page.getByText('등록하면 문단 6 · 문장 7').waitFor();
+  await page.getByText('등록하면 문단 4 · 문장 7').waitFor();
   if ((await page.locator('.block-item .chip', { hasText: '제목 1' }).count()) !== 1) fail('EXT-007: 제목 블록 표시');
   await page.getByText('표 포함 (1개)').click();
-  await page.getByText('등록하면 문단 4 · 문장 3').waitFor();
+  await page.getByText('등록하면 문단 2 · 문장 3').waitFor();
   await page.getByText('각주 포함 (1개)').click();
-  await page.getByText('등록하면 문단 5 · 문장 4').waitFor();
+  await page.getByText('등록하면 문단 3 · 문장 4').waitFor();
   if ((await page.locator('#f0-title').inputValue()) !== 'Lincoln Reader') fail('DOC-006: 제목 자동 제안');
   await page.screenshot({ path: `${OUT}/23-file-preview.png`, fullPage: true });
   await page.locator('.file-preview').getByRole('button', { name: '등록', exact: true }).click();
@@ -470,13 +470,13 @@ try {
   await page.getByRole('button', { name: '텍스트 직접 입력' }).waitFor();
   await page.screenshot({ path: `${OUT}/24-file-results.png`, fullPage: true });
   const stored = await idb((db) => new Promise((res) => {
-    const tx = db.transaction(['documents', 'paragraphs', 'file_meta']);
+    const tx = db.transaction(['documents', 'chapters', 'file_meta']);
     tx.objectStore('documents').getAll().onsuccess = (e) => {
       const docs = e.target.result.filter((d) => d.file_name);
-      tx.objectStore('paragraphs').getAll().onsuccess = (e2) => {
+      tx.objectStore('chapters').getAll().onsuccess = (e2) => {
         tx.objectStore('file_meta').getAll().onsuccess = (e3) => res({
           docs: docs.map((d) => [d.file_name, !!d.original_path, d.file_hash?.length, d.sentence_count]).sort(),
-          headings: e2.target.result.filter((p) => p.block_type === 'heading').map((p) => [p.level, p.content]).sort(),
+          headings: e2.target.result.map((c) => [c.level, c.title]).sort(),
           originals: e3.target.result.filter((f) => f.owner_type === 'document').length,
         });
       };
@@ -499,6 +499,51 @@ try {
   await page.getByRole('link', { name: /Lincoln Reader/ }).click();
   await page.locator('.reader .rh1', { hasText: 'Lincoln Reader' }).waitFor();
   await page.screenshot({ path: `${OUT}/26-docx-viewer.png` });
+  // 5-1) 구조 편집: 병합 → 분리 → 수정 → 삭제 → 복원 → 실행 취소 → 저장
+  await page.getByRole('link', { name: '구조 편집' }).click();
+  await page.locator('.st-ch-label', { hasText: 'Notes' }).waitFor();
+  const sbtn = (txt) => page.locator('.st-s-btn', { hasText: txt });
+  await sbtn('gave a short speech').click();
+  await sbtn('It became famous.').click();
+  await page.locator('.struct-bar').getByRole('button', { name: '병합' }).click();
+  await sbtn('Abraham Lincoln gave a short speech. It became famous.').waitFor();
+  if ((await page.locator('.st-s').count()) !== 3) fail('TXT-005: 병합 후 문장 수');
+  await page.locator('.struct-bar').getByRole('button', { name: '분리' }).click();
+  await page.locator('.split-word', { hasText: /^It$/ }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: '분리' }).click();
+  await sbtn(/^\d+It became famous\.$/).waitFor();
+  await page.getByRole('button', { name: '선택 해제' }).click();
+  await sbtn('It became famous.').click();
+  await page.locator('.struct-bar').getByRole('button', { name: '수정' }).click();
+  await page.locator('.st-edit').fill('It became very famous.');
+  await page.locator('.st-edit').press('Enter');
+  await sbtn('It became very famous.').waitFor();
+  await page.getByRole('button', { name: '선택 해제' }).click();
+  await sbtn('Source: public domain.').click();
+  await page.locator('.struct-bar').getByRole('button', { name: '삭제' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: '삭제' }).click();
+  await page.getByRole('button', { name: '휴지통 1' }).click();
+  await page.getByRole('dialog', { name: '휴지통' }).getByRole('button', { name: '복원' }).click();
+  await page.getByRole('dialog', { name: '휴지통' }).getByText('휴지통이 비어 있습니다.').waitFor();
+  await page.getByRole('dialog', { name: '휴지통' }).getByRole('button', { name: '닫기' }).click();
+  await sbtn('Source: public domain.').waitFor();
+  await page.keyboard.press('Control+z');
+  await page.getByRole('button', { name: '휴지통 1' }).waitFor();
+  await page.screenshot({ path: `${OUT}/27-structure.png`, fullPage: true });
+  await page.locator('.appbar').getByRole('button', { name: '저장', exact: true }).click();
+  await page.locator('.appbar').getByText(/저장됨/).waitFor();
+  const st = await idb((db) => new Promise((res) => {
+    const tx = db.transaction(['sentences', 'sentence_revisions']);
+    tx.objectStore('sentences').getAll().onsuccess = (e) => tx.objectStore('sentence_revisions').getAll().onsuccess = (e2) => res({
+      texts: e.target.result.filter((x) => !x.merged_into && /Lincoln|famous|Source/.test(x.text)).map((x) => [x.text, !!x.deleted_at]).sort(),
+      revs: e2.target.result.map((r) => r.change_type).sort(),
+    });
+  }));
+  if (JSON.stringify(st.texts) !== JSON.stringify([['Abraham Lincoln gave a short speech.', false], ['It became very famous.', false], ['Source: public domain.', true]])) fail('TXT-005~013: 저장 결과 ' + JSON.stringify(st));
+  if (JSON.stringify(st.revs) !== JSON.stringify(['edit', 'merge', 'split'])) fail('TXT-014: 개정 이력 ' + JSON.stringify(st));
+  await page.locator('.appbar a[aria-label="뒤로"]').click();
+  await page.locator('.reader .s', { hasText: 'It became very famous.' }).waitFor();
+  if (await page.locator('.reader .s', { hasText: 'Source: public domain.' }).count()) fail('TXT-012: 삭제 문장 표시됨');
   // 6) 11개 선택 제한, HWPX 단일 파일은 등록 후 바로 뷰어
   await page.goto(base + '#/register/file');
   await page.locator('#reg-files').setInputFiles(Array.from({ length: 11 }, () => `${FD}/korean.hwpx`));

@@ -10,6 +10,7 @@ import { createShell } from './ui/components/shell.js';
 import { renderLibrary } from './ui/screens/library.js';
 import { renderRegister } from './ui/screens/register.js';
 import { renderViewer } from './ui/screens/viewer.js';
+import { renderStructure } from './ui/screens/structure.js';
 import { renderSettings } from './ui/screens/settings.js';
 import { renderPlaceholder } from './ui/screens/placeholder.js';
 import { renderContentList } from './ui/screens/contentList.js';
@@ -55,6 +56,8 @@ async function main() {
     { pattern: '/register', render: () => { shell.setTab(null); return renderRegister(el); } },
     { pattern: '/register/:mode', render: (p) => { shell.setTab(null); return renderRegister(el, /** @type {any} */ (p.mode)); } },
     { pattern: '/doc/:id', render: (p) => { shell.setTab(null); return renderViewer(el, p.id); } },
+    { pattern: '/doc/:id/structure', render: (p) => { shell.setTab(null); return renderStructure(el, p.id); } },
+    { pattern: '/doc/:id/structure/:sid', render: (p) => { shell.setTab(null); return renderStructure(el, p.id, p.sid); } },
     { pattern: '/pkg/:id/edit', render: (p) => { shell.setTab(null); return renderContentList(el, p.id); } },
     { pattern: '/pkg/:id/learn', render: (p) => { shell.setTab(null); return renderLearnList(el, p.id); } },
     { pattern: '/content/:id/edit', render: (p) => { shell.setTab(null); return renderEditor(el, p.id); } },

@@ -1,0 +1,358 @@
+/**
+ * 구조 편집(SRS-TXT-005~014, SRS-ERR-004).
+ * - 장·절 제목과 문단·문장을 문서 순서로 보여 주고, 문장을 탭해 선택한 뒤 하단 바에서 병합·분리·수정·이동·삭제한다.
+ * - 문단: 드래그 핸들·▲▼·Alt+↑/↓로 순서 변경, 메뉴에서 소속 장·절 변경·앞에 장·절 추가.
+ * - 장·절: 탭하면 이름·번호 변경, 승격·강등, 삭제.
+ * - 모든 변경은 실행 취소(최근 50단계, Ctrl+Z)되고 1초 자동 저장 + 저장 버튼(Ctrl+S)으로 단일 트랜잭션 저장된다.
+ */
+import { h } from '../../core/dom.js';
+import { t } from '../../core/i18n.js';
+import { setLeaveGuard } from '../../core/router.js';
+import { AutoSaver } from '../../data/index.js';
+import { loadStructure, saveStructure, countReferences, detectHeadings, structure as S } from '../../document/index.js';
+import { appBar } from '../components/shell.js';
+import { icon } from '../components/icons.js';
+import { toast, openSheet, confirmDialog, promptDialog } from '../components/feedback.js';
+import { startDrag, altArrowMove } from '../components/sortable.js';
+
+/** 실행 취소 단계 수(SRS-TXT-005). */
+export const UNDO_LIMIT = 50;
+const fmtTime = (d) => d.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
+
+/**
+ * @param {HTMLElement} main
+ * @param {string} documentId
+ * @param {string} [focusId] 처음에 선택할 문장(뷰어 메뉴 "편집"에서 옴)
+ */
+export async function renderStructure(main, documentId, focusId) {
+  const data = await loadStructure(documentId);
+  if (!data) {
+    main.replaceChildren(appBar({ title: t('viewer.notFound'), back: '#/' }));
+    return () => {};
+  }
+  const { doc, saved } = data;
+  let m = data.model;
+  /** @type {string[]} */
+  const undo = [];
+  /** @type {Set<string>} 선택한 문장 ID */
+  let sel = new Set(focusId ? [focusId] : []);
+  let editing = null;
+
+  const statusEl = h('span', { role: 'status' }, t('struct.status.saved0'));
+  const saver = new AutoSaver(() => saveStructure(m, saved), {
+    onStatus: (s, info) => {
+      statusEl.textContent = s === 'saved' ? t('struct.status.saved', { time: fmtTime(info.at) })
+        : s === 'error' ? t('struct.status.error') : t('struct.status.saving');
+    },
+  });
+
+  /** 변경 실행: 실행 취소용 사본을 남기고 바꾼 뒤 다시 그리고 자동 저장한다. */
+  function apply(fn) {
+    const before = JSON.stringify(m);
+    const r = fn();
+    if (r === false) return r;
+    undo.push(before);
+    if (undo.length > UNDO_LIMIT) undo.shift();
+    saver.change(m);
+    render();
+    return r;
+  }
+  function doUndo() {
+    const prev = undo.pop();
+    if (!prev) { toast(t('struct.undoEmpty')); return; }
+    const revisions = m.revisions;
+    m = JSON.parse(prev);
+    m.revisions = revisions; // 개정 이력은 기록으로 남긴다(같은 ID라 다시 써도 중복 없음).
+    sel = new Set([...sel].filter((id) => S.liveSentences(m).some((x) => x.s.id === id)));
+    saver.change(m);
+    render();
+    toast(t('struct.undone'));
+  }
+  async function saveNow() {
+    await saver.flush();
+    if (!saver.hasPending) toast(t('struct.savedToast'));
+  }
+
+  // ---------- 목록 ----------
+  const list = h('ol', { class: 'struct-list', 'aria-label': t('struct.title') });
+  const bar = h('div', { class: 'struct-bar', hidden: true });
+  const trashBtn = h('button', { class: 'btn small-btn', onClick: () => openTrash() });
+  const suspectBtn = h('button', { class: 'btn small-btn', onClick: () => jumpSuspect() });
+  const undoBtn = h('button', { class: 'icon-btn', 'aria-label': t('struct.undo'), 'aria-keyshortcuts': 'Control+Z', onClick: doUndo }, icon('replay'));
+
+  function render() {
+    const live = S.liveSentences(m);
+    const no = new Map(live.map((x, i) => [x.s.id, i + 1]));
+    let pno = 0;
+    list.replaceChildren(...m.items.map((it, idx) => {
+      if (it.kind === 'chapter') {
+        return h('li', { class: `st-ch lv${it.level}`, dataset: { id: it.id } },
+          h('button', { class: 'st-ch-btn', onClick: () => chapterMenu(it) },
+            h('span', { class: 'chip' }, t('struct.level', { n: it.level })),
+            h('span', { class: 'st-ch-label' }, S.chapterLabel(it) || t('struct.untitled'))));
+      }
+      pno++;
+      const sl = h('ol', { class: 'st-sents' }, it.sentences.map((s, si) => sentenceRow(it, s, si, no.get(s.id))));
+      const head = h('div', { class: 'st-para-head', tabindex: 0, 'aria-label': t('struct.paraAria', { n: pno }),
+        onKeydown: (e) => altArrowMove(e, idx, (_f, to) => apply(() => S.moveParagraph(m, it.id, to < idx ? -1 : 1))) },
+      h('span', { class: 'drag', 'aria-hidden': 'true', title: t('editor.dragHint'), onPointerdown: (e) => startDrag(e, list, idx, (from, to) => { if (from !== to) apply(() => S.moveItem(m, from, to)); }) }, icon('drag', 20)),
+      h('span', { class: 'small muted' }, t('viewer.paragraph', { n: pno }), it.restored ? ` · ${t('struct.restoredPara')}` : '', !it.sentences.length ? ` · ${t('struct.emptyPara')}` : ''),
+      h('span', { class: 'spacer' }),
+      h('button', { class: 'icon-btn sm', 'aria-label': t('struct.paraUp', { n: pno }), disabled: idx === 0, onClick: () => apply(() => S.moveParagraph(m, it.id, -1)) }, icon('up', 18)),
+      h('button', { class: 'icon-btn sm', 'aria-label': t('struct.paraDown', { n: pno }), disabled: idx === m.items.length - 1, onClick: () => apply(() => S.moveParagraph(m, it.id, 1)) }, icon('down', 18)),
+      h('button', { class: 'icon-btn sm', 'aria-label': t('struct.paraMenu', { n: pno }), onClick: () => paraMenu(it, pno) }, icon('more', 20)));
+      return h('li', { class: 'st-para', dataset: { id: it.id } }, head, sl);
+    }));
+    const suspects = live.filter((x) => S.isSuspect(x.s.text)).length;
+    suspectBtn.textContent = t('struct.suspects', { n: suspects });
+    suspectBtn.disabled = !suspects;
+    trashBtn.replaceChildren(t('struct.trash', { n: m.trash.length }));
+    undoBtn.disabled = !undo.length;
+    paintBar();
+  }
+
+  function sentenceRow(para, s, si, n) {
+    if (editing === s.id) {
+      const ta = h('textarea', { class: 'textarea st-edit', lang: 'en', maxlength: S.SENTENCE_MAX, 'aria-label': t('struct.editAria', { n }) }, s.text);
+      const commit = () => {
+        const v = ta.value.replace(/\s+/g, ' ').trim();
+        if (!v) { toast(t('struct.err.empty')); return; }
+        editing = null;
+        if (v === s.text) { render(); return; }
+        apply(() => S.editSentence(m, s.id, v));
+      };
+      ta.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); commit(); }
+        else if (e.key === 'Escape') { e.preventDefault(); editing = null; render(); }
+      });
+      queueMicrotask(() => { ta.focus(); ta.select(); });
+      return h('li', { class: 'st-s editing' }, ta,
+        h('div', { class: 'row' }, h('span', { class: 'small muted', style: 'flex: 1' }, t('struct.editHint')),
+          h('button', { class: 'btn', onClick: () => { editing = null; render(); } }, t('common.cancel')),
+          h('button', { class: 'btn primary', onClick: commit }, t('struct.apply'))));
+    }
+    const suspect = S.isSuspect(s.text);
+    const li = h('li', { class: 'st-s' + (sel.has(s.id) ? ' selected' : '') + (suspect ? ' suspect' : ''), dataset: { id: s.id } },
+      h('span', { class: 'drag sm', 'aria-hidden': 'true', onPointerdown: (e) => startDrag(e, /** @type {HTMLElement} */ (li.parentElement), si, (from, to) => {
+        if (from === to) return;
+        apply(() => { const [x] = para.sentences.splice(from, 1); para.sentences.splice(to, 0, x); });
+      }) }, icon('drag', 16)),
+      h('button', { class: 'st-s-btn', 'aria-pressed': String(sel.has(s.id)), lang: 'en',
+        onClick: () => { sel.has(s.id) ? sel.delete(s.id) : sel.add(s.id); render(); },
+        onKeydown: (e) => { if (altArrowMove(e, 0, (_f, to) => apply(() => S.moveSentence(m, s.id, to < 0 ? -1 : 1)))) focusSentence(s.id); } },
+      h('span', { class: 'st-no', lang: 'ko' }, n), s.text,
+      suspect ? h('span', { class: 'chip warn', lang: 'ko' }, t('struct.suspect')) : null));
+    return li;
+  }
+
+  const focusSentence = (id) => queueMicrotask(() => list.querySelector(`[data-id="${id}"] .st-s-btn`)?.focus());
+
+  // ---------- 선택 바 ----------
+  function paintBar() {
+    const ids = S.liveSentences(m).map((x) => x.s.id).filter((id) => sel.has(id));
+    sel = new Set(ids);
+    bar.hidden = !ids.length || !!editing;
+    if (bar.hidden) return;
+    const one = ids.length === 1;
+    const b = (label, ic, enabled, fn, cls = '') => h('button', { class: `btn small-btn ${cls}`, disabled: !enabled, onClick: fn }, ic ? icon(ic, 16) : null, label);
+    bar.replaceChildren(
+      h('span', { class: 'small', style: 'font-weight: 600' }, t('struct.selected', { n: ids.length })),
+      b(t('struct.merge'), null, S.canMerge(m, ids), () => { const keep = apply(() => S.mergeSentences(m, ids)); sel = new Set([keep]); render(); toast(t('struct.merged', { n: ids.length })); }),
+      b(t('struct.split'), null, one, () => splitDialog(ids[0])),
+      b(t('struct.edit'), 'edit', one, () => { editing = ids[0]; render(); }),
+      h('button', { class: 'icon-btn sm', 'aria-label': t('struct.up'), disabled: !one, onClick: () => { apply(() => S.moveSentence(m, ids[0], -1)); focusSentence(ids[0]); } }, icon('up', 18)),
+      h('button', { class: 'icon-btn sm', 'aria-label': t('struct.down'), disabled: !one, onClick: () => { apply(() => S.moveSentence(m, ids[0], 1)); focusSentence(ids[0]); } }, icon('down', 18)),
+      b(t('struct.delete'), null, true, () => deleteSelected(ids), 'danger-text'),
+      h('button', { class: 'icon-btn sm', 'aria-label': t('struct.clear'), onClick: () => { sel = new Set(); render(); } }, icon('close', 18)));
+  }
+
+  async function deleteSelected(ids) {
+    const refs = await countReferences(ids);
+    const ok = await confirmDialog({
+      title: t('struct.deleteTitle', { n: ids.length }),
+      body: [t('struct.deleteBody', { days: S.TRASH_DAYS }), refs ? t('struct.deleteRefs', { n: refs }) : ''].filter(Boolean).join(' '),
+      confirmLabel: t('struct.delete'), danger: true,
+    });
+    if (!ok) return;
+    apply(() => S.deleteSentences(m, ids));
+    sel = new Set();
+    render();
+  }
+
+  /** 분리 위치 고르기(SRS-TXT-006): 단어를 탭하면 그 단어부터 새 문장이 된다. */
+  async function splitDialog(id) {
+    const s = S.liveSentences(m).find((x) => x.s.id === id)?.s;
+    if (!s) return;
+    const words = s.text.split(/\s+/);
+    const cuts = new Set();
+    const preview = h('ol', { class: 'split-preview', lang: 'en' });
+    const wordBox = h('div', { class: 'split-words', lang: 'en', role: 'group', 'aria-label': t('struct.splitPick') });
+    const paint = () => {
+      wordBox.replaceChildren(...words.map((w, i) => h('button', {
+        type: 'button', class: 'split-word' + (cuts.has(i) ? ' cut' : ''), disabled: i === 0, 'aria-pressed': String(cuts.has(i)),
+        onClick: () => { cuts.has(i) ? cuts.delete(i) : cuts.add(i); paint(); },
+      }, w)));
+      const at = [...cuts].sort((a, b) => a - b);
+      const parts = [];
+      let st = 0;
+      for (const c of [...at, words.length]) { parts.push(words.slice(st, c).join(' ')); st = c; }
+      preview.replaceChildren(...parts.map((p) => h('li', null, p)));
+    };
+    paint();
+    const ok = await confirmDialog({
+      title: t('struct.splitTitle'),
+      content: h('div', { style: 'display: flex; flex-direction: column; gap: 10px' }, h('p', { class: 'small muted', style: 'margin: 0' }, t('struct.splitHint')), wordBox, preview),
+      confirmLabel: t('struct.split'),
+      onConfirm: () => { if (!cuts.size) { toast(t('struct.splitNone')); return false; } return true; },
+    });
+    if (!ok) return;
+    const out = apply(() => S.splitSentence(m, id, [...cuts]));
+    sel = new Set(out);
+    render();
+  }
+
+  // ---------- 문단·장·절 메뉴 ----------
+  function paraMenu(it, pno) {
+    const chapters = m.items.filter((x) => x.kind === 'chapter');
+    openSheet({
+      title: t('viewer.paragraph', { n: pno }),
+      items: [
+        { label: t('struct.addChapterBefore'), icon: icon('plus', 20), onSelect: () => addChapterDialog(it.id) },
+        { label: t('struct.assign'), disabled: !chapters.length, onSelect: () => openSheet({
+          title: t('struct.assign'),
+          items: [{ label: t('struct.noChapter'), onSelect: () => apply(() => S.assignParagraph(m, it.id, null)) },
+            ...chapters.map((c) => ({ label: `${'  '.repeat(c.level - 1)}${S.chapterLabel(c) || t('struct.untitled')}`, onSelect: () => apply(() => S.assignParagraph(m, it.id, c.id)) }))],
+        }) },
+      ],
+    });
+  }
+
+  async function addChapterDialog(beforeId) {
+    let level = 1;
+    const prev = m.items.slice(0, Math.max(0, m.items.findIndex((x) => x.id === beforeId))).reverse().find((x) => x.kind === 'chapter');
+    if (prev) level = prev.level;
+    const title = h('input', { id: 'ch-title', class: 'input', maxlength: 200 });
+    const number = h('input', { id: 'ch-number', class: 'input', maxlength: 30 });
+    const seg = h('div', { class: 'segmented', role: 'radiogroup', 'aria-label': t('struct.levelLabel') });
+    const paintSeg = () => seg.replaceChildren(...[1, 2, 3].map((n) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(n === level), onClick: () => { level = n; paintSeg(); } }, t('struct.level', { n }))));
+    paintSeg();
+    const ok = await confirmDialog({
+      title: t('struct.addChapter'),
+      content: h('div', { style: 'display: flex; flex-direction: column; gap: 12px' },
+        h('div', { class: 'field' }, h('label', { for: 'ch-number' }, t('struct.number'), h('span', { class: 'muted small' }, ` (${t('common.optional')})`)), number),
+        h('div', { class: 'field' }, h('label', { for: 'ch-title' }, t('struct.chapterTitle')), title),
+        h('div', { class: 'field' }, h('span', { class: 'label' }, t('struct.levelLabel')), seg)),
+      confirmLabel: t('struct.add'),
+      onConfirm: () => { if (!title.value.trim() && !number.value.trim()) { title.focus(); return false; } return true; },
+    });
+    if (ok) apply(() => S.addChapter(m, { level, number: number.value, title: title.value }, beforeId));
+  }
+
+  function chapterMenu(c) {
+    const label = S.chapterLabel(c) || t('struct.untitled');
+    openSheet({
+      title: label,
+      items: [
+        { label: t('struct.rename'), icon: icon('edit', 20), onSelect: async () => {
+          const v = await promptDialog({ title: t('struct.rename'), label: t('struct.chapterTitle'), value: c.title, maxlength: 200 });
+          if (v != null) apply(() => S.updateChapter(m, c.id, { title: v }));
+        } },
+        { label: t('struct.renumber'), onSelect: async () => {
+          const v = await promptDialog({ title: t('struct.renumber'), label: t('struct.number'), value: c.number, maxlength: 30 });
+          if (v != null) apply(() => S.updateChapter(m, c.id, { number: v }));
+        } },
+        { label: t('struct.promote'), icon: icon('up', 20), disabled: c.level <= 1, onSelect: () => apply(() => S.shiftLevel(m, c.id, -1)) },
+        { label: t('struct.demote'), icon: icon('down', 20), disabled: c.level >= S.MAX_LEVEL, onSelect: () => { if (apply(() => S.shiftLevel(m, c.id, 1)) === false) toast(t('struct.demoteLimit')); } },
+        { label: t('struct.deleteChapter'), onSelect: async () => {
+          if (await confirmDialog({ title: t('struct.deleteChapterTitle', { name: label }), body: t('struct.deleteChapterBody'), confirmLabel: t('struct.delete'), danger: true })) apply(() => S.deleteChapter(m, c.id));
+        } },
+      ],
+    });
+  }
+
+  // ---------- 휴지통(SRS-TXT-013) ----------
+  function openTrash() {
+    const close = () => { scrim.remove(); document.removeEventListener('keydown', onKey); };
+    const onKey = (e) => { if (e.key === 'Escape') close(); };
+    const body = h('div', { class: 'trash-list' });
+    const fmt = (iso) => new Date(iso).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' });
+    const paint = () => body.replaceChildren(...(m.trash.length ? [...m.trash].reverse().map((x) => h('div', { class: 'trash-item' },
+      h('p', { lang: 'en', style: 'margin: 0' }, x.text),
+      h('div', { class: 'row' }, h('span', { class: 'small muted', style: 'flex: 1' }, t('struct.deletedAt', { date: fmt(x.deleted_at) })),
+        h('button', { class: 'btn small-btn', onClick: () => { apply(() => S.restoreSentence(m, x.id)); sel = new Set([x.id]); render(); paint(); toast(t('struct.restored')); } }, t('struct.restore')),
+        h('button', { class: 'btn small-btn danger-text', onClick: async () => {
+          if (!(await confirmDialog({ title: t('struct.purgeTitle'), body: t('struct.purgeBody'), confirmLabel: t('struct.purge'), danger: true }))) return;
+          apply(() => S.purgeSentence(m, x.id)); paint();
+        } }, t('struct.purge'))))) : [h('p', { class: 'muted', style: 'margin: 0' }, t('struct.trashEmpty'))]));
+    paint();
+    const sheet = h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('struct.trashTitle') },
+      h('h2', null, t('struct.trashTitle')),
+      h('p', { class: 'small muted sheet-sub' }, t('struct.trashHint', { days: S.TRASH_DAYS })),
+      body,
+      h('button', { class: 'sheet-item muted', onClick: close }, t('common.close')));
+    const scrim = h('div', { class: 'sheet-scrim', onClick: (e) => { if (e.target === scrim) close(); } }, sheet);
+    document.body.append(scrim);
+    document.addEventListener('keydown', onKey);
+    sheet.querySelector('button')?.focus();
+  }
+
+  function jumpSuspect() {
+    const live = S.liveSentences(m).filter((x) => S.isSuspect(x.s.text));
+    if (!live.length) return;
+    const cur = [...sel][0];
+    const k = live.findIndex((x) => x.s.id === cur);
+    const next = live[(k + 1) % live.length].s.id;
+    sel = new Set([next]);
+    render();
+    const el = list.querySelector(`[data-id="${next}"]`);
+    el?.scrollIntoView({ block: 'center' });
+    focusSentence(next);
+  }
+
+  async function autoDetect() {
+    if (!(await confirmDialog({ title: t('struct.detectTitle'), body: t('struct.detectBody'), confirmLabel: t('struct.detect') }))) return;
+    let n = 0;
+    apply(() => { n = S.redetect(m, (texts) => detectHeadings(texts, { useTitleHeuristic: true }).headings); });
+    toast(t('struct.detected', { n }));
+  }
+
+  // ---------- 이탈·단축키 ----------
+  setLeaveGuard(async () => {
+    if (!saver.hasPending) return true;
+    await saver.flush();
+    return !saver.hasPending || confirmDialog({ title: t('editor.leaveTitle'), body: t('struct.leaveBody'), confirmLabel: t('editor.leave'), danger: true });
+  });
+  const onBeforeUnload = (e) => { if (saver.hasPending) { e.preventDefault(); e.returnValue = ''; } };
+  addEventListener('beforeunload', onBeforeUnload);
+  const onKey = (e) => {
+    if (!(e.ctrlKey || e.metaKey)) return;
+    const k = e.key.toLowerCase();
+    if (k === 's') { e.preventDefault(); saveNow(); }
+    else if (k === 'z' && !e.shiftKey && !/** @type {HTMLElement} */ (e.target).closest?.('textarea, input')) { e.preventDefault(); doUndo(); }
+  };
+  document.addEventListener('keydown', onKey);
+
+  main.replaceChildren(
+    appBar({ title: t('struct.title'), sub: statusEl, back: `#/doc/${documentId}`,
+      actions: [undoBtn, h('button', { class: 'btn primary small-btn', 'aria-keyshortcuts': 'Control+S', onClick: saveNow }, t('common.save'))] }),
+    h('div', { class: 'page struct' },
+      h('p', { class: 'small muted', style: 'margin: 0' }, doc.title, ' · ', t('struct.hint')),
+      h('div', { class: 'row', style: 'flex-wrap: wrap' },
+        h('button', { class: 'btn small-btn', onClick: autoDetect }, t('struct.detect')),
+        h('button', { class: 'btn small-btn', onClick: () => addChapterDialog(m.items[0]?.id ?? null) }, icon('plus', 16), t('struct.addChapter')),
+        suspectBtn, trashBtn),
+      list),
+    bar,
+  );
+  render();
+  if (focusId) {
+    list.querySelector(`[data-id="${focusId}"]`)?.scrollIntoView({ block: 'center' });
+    focusSentence(focusId);
+  }
+
+  return () => {
+    document.removeEventListener('keydown', onKey);
+    removeEventListener('beforeunload', onBeforeUnload);
+    saver.dispose();
+  };
+}
