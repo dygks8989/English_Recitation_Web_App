@@ -10,7 +10,7 @@ import { renderTicket } from '../../core/router.js';
 import { getSetting, get, STORES } from '../../data/index.js';
 import { loadPackageText } from '../../document/index.js';
 import { loadWeakSpots, compareTexts } from '../../learning/index.js';
-import { getTTSProvider, getSTTProvider, createRecorder } from '../../audio/index.js';
+import { getTTSProvider, getSTTProvider, createRecorder, createTimerRecorder, liveSttBlocksRecording } from '../../audio/index.js';
 import { appBar } from '../components/shell.js';
 import { icon } from '../components/icons.js';
 import { toast } from '../components/feedback.js';
@@ -46,6 +46,8 @@ export async function renderWeakStudy(main, contentId) {
     .sort((a, b) => (ctx.order.get(a.sentenceIds[0]) ?? 0) - (ctx.order.get(b.sentenceIds[0]) ?? 0));
 
   const recorder = createRecorder();
+  const timerRec = createTimerRecorder(); // Android 브라우저 인식 중에는 녹음하지 않는다(liveSttBlocksRecording)
+  let activeRec = recorder;
   let disposed = false;
   /** @type {{ word: string, tries: number, ok: number, last: boolean | null, said: string, rec: 'idle'|'recording'|'recognizing' } | null} */
   let drill = null;
@@ -68,10 +70,13 @@ export async function renderWeakStudy(main, contentId) {
     speaking?.cancel();
     const provider = getSTTProvider(getSetting('learning.sttProvider'));
     if (!provider) { toast(t('error.stt.unsupported')); return; }
+    const liveOnly = provider.mode === 'live' && liveSttBlocksRecording();
+    if (liveOnly) recorder.release();
+    activeRec = liveOnly ? timerRec : recorder;
     try {
-      await recorder.start({ maxMs: WORD_MAX_MS, silenceMs: WORD_SILENCE_MS, onAutoStop: () => stopWord() });
+      await activeRec.start({ maxMs: WORD_MAX_MS, silenceMs: WORD_SILENCE_MS, onAutoStop: () => stopWord() });
     } catch (err) { toast(t(err.key || 'error.mic.denied')); return; }
-    if (disposed) { recorder.release(); return; }
+    if (disposed) { activeRec.release(); return; }
     sttSession = provider.mode === 'live' ? provider.listen({ locale: getSetting('voice.locale') }) : null;
     drill.rec = 'recording';
     paintDrill();
@@ -81,7 +86,7 @@ export async function renderWeakStudy(main, contentId) {
     if (!drill || drill.rec !== 'recording') return;
     drill.rec = 'recognizing';
     paintDrill();
-    const blob = await recorder.stop();
+    const blob = await activeRec.stop();
     let text = '';
     try {
       const provider = getSTTProvider(getSetting('learning.sttProvider'));
@@ -145,5 +150,5 @@ export async function renderWeakStudy(main, contentId) {
       drillBox,
       list));
   paintDrill();
-  return () => { disposed = true; speaking?.cancel(); sttSession?.stop?.().catch?.(() => {}); recorder.release(); };
+  return () => { disposed = true; speaking?.cancel(); sttSession?.stop?.().catch?.(() => {}); recorder.release(); timerRec.release(); };
 }

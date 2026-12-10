@@ -75,3 +75,18 @@ test('ITF-008/ERR-007: 인식 오류 구분', async () => {
   env2.last.onerror({ error: 'no-speech' });
   assert.deepEqual(await ses2.stop(), { text: '', confidence: null }, '무음은 빈 결과');
 });
+
+test('ITF-006: Android 브라우저 인식 중에는 마이크를 열지 않고 시간만 잰다', async () => {
+  const { createTimerRecorder, liveSttBlocksRecording } = await import('../src/audio/recorder.js');
+  assert.equal(liveSttBlocksRecording('Mozilla/5.0 (Linux; Android 13; SM-S911N) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36'), true);
+  assert.equal(liveSttBlocksRecording('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36'), false);
+  const r = createTimerRecorder();
+  const ticks = [];
+  let auto = null;
+  await r.start({ maxMs: 250, onTick: (x) => ticks.push(x), onAutoStop: (why) => { auto = why; } });
+  await new Promise((res) => setTimeout(res, 450));
+  assert.equal(auto, 'max');
+  assert.ok(ticks.length >= 2 && ticks.every((x) => x.db === null), JSON.stringify(ticks));
+  assert.equal(await r.stop(), null, '녹음 파일 없음');
+  r.release();
+});

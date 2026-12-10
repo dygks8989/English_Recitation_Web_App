@@ -121,7 +121,8 @@ try {
     };
     // 마이크 권한 거부 흉내(window.__denyMic = true)
     const gum = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
-    navigator.mediaDevices.getUserMedia = (c) => (window.__denyMic ? Promise.reject(new DOMException('denied', 'NotAllowedError')) : gum(c));
+    window.__gum = 0;
+    navigator.mediaDevices.getUserMedia = (c) => { window.__gum++; return window.__denyMic ? Promise.reject(new DOMException('denied', 'NotAllowedError')) : gum(c); };
   });
 
   await page.goto(base);
@@ -429,6 +430,23 @@ try {
   await page.getByRole('button', { name: '쓰기 암송으로 대신 학습' }).click();
   await page.locator('#eval-write').waitFor();
   await page.getByText('쓰기 암송으로 대신하고 있어요').waitFor();
+  // Android: 브라우저 인식(live) 중에는 마이크를 열지 않는다(Android는 두 앱이 함께 마이크를 쓰면 인식기에 무음) → 녹음 없이 인식 결과로 채점
+  const ANDROID_UA = 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36';
+  await page.evaluate((ua) => { window.__gum = 0; Object.defineProperty(navigator, 'userAgent', { value: ua, configurable: true }); }, ANDROID_UA);
+  const studyHash = await page.evaluate(() => location.hash);
+  await page.goto(base + '#/');
+  await page.goto(base + studyHash);
+  await page.getByRole('heading', { name: /^4단계 · / }).waitFor(); // 이어 하기는 저장된 진도(4단계)에서 연다
+  await page.getByRole('button', { name: /^다음 단계/ }).click();
+  await page.getByRole('heading', { name: /^5단계 · 범위 암송 말하기/ }).waitFor();
+  await page.evaluate(() => { window.__sttText = 'four score and seven years ago our fathers brought forth on this continent a new nation conceived in liberty and dedicated to the proposition that all men are created equal now we are engaged in a great civil war testing whether that nation or any nation so conceived and so dedicated can long endure'; });
+  await page.getByRole('button', { name: '녹음 시작' }).click();
+  await page.getByText('듣는 중… 또박또박 말하세요').waitFor();
+  await page.getByText('이 녹음은 저장되지 않아요', { exact: false }).waitFor();
+  await page.getByRole('button', { name: '녹음 종료 후 제출' }).click();
+  await page.locator('.rate', { hasText: '100%' }).waitFor({ timeout: 6000 });
+  if (await page.evaluate(() => window.__gum) !== 0) fail('Android 브라우저 인식 중 getUserMedia 호출됨');
+  await page.evaluate(() => { delete navigator.userAgent; }); // 원래 값(프로토타입 getter)으로
 
   // ---------- 스프린트 4: ⑨ 빈칸 채우기 단계 ----------
   const idb = (fn, arg) => page.evaluate(([src, a]) => new Promise((resolve) => {

@@ -14,7 +14,7 @@
 import { h, replaceChildren } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { getSetting, saveFile, opfsAvailable } from '../../data/index.js';
-import { getTTSProvider, getSTTProvider, createRecorder } from '../../audio/index.js';
+import { getTTSProvider, getSTTProvider, createRecorder, createTimerRecorder, liveSttBlocksRecording } from '../../audio/index.js';
 import { pronCard, runPron } from '../components/pronResult.js';
 import { EvalSession } from '../../learning/index.js';
 import { icon } from '../components/icons.js';
@@ -129,6 +129,11 @@ export function mountEval(p) {
 
   // 말하기 상태
   const recorder = kind === 'speak' ? createRecorder() : null;
+  // Android 브라우저 인식(live)은 마이크를 혼자 써야 하므로 그동안은 녹음하지 않고 시간만 잰다(liveSttBlocksRecording).
+  const timerRec = kind === 'speak' ? createTimerRecorder() : null;
+  let activeRec = recorder;
+  /** 이번 녹음이 인식 전용(녹음 파일 없음)인지. */
+  let liveOnly = false;
   /** @type {'ready'|'recording'|'recognizing'|'error'|'mic'} */
   let rec = 'ready';
   let recErr = '';
@@ -206,8 +211,11 @@ export function mountEval(p) {
     if (!provider) { rec = 'error'; recErr = 'error.stt.unsupported'; paint(); return; }
     elapsed = 0;
     level = null;
+    liveOnly = provider.mode === 'live' && liveSttBlocksRecording();
+    if (liveOnly) recorder.release(); // 열린 마이크를 닫아 인식기가 소리를 받게 한다
+    activeRec = liveOnly ? timerRec : recorder;
     try {
-      await recorder.start({
+      await activeRec.start({
         maxMs,
         silenceMs: getSetting('learning.silenceStop') ? Number(getSetting('learning.silenceSec')) * 1000 : null,
         onTick: ({ elapsedMs, db }) => { elapsed = elapsedMs; level = db; paintMeter(); },
@@ -219,7 +227,7 @@ export function mountEval(p) {
       paint();
       return;
     }
-    if (disposed) { recorder.release(); return; }
+    if (disposed) { activeRec.release(); return; }
     sttSession = provider.mode === 'live' ? provider.listen({ locale: getSetting('voice.locale') }) : null;
     rec = 'recording';
     paint();
@@ -231,7 +239,7 @@ export function mountEval(p) {
     p.onActivity();
     rec = 'recognizing';
     paint();
-    const blob = await recorder.stop();
+    const blob = await activeRec.stop();
     if (lastUrl) URL.revokeObjectURL(lastUrl);
     lastBlob = blob;
     lastUrl = blob ? URL.createObjectURL(blob) : '';
@@ -296,7 +304,7 @@ export function mountEval(p) {
   function rerecord() {
     sttSession?.abort();
     sttSession = null;
-    recorder.stop();
+    activeRec.stop();
     rec = 'ready';
     stopping = false;
     startRecording();
@@ -389,7 +397,7 @@ export function mountEval(p) {
     const on = level == null ? 0 : Math.round(Math.max(0, Math.min(1, (level + 60) / 50)) * bars);
     if (meterEl.childElementCount !== bars) meterEl.replaceChildren(...Array.from({ length: bars }, () => h('span')));
     [...meterEl.children].forEach((b, i) => b.classList.toggle('on', i < on));
-    levelEl.textContent = level == null ? t('eval.levelNone') : t('eval.level', { db: Math.round(level) })
+    levelEl.textContent = liveOnly ? t('eval.liveListening') : level == null ? t('eval.levelNone') : t('eval.level', { db: Math.round(level) })
       + (getSetting('learning.silenceStop') ? ' · ' + t('eval.silenceHint', { sec: getSetting('learning.silenceSec') }) : '');
   }
 
@@ -490,7 +498,8 @@ export function mountEval(p) {
         }, h('span', { class: 'rec-icon', 'aria-hidden': 'true' })),
         h('span')),
       h('p', { class: 'small muted', style: 'margin: 0; text-align: center' },
-        t(recording ? 'eval.recHintStop' : 'eval.recHintStart'), provider?.external ? h('span', { class: 'block' }, t('stt.externalNote')) : null));
+        t(recording ? 'eval.recHintStop' : 'eval.recHintStart'), provider?.external ? h('span', { class: 'block' }, t('stt.externalNote')) : null,
+        provider?.mode === 'live' && liveSttBlocksRecording() ? h('span', { class: 'block' }, t('eval.liveOnlyNote')) : null));
   }
 
   function resultBox() {
@@ -588,6 +597,7 @@ export function mountEval(p) {
     stopAudio();
     sttSession?.abort();
     recorder?.release();
+    timerRec?.release();
     if (lastUrl) URL.revokeObjectURL(lastUrl);
   }
 

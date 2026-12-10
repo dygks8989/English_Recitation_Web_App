@@ -163,3 +163,39 @@ export function createRecorder(env = {}) {
     },
   };
 }
+
+/**
+ * 실시간(live) 음성 인식과 녹음을 동시에 할 수 없는 환경인지.
+ * Android Chrome의 브라우저 음성 인식은 다른 앱(Google 앱)의 인식기가 마이크를 쓰는데, Android는 두 앱이 함께
+ * 마이크를 잡으면 한쪽에 무음만 준다. 앱이 녹음 중이면 인식기는 아무것도 못 듣는다(입력 레벨은 정상으로 보임).
+ * @param {string} [ua]
+ */
+export function liveSttBlocksRecording(ua = globalThis.navigator?.userAgent || '') {
+  return /Android/i.test(ua);
+}
+
+/**
+ * 마이크를 열지 않고 시간만 재는 녹음기(createRecorder와 같은 모양). 실시간 인식이 마이크를 혼자 써야 할 때 쓴다.
+ * 입력 레벨은 없고(null) 무음 자동 종료도 하지 않으며, 최대 시간이 되면 onAutoStop('max')를 부른다. stop()은 null.
+ */
+export function createTimerRecorder() {
+  let timer = null;
+  const stopTimer = () => { clearInterval(timer); timer = null; };
+  return {
+    get supported() { return true; },
+    /** @param {{ maxMs?: number, onTick?: (t: { elapsedMs: number, db: null }) => void, onAutoStop?: (reason: 'max') => void }} [opt] */
+    async start(opt = {}) {
+      stopTimer();
+      const t0 = performance.now();
+      const maxMs = opt.maxMs ?? 120000;
+      timer = setInterval(() => {
+        const elapsedMs = performance.now() - t0;
+        opt.onTick?.({ elapsedMs, db: NO_LEVEL });
+        if (elapsedMs >= maxMs) { stopTimer(); opt.onAutoStop?.('max'); }
+      }, MONITOR_TICK_MS);
+    },
+    /** @returns {Promise<null>} */
+    stop() { stopTimer(); return Promise.resolve(null); },
+    release() { stopTimer(); },
+  };
+}

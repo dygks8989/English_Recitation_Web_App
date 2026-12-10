@@ -1733,5 +1733,7 @@
   "ttsWait.prepare": "음성 준비 중…",
   "ttsWait.load": "음성 모델 불러오는 중…",
   "ttsWait.synth": "음성 합성 중…",
-  "ttsWait.pct": "{n}%"
+  "ttsWait.pct": "{n}%",
+  "eval.liveListening": "듣는 중… 또박또박 말하세요",
+  "eval.liveOnlyNote": "Android 브라우저 음성 인식은 마이크를 혼자 써야 해서 이 녹음은 저장되지 않아요(내 녹음 듣기·발음 평가 없음). 녹음도 남기려면 설정 > 음성에서 기기 내 인식을 쓰세요."
 }

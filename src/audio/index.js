@@ -17,7 +17,7 @@ export { Player, REPEAT_LIMITS, normalizeRepeat, nextPosition } from './player.j
 export { bindMediaSession, mediaTitle } from './mediaSession.js';
 export { MODEL_CATALOG, findModel, modelSize } from './models/catalog.js';
 export { installModel, deleteModel, pruneRetiredModels, listInstalledModels, getInstalledModel, readModelFile } from './models/manager.js';
-export { createRecorder, mapMicError, RecordingMonitor, rmsDb } from './recorder.js';
+export { createRecorder, createTimerRecorder, liveSttBlocksRecording, mapMicError, RecordingMonitor, rmsDb } from './recorder.js';
 export { registerSTTProvider, getSTTProvider, listSTTProviders, STT_TIMEOUT_MS } from './stt/provider.js';
 export { createWebSpeechSTT, mapSpeechError } from './stt/webspeech.js';
 
