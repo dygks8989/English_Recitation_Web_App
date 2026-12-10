@@ -174,12 +174,8 @@ export async function renderViewer(main, documentId, focusSid) {
   function reveal(el, block = 'center') {
     if (!el) return;
     quietScroll();
-    if (paged) {
-      const r = el.getBoundingClientRect(), rr = reader.getBoundingClientRect();
-      if (r.top >= rr.top && r.bottom <= rr.bottom) return;
-      reader.scrollTop += r.top - rr.top - 8;
-      paintPage();
-    } else el.scrollIntoView({ block, behavior: block === 'start' ? 'auto' : 'smooth' });
+    if (paged) showElement(el);
+    else el.scrollIntoView({ block, behavior: block === 'start' ? 'auto' : 'smooth' });
   }
 
   function paint() {
@@ -651,36 +647,145 @@ export async function renderViewer(main, documentId, focusSid) {
   const quietScroll = () => { quietUntil = performance.now() + 700; };
   function layout() {
     viewer.classList.toggle('paged', paged);
+    pagesDirty = true;
     if (paged) {
       const top = reader.getBoundingClientRect().top + (paged ? 0 : scrollY);
       reader.style.height = Math.max(120, innerHeight - Math.max(0, top) - playerbar.offsetHeight - (pageInd.offsetHeight || 48) - 4) + 'px';
-      paintPage();
-    } else reader.style.height = '';
+      showPage(pageAt(reader.scrollTop));
+    } else { reader.style.height = ''; reader.style.clipPath = ''; }
+  }
+
+  // ---------- 쪽 나누기(SRS-VWR-001): 줄이 잘리지 않게 줄 경계에서 나눈다 ----------
+  /** @type {{ start: number, end: number }[]} 쪽별 본문 좌표(reader.scrollTop 기준) 범위 */
+  let pages = [];
+  let pagesDirty = true;
+  let pageIdx = 0;
+  /**
+   * 줄 띠 계산: 문장·제목·문단 번호·번역의 줄 조각 사각형(getClientRects)을 본문 좌표로 모아 세로로 겹치는 것끼리 합친다.
+   * 쪽 = 시작 위치부터 화면 높이 안에 아랫변까지 다 들어가는 줄들. 다음 쪽은 넘친 첫 줄의 윗변에서 시작한다.
+   * 화면에는 그 쪽의 마지막 줄 아래를 clip-path로 가려 반쯤 걸친 줄이 보이지 않는다.
+   */
+  function paginate() {
+    pagesDirty = false;
+    const H = reader.clientHeight;
+    const rr = reader.getBoundingClientRect();
+    const base = reader.scrollTop - rr.top;
+    const bands = [];
+    for (const el of reader.querySelectorAll('.s, .rh, .pno, .s-tr, .note-mark')) {
+      for (const r of el.getClientRects()) if (r.height > 0) bands.push([r.top + base, r.bottom + base]);
+    }
+    bands.sort((a, b) => a[0] - b[0]);
+    const lines = [];
+    for (const b of bands) {
+      const last = lines[lines.length - 1];
+      if (last && b[0] < last[1] - 1) last[1] = Math.max(last[1], b[1]); else lines.push([b[0], b[1]]);
+    }
+    pages = [];
+    let start = 0;
+    let i = 0;
+    while (i < lines.length) {
+      const limit = start + H;
+      let end = start;
+      let j = i;
+      while (j < lines.length && lines[j][1] <= limit) { end = lines[j][1]; j++; }
+      if (j === i) { end = limit; j++; } // 한 줄이 쪽보다 높으면(큰 글자) 잘라서라도 넘긴다
+      pages.push({ start, end: Math.min(limit, end + 4) });
+      if (j >= lines.length) break;
+      start = Math.max(end, lines[j][0] - 6);
+      i = j;
+    }
+    if (!pages.length) pages.push({ start: 0, end: H });
+  }
+  const ensurePages = () => { if (pagesDirty || !pages.length) paginate(); };
+  /** 본문 좌표 y가 들어 있는 쪽 번호. */
+  function pageAt(y) {
+    ensurePages();
+    let k = 0;
+    while (k + 1 < pages.length && pages[k + 1].start <= y + 1) k++;
+    return k;
+  }
+  /** k쪽을 보인다(줄 경계 아래는 가림). */
+  function showPage(k) {
+    ensurePages();
+    pageIdx = Math.max(0, Math.min(pages.length - 1, k));
+    const p = pages[pageIdx];
+    reader.scrollTop = p.start;
+    reader.style.clipPath = `inset(0 0 ${Math.max(0, reader.clientHeight - (p.end - p.start))}px 0)`;
+    paintPage();
+  }
+  /** 요소의 윗부분이 든 쪽으로 간다(이미 그 쪽이면 그대로). */
+  function showElement(el) {
+    if (!el) return;
+    ensurePages();
+    const y = el.getBoundingClientRect().top - reader.getBoundingClientRect().top + reader.scrollTop;
+    const k = pageAt(y + 2);
+    if (k !== pageIdx || Math.abs(reader.scrollTop - pages[k].start) > 1) showPage(k);
   }
   function paintPage() {
     if (!paged) { pageNo.textContent = ''; return; }
-    // 쪽 넘김 한 번은 잘린 줄을 다시 보여 주므로 화면 높이보다 조금 짧다(약 92%).
-    const step = (reader.clientHeight || 1) * 0.92;
-    const pages = 1 + Math.ceil(Math.max(0, reader.scrollHeight - reader.clientHeight - 2) / step);
-    const pg = Math.min(pages, 1 + Math.round(reader.scrollTop / step));
-    pageNo.textContent = t('viewer.page', { k: pg, n: pages });
-    prevPageBtn.disabled = reader.scrollTop <= 1;
-    nextPageBtn.disabled = reader.scrollTop + reader.clientHeight >= reader.scrollHeight - 2;
+    ensurePages();
+    pageNo.textContent = t('viewer.page', { k: pageIdx + 1, n: pages.length });
+    prevPageBtn.disabled = pageIdx <= 0;
+    nextPageBtn.disabled = pageIdx >= pages.length - 1;
   }
-  /** 쪽 넘김: 다음 쪽은 아래가 잘린 첫 요소의 맨 위부터 시작해 내용이 빠지지 않게 한다. */
-  function turnPage(d) {
+
+  // ---------- 쪽 넘김 효과: 책장이 왼쪽 모서리를 축으로 넘어간다 ----------
+  /** @type {(() => void) | null} 진행 중인 넘김을 바로 끝내는 함수 */
+  let flipDone = null;
+  /** 쪽 하나를 복제한 겹침 요소(그 쪽에 걸친 블록만 복제, ID 제거). */
+  function pageClone(p) {
     const rr = reader.getBoundingClientRect();
-    const before = reader.scrollTop;
-    if (d > 0) {
-      const els = reader.querySelectorAll('.s, .rh, .pno');
-      let next = null;
-      for (const el of els) { const r = el.getBoundingClientRect(); if (r.bottom > rr.bottom - 2) { next = r; break; } }
-      let delta = next ? next.top - rr.top - 8 : reader.clientHeight;
-      if (delta < reader.clientHeight * 0.3) delta = reader.clientHeight - 32;
-      reader.scrollTop += delta;
-    } else reader.scrollTop = Math.max(0, reader.scrollTop - reader.clientHeight + 32);
-    if (reader.scrollTop !== before) syncPosition(true);
-    paintPage();
+    const base = reader.scrollTop - rr.top;
+    const blocks = [...reader.children].filter((el) => {
+      const r = el.getBoundingClientRect();
+      return r.bottom + base > p.start && r.top + base < p.end;
+    });
+    const inner = h('div', { class: 'reader page-clone' });
+    for (const b of blocks) {
+      const c = /** @type {HTMLElement} */ (b.cloneNode(true));
+      c.removeAttribute('id');
+      c.querySelectorAll('[id]').forEach((x) => x.removeAttribute('id'));
+      inner.append(c);
+    }
+    const sheet = h('div', { class: 'page-flip', 'aria-hidden': 'true', style: `top: ${rr.top}px; left: ${rr.left}px; width: ${rr.width}px; height: ${p.end - p.start}px` },
+      inner, h('div', { class: 'page-flip-shade' }));
+    viewer.append(sheet);
+    // 첫 블록이 원래 자리(본문 좌표 - 쪽 시작)에 오도록 맞춘다.
+    if (blocks.length) {
+      const want = blocks[0].getBoundingClientRect().top + base - p.start;
+      const got = inner.firstElementChild.getBoundingClientRect().top - rr.top;
+      inner.style.transform = `translateY(${want - got}px)`;
+    }
+    return sheet;
+  }
+  /** 쪽 넘김: d = +1 다음 쪽(지금 쪽이 넘어감), -1 이전 쪽(앞 쪽이 덮으며 돌아옴). */
+  function turnPage(d) {
+    flipDone?.();
+    ensurePages();
+    const to = pageIdx + d;
+    if (to < 0 || to >= pages.length) return;
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const finish = () => { showPage(to); syncPosition(true); };
+    if (reduce || !reader.animate) { finish(); return; }
+    const sheet = pageClone(d > 0 ? pages[pageIdx] : pages[to]);
+    const shade = /** @type {HTMLElement} */ (sheet.lastElementChild);
+    const open = 'perspective(2000px) rotateY(0deg)';
+    const shut = 'perspective(2000px) rotateY(-105deg)';
+    const opt = { duration: 480, easing: d > 0 ? 'cubic-bezier(.4,.1,.6,1)' : 'cubic-bezier(.2,.6,.4,1)', fill: 'forwards' };
+    if (d > 0) finish(); // 아래에는 새 쪽, 위의 복제 쪽이 넘어간다
+    const anim = sheet.animate(d > 0 ? [{ transform: open }, { transform: shut }] : [{ transform: shut }, { transform: open }], opt);
+    shade.animate(d > 0 ? [{ opacity: 0 }, { opacity: 0.45 }] : [{ opacity: 0.45 }, { opacity: 0 }], opt);
+    let ended = false;
+    const end = () => {
+      if (ended) return;
+      ended = true;
+      flipDone = null;
+      anim.cancel();
+      sheet.remove();
+      if (d < 0) finish();
+    };
+    flipDone = end;
+    anim.finished.then(end, end);
   }
   /** 화면 맨 위에 보이는 첫 문장을 현재 위치로(이진 탐색: 10,000문장에서도 수십 번 측정). */
   function syncPosition(force = false) {
@@ -694,7 +799,17 @@ export async function renderViewer(main, documentId, focusSid) {
     if (lo !== current) { current = lo; position.change(sentences[lo].id); paint(); }
   }
   let scrollTimer = 0;
-  const onScroll = () => { clearTimeout(scrollTimer); scrollTimer = setTimeout(() => { syncPosition(); paintPage(); }, SCROLL_IDLE_MS); };
+  const onScroll = () => {
+    clearTimeout(scrollTimer);
+    scrollTimer = setTimeout(() => {
+      // 페이지 모드에서 포커스 이동 등으로 본문이 쪽 경계를 벗어나 스크롤되면 그 요소가 든 쪽으로 다시 맞춘다.
+      if (paged && pages[pageIdx] && Math.abs(reader.scrollTop - pages[pageIdx].start) > 1) {
+        const a = /** @type {HTMLElement} */ (document.activeElement);
+        if (a && reader.contains(a)) showElement(a); else showPage(pageAt(reader.scrollTop));
+      }
+      syncPosition(); paintPage();
+    }, SCROLL_IDLE_MS);
+  };
   addEventListener('scroll', onScroll, { passive: true });
   reader.addEventListener('scroll', onScroll, { passive: true });
   addEventListener('resize', layout);
@@ -722,7 +837,11 @@ export async function renderViewer(main, documentId, focusSid) {
     reader.style.transition = 'transform .18s ease, opacity .18s ease';
     reader.style.transform = '';
     reader.style.opacity = '';
-    if (horiz && Math.abs(dx) > SWIPE_PX) { swallowClick = true; turnPage(dx < 0 ? 1 : -1); setTimeout(() => { swallowClick = false; }, 0); }
+    if (horiz && Math.abs(dx) > SWIPE_PX) {
+      // 넘김 효과가 제자리에서 시작하도록 끌던 위치를 바로 되돌린다.
+      reader.style.transition = 'none';
+      swallowClick = true; turnPage(dx < 0 ? 1 : -1); setTimeout(() => { swallowClick = false; }, 0);
+    }
   };
   reader.addEventListener('touchstart', (e) => { if (e.touches.length === 1) dragStart(e.touches[0].clientX, e.touches[0].clientY); else drag = null; }, { passive: true });
   reader.addEventListener('touchmove', (e) => { if (e.touches.length === 1) dragMove(e.touches[0].clientX, e.touches[0].clientY, e); }, { passive: false });
@@ -743,7 +862,7 @@ export async function renderViewer(main, documentId, focusSid) {
     await setSetting('viewer.mode', m);
     layout();
     reveal(spans[keep], 'start');
-    if (paged) { const r = spans[keep]?.getBoundingClientRect(), rr = reader.getBoundingClientRect(); if (r) reader.scrollTop += r.top - rr.top - 8; }
+    if (paged) showElement(spans[keep]);
     current = keep;
     paintPage(); paint();
   }
@@ -855,18 +974,25 @@ export async function renderViewer(main, documentId, focusSid) {
   const viewer = h('div', { class: 'viewer' }, titleBar, searchbar, selbar,
     h('div', { class: 'viewer-body' }, reader, tocPanel), pageInd, tocScrim, playerbar);
   main.replaceChildren(viewer);
+  // 번역 펼침·메모 표시 등 본문이 바뀌거나 글꼴이 늦게 로드되면 쪽을 다시 나눈다(지금 보던 줄 유지).
+  const repaginate = () => { pagesDirty = true; if (paged) showPage(pageAt(reader.scrollTop)); };
+  const mo = new MutationObserver(() => { pagesDirty = true; queueMicrotask(() => { if (paged && pagesDirty) repaginate(); }); });
+  mo.observe(reader, { childList: true, subtree: true, characterData: true });
+  document.fonts?.ready.then(() => { if (reader.isConnected) repaginate(); });
   paintNotes();
   applyDisplay();
   paint();
   layout();
   if (current > 0) {
     quietScroll();
-    if (paged) { const r = spans[current].getBoundingClientRect(), rr = reader.getBoundingClientRect(); reader.scrollTop += r.top - rr.top - 8; paintPage(); }
+    if (paged) showElement(spans[current]);
     else spans[current].scrollIntoView({ block: 'center' });
   }
   if (focusSid && indexOf.has(focusSid)) { spans[current].classList.add('flash'); spans[current].focus({ preventScroll: true }); }
 
   return () => {
+    mo.disconnect();
+    flipDone?.();
     document.removeEventListener('keydown', onKey);
     removeEventListener('scroll', onScroll);
     removeEventListener('resize', layout);

@@ -798,6 +798,15 @@ try {
   if (!(await page.getByRole('button', { name: '이전 쪽' }).isDisabled())) fail('VWR-001: 첫 쪽 이전 버튼 활성');
   await page.getByRole('button', { name: '다음 쪽' }).click();
   await page.locator('.page-no', { hasText: /^2\// }).waitFor();
+  // 쪽 경계는 줄 단위: 보이는 영역(clip-path 아래쪽 제외)에 걸쳐 잘린 줄이 없어야 한다. 넘김 효과(.page-flip)는 끝나면 제거된다.
+  await page.locator('.page-flip').waitFor({ state: 'detached' });
+  const cutLines = await page.locator('.reader').evaluate((r) => {
+    const rr = r.getBoundingClientRect(); const m = /inset\(0px 0px ([\d.]+)px/.exec(r.style.clipPath);
+    const bottom = rr.bottom - (m ? +m[1] : 0); let n = 0;
+    for (const el of r.querySelectorAll('.s, .rh, .pno')) for (const b of el.getClientRects()) if (b.bottom > rr.top + 0.5 && b.top < bottom - 0.5 && (b.top < rr.top - 0.5 || b.bottom > bottom + 0.5)) n++;
+    return n;
+  });
+  if (cutLines) fail('VWR-001: 쪽 경계에서 잘린 줄 ' + cutLines);
   await page.getByRole('button', { name: '이전 쪽' }).click();
   await page.locator('.page-no', { hasText: /^1\// }).waitFor();
   const rbox = await page.locator('.reader').boundingBox();
