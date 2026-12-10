@@ -76,3 +76,45 @@ export function parseWav(bytes) {
   }
   return null;
 }
+
+/** 말소리 구간 찾기 설정: 20ms 프레임, 1초 넘는 쉼에서 나눈다, 앞뒤 0.3초 여유. */
+const FRAME = 320;
+const SPLIT_GAP_FRAMES = 50;
+const PAD = 4800;
+const MIN_VOICED_FRAMES = 8;
+const MIN_SPEECH_RMS = 0.004;
+
+/**
+ * 녹음에서 말소리 구간만 잘라 낸다(기기 내 인식 전처리).
+ * Moonshine은 앞에 몇 초 넘는 무음이 있으면 바로 종료 토큰을 내 빈 결과가 되므로(실측: 앞 무음 5초 → 빈 결과),
+ * 앞뒤 무음을 잘라 내고 1초 넘게 쉰 곳에서 나눠 구간마다 인식한다.
+ * 처리 로직: 20ms 프레임 RMS → 잡음 바닥(하위 20%)과 말소리 크기(상위 5%)로 문턱값을 정한다(말소리의 절반 이하)
+ * → 문턱을 넘는 프레임을 1초 미만 간격끼리 묶는다 → 0.16초 미만 구간(딸깍 소리)은 버린다 → 앞뒤 0.3초를 붙인다.
+ * @param {Float32Array} pcm 16kHz 모노
+ * @returns {Float32Array[]} 말소리 구간(없으면 빈 배열)
+ */
+export function speechSegments(pcm) {
+  const n = Math.floor(pcm.length / FRAME);
+  if (!n) return [];
+  const rms = new Float32Array(n);
+  for (let f = 0; f < n; f++) {
+    let s = 0;
+    for (let i = f * FRAME, e = i + FRAME; i < e; i++) s += pcm[i] * pcm[i];
+    rms[f] = Math.sqrt(s / FRAME);
+  }
+  const sorted = Float32Array.from(rms).sort();
+  const noise = sorted[Math.floor(n * 0.2)];
+  const loud = sorted[Math.min(n - 1, Math.floor(n * 0.95))];
+  if (loud < MIN_SPEECH_RMS) return []; // 가장 큰 부분도 잡음 수준이면 말소리 없음
+  // 쉼 없이 말만 담긴 짧은 녹음은 잡음 바닥 = 말소리 크기이므로 문턱이 말소리의 절반을 넘지 않게 한다.
+  const thr = Math.min(Math.max(0.002, noise * 3, noise + (loud - noise) * 0.1), loud * 0.5);
+  /** @type {[number, number, number][]} [시작 프레임, 끝 프레임(제외), 말소리 프레임 수] */
+  const runs = [];
+  for (let f = 0; f < n; f++) {
+    if (rms[f] <= thr) continue;
+    const last = runs[runs.length - 1];
+    if (last && f - last[1] < SPLIT_GAP_FRAMES) { last[1] = f + 1; last[2]++; } else runs.push([f, f + 1, 1]);
+  }
+  return runs.filter((r) => r[2] >= MIN_VOICED_FRAMES)
+    .map(([a, b]) => pcm.subarray(Math.max(0, a * FRAME - PAD), Math.min(pcm.length, b * FRAME + PAD)));
+}

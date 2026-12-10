@@ -6,7 +6,7 @@
  */
 import { KeyedError } from '../../data/index.js';
 import { STT_TIMEOUT_MS } from './provider.js';
-import { toMono, resample, parseWav, STT_RATE } from './engine/audio16k.js';
+import { toMono, resample, parseWav, speechSegments, STT_RATE } from './engine/audio16k.js';
 import { listInstalledModels, readModelFile } from '../models/manager.js';
 import { findModel } from '../models/catalog.js';
 import { createRecorder } from '../recorder.js';
@@ -151,10 +151,20 @@ export function createDeviceSTT(deps = {}) {
       try {
         return await Promise.race([timeout, (async () => {
           const pcm = await decode(blob).catch((e) => { throw Object.assign(new KeyedError('error.stt.deviceFailed'), { cause: `decode: ${e?.message || e}` }); });
+          // 앞뒤 무음을 자르고 긴 쉼에서 나눠 구간마다 인식한다(앞 무음이 길면 Moonshine이 빈 결과를 낸다).
+          const segs = speechSegments(pcm);
+          if (!segs.length) return { text: '', confidence: null, note: `device: no speech (${(pcm.length / STT_RATE).toFixed(1)}s)` };
           await ensureModel(model.id);
-          const r = await call({ type: 'recognize', pcm });
-          stats.count++; stats.lastMs = r.ms;
-          return { text: r.text, confidence: null };
+          const texts = [];
+          let ms = 0;
+          for (const seg of segs) {
+            const r = await call({ type: 'recognize', pcm: seg });
+            ms += r.ms;
+            if (r.text.trim()) texts.push(r.text.trim());
+          }
+          stats.count++; stats.lastMs = ms;
+          const text = texts.join(' ');
+          return { text, confidence: null, note: text ? '' : `device: empty (${segs.length} seg)` };
         })()]);
       } catch (err) {
         // 시간 초과면 워커를 새로 띄운다(진행 중 계산을 멈출 수 없으므로).

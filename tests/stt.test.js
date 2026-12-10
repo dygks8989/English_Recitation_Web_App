@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { resample, toMono, parseWav } from '../src/audio/stt/engine/audio16k.js';
+import { resample, toMono, parseWav, speechSegments } from '../src/audio/stt/engine/audio16k.js';
 import { createTokenDecoder } from '../src/audio/stt/engine/tokenizer.js';
 import { createDeviceSTT, decodeTo16k } from '../src/audio/stt/device.js';
 import { pcmToWav } from '../src/audio/tts/wav.js';
@@ -52,7 +52,9 @@ function fakeWorker(log, { delay = 0, fail = false } = {}) {
   };
 }
 const deps = (log, o) => ({ createWorker: fakeWorker(log, o), readModel: async () => ({ encoder: new Blob([]), decoder: new Blob([]), tokenizer: new Blob(['{}']), engine: {} }),
-  listInstalled: async () => [{ id: 'm' }], decode: async () => new Float32Array(16000) });
+  listInstalled: async () => [{ id: 'm' }], decode: async () => tone(1) });
+/** 말소리 대역: 초 단위 길이의 0.3 진폭 사인파. */
+function tone(sec, amp = 0.3) { return Float32Array.from({ length: Math.round(sec * 16000) }, (_, i) => amp * Math.sin(i / 8)); }
 
 test('ITF-006 ①②: 모델이 없으면 사용 불가, 있으면 file 방식으로 인식(외부 전송 없음 표시)', async () => {
   const none = createDeviceSTT({ listInstalled: async () => [] });
@@ -64,7 +66,7 @@ test('ITF-006 ①②: 모델이 없으면 사용 불가, 있으면 file 방식�
   assert.equal(p.isAvailable(), true);
   assert.equal(p.mode, 'file');
   assert.equal(p.external, false);
-  assert.deepEqual(await p.recognize(new Blob([])), { text: 'hello 16000', confidence: null });
+  assert.deepEqual(await p.recognize(new Blob([])), { text: 'hello 16000', confidence: null, note: '' });
   await p.recognize(new Blob([]));
   assert.deepEqual(log, ['load', 'recognize', 'recognize'], '모델은 한 번만 적재');
 });
@@ -98,4 +100,31 @@ test('ITF-006: listen() 대응 — 녹음 후 stop()에서 인식', async () => 
   const denied = createDeviceSTT({ ...deps(log), createRecorder: () => ({ ...rec, start: async () => { throw Object.assign(new Error('d'), { key: 'error.mic.denied' }); } }) });
   await denied.refresh();
   await assert.rejects(denied.listen({ locale: 'en-US' }).stop(), (e) => e.key === 'error.mic.denied');
+});
+
+test('ITF-006: 기기 내 인식 전처리 — 앞뒤 무음 제거·긴 쉼에서 나눔·무음만이면 빈 결과', async () => {
+  const cat = (...a) => { const o = new Float32Array(a.reduce((n, x) => n + x.length, 0)); let k = 0; for (const x of a) { o.set(x, k); k += x.length; } return o; };
+  const noise = (sec) => Float32Array.from({ length: sec * 16000 }, () => (Math.random() * 2 - 1) * 0.005);
+  // 앞 6초 무음(Moonshine이 빈 결과를 내던 조건) → 말소리 2초 + 앞뒤 0.3초만 남는다
+  const one = speechSegments(cat(noise(6), tone(2), noise(3)));
+  assert.equal(one.length, 1);
+  assert.ok(Math.abs(one[0].length / 16000 - 2.6) < 0.05, `구간 길이 ${one[0].length / 16000}`);
+  // 1초 넘는 쉼 → 두 구간, 짧은 쉼(0.5초)은 한 구간
+  assert.equal(speechSegments(cat(tone(1.5), noise(2), tone(1.5))).length, 2);
+  assert.equal(speechSegments(cat(tone(1.5), noise(0.5), tone(1.5))).length, 1);
+  // 쉼 없이 말만 있는 녹음도 통째로 남는다
+  assert.equal(speechSegments(tone(1.2))[0].length, tone(1.2).length);
+  // 무음(잡음)만 · 딸깍 소리(0.1초)만이면 구간 없음
+  assert.equal(speechSegments(noise(4)).length, 0);
+  assert.equal(speechSegments(cat(noise(2), tone(0.1), noise(2))).length, 0);
+  // 공급자: 구간마다 인식해 이어 붙이고, 말소리가 없으면 워커를 부르지 않고 원인을 남긴다
+  const log = [];
+  const p = createDeviceSTT({ ...deps(log), decode: async () => cat(noise(6), tone(1), noise(2), tone(1)) });
+  await p.refresh();
+  assert.equal((await p.recognize(new Blob([]))).text, 'hello 25600 hello 20800');
+  const quiet = createDeviceSTT({ ...deps(log), decode: async () => noise(3) });
+  await quiet.refresh();
+  const r = await quiet.recognize(new Blob([]));
+  assert.equal(r.text, '');
+  assert.match(r.note, /^device: no speech/);
 });
