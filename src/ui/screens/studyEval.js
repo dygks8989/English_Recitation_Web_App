@@ -56,14 +56,23 @@ export function renderDiff(res, kind) {
       h('span', { 'aria-hidden': 'true' }, MARK[op.type]), show,
       h('span', { class: 'visually-hidden' }, ` (${label(op.type)})`));
   };
-  const join = (els) => els.filter(Boolean).flatMap((e, i) => (i ? [' ', e] : [e]));
-  const refEl = h('p', { class: 'diff-line', lang: 'en' }, join(res.ref.map((tok, i) => {
-    const op = refOp.get(i);
-    return word(tok, op && op.type !== 'extra' ? op : null, tok.raw || tok.key);
-  })));
-  const hypEl = h('p', { class: 'diff-line hyp', lang: 'en' }, res.hyp.length
-    ? join(res.hyp.map((tok, j) => word(tok, hypOp.get(j)?.type === 'miss' ? null : hypOp.get(j), tok.raw)))
-    : h('span', { class: 'muted' }, t('eval.emptyInput')));
+  // 원문·입력을 단어 단위로 맞춰 위아래로 놓는다(같은 칸끼리 함께 줄바꿈 → 두 줄의 줄바꿈 위치가 항상 같다).
+  // ops는 정렬 순서이므로 차례로 칸을 만들고, 누락 바로 뒤의 추가는 한 칸(바뀐 단어)으로 묶는다.
+  const cols = [];
+  for (const o of res.ops) {
+    const prev = cols[cols.length - 1];
+    if (o.h != null && o.r == null && prev && prev.h == null && prev.r != null && prev.op.type === 'miss' && o.type === 'extra') { prev.h = o.h; prev.hop = o; continue; }
+    cols.push({ r: o.r ?? null, h: o.h ?? null, op: o, hop: o });
+  }
+  const cell = (tok, op) => (tok ? word(tok, op, tok.raw || tok.key) : null) || h('span', { class: 'al-empty', 'aria-hidden': 'true' }, '\u00a0');
+  const rows = h('div', { class: 'diff-al', lang: 'en' },
+    h('span', { class: 'al al-head', 'aria-hidden': 'true' }, h('span', { class: 'al-r' }, t('eval.reference')), h('span', { class: 'al-h' }, t(kind === 'speak' ? 'eval.recognized' : 'eval.yourInput'))),
+    cols.map((c) => h('span', { class: 'al' },
+      h('span', { class: 'al-r' }, cell(c.r != null ? res.ref[c.r] : null, c.op.type === 'extra' ? null : c.op)),
+      h('span', { class: 'al-h' }, cell(c.h != null ? res.hyp[c.h] : null, c.hop.type === 'miss' ? null : c.hop)))));
+  // 화면 읽기 프로그램용: 원문·입력 각각 한 줄
+  const plain = (toks) => toks.map((x) => x.raw || x.key).join(' ');
+  const refEl = rows;
   const focus = (k) => {
     const box = refEl.closest('.diff') || refEl.parentElement;
     box?.querySelectorAll('.w.hl').forEach((x) => x.classList.remove('hl'));
@@ -76,8 +85,8 @@ export function renderDiff(res, kind) {
     h('li', null, h('button', { class: `err-item w-${it.type}`, onClick: () => focus(k) },
       h('span', { 'aria-hidden': 'true' }, MARK[it.type]), ` ${label(it.type)} · `, h('span', { lang: 'en' }, it.word))))) : null;
   return h('div', { class: 'diff' },
-    h('div', { class: 'diff-row' }, h('div', { class: 'diff-label' }, t('eval.reference')), refEl),
-    h('div', { class: 'diff-row' }, h('div', { class: 'diff-label' }, t(kind === 'speak' ? 'eval.recognized' : 'eval.yourInput')), hypEl),
+    h('p', { class: 'visually-hidden', lang: 'en' }, `${t('eval.reference')}: ${plain(res.ref)}. ${t(kind === 'speak' ? 'eval.recognized' : 'eval.yourInput')}: ${res.hyp.length ? plain(res.hyp) : t('eval.emptyInput')}.`),
+    res.hyp.length ? rows : h('div', { class: 'diff-al' }, rows, h('p', { class: 'muted small', style: 'margin: 0; width: 100%' }, t('eval.emptyInput'))),
     list);
 }
 
@@ -143,8 +152,9 @@ export function mountEval(p) {
     onPick: (pick) => openDictionaryForPick(pick, { sentenceId: pick.el.dataset.sid }),
   });
   /** 결과 아래 원문(단어 검색 대상). */
-  const lookupCard = (sentences) => h('section', { class: 'card result-card lookup-card', 'aria-labelledby': 'res-orig' },
-    h('h2', { id: 'res-orig', class: 'result-label' }, t('eval.originalLookup')),
+  // 원문은 위 비교에 이미 있으므로 접어 두고, 단어를 찾을 때만 펼친다.
+  const lookupCard = (sentences) => h('details', { class: 'card result-card lookup-card' },
+    h('summary', { class: 'result-label' }, t('eval.originalLookup')),
     sentences.map((s) => h('p', { class: 'lookup-s', lang: 'en', dataset: { sid: s.id } }, s.text)),
     h('p', { class: 'small muted', style: 'margin: 0' }, t('eval.lookupHint')));
 
@@ -399,15 +409,15 @@ export function mountEval(p) {
         return [h('strong', null, words[0]), ' ', h('span', { class: 'blank', 'aria-label': t('eval.restHidden') }, words.slice(1).map((w) => '_'.repeat(Math.min(w.length, 8))).join(' ')), ' '];
       }));
     } else body = h('p', { class: 'muted', style: 'margin: 0' }, t(kind === 'speak' ? 'eval.speakPrompt' : 'eval.writePrompt'));
-    const listenOnce = kind === 'speak' && settings.hints.listenOnce;
+    // 편집에서 정한 단서만 준다: 음성 1회 듣기(hints.listenOnce), 원문 보기(showText = 원문 보기 허용).
+    const listenOnce = settings.hints.listenOnce;
     return h('section', { class: 'study-text eval-cue', 'aria-label': t('study.text') },
       h('div', { class: 'small muted' }, range, ' · ', st.practice ? t('eval.practiceMode') : t(kind === 'speak' ? 'eval.speakHint' : 'eval.writeHint')),
       body,
       h('div', { class: 'cue-actions' },
-        kind === 'write' ? h('button', { class: 'btn', onClick: playTargets }, icon('play', 18), t('eval.listen'), playCount ? ` (${playCount})` : '') : null,
         listenOnce ? h('button', { class: 'btn', disabled: listenUsed, onClick: () => { listenUsed = true; playTargets(); } }, icon('play', 18), t(listenUsed ? 'eval.listenUsed' : 'eval.listenOnce')) : null,
-        h('button', { class: 'btn', 'aria-pressed': String(peeking), onClick: () => { p.onActivity(); peeking = !peeking; if (peeking) peekCount = p.onPeek(); paint(); } },
-          icon('eye', 18), t(peeking ? 'study.hide' : 'study.peek'), peekCount ? ` (${peekCount})` : '')));
+        settings.showText ? h('button', { class: 'btn', 'aria-pressed': String(peeking), onClick: () => { p.onActivity(); peeking = !peeking; if (peeking) peekCount = p.onPeek(); paint(); } },
+          icon('eye', 18), t(peeking ? 'study.hide' : 'study.peek'), peekCount ? ` (${peekCount})` : '') : null));
   }
 
   function blankCue() {

@@ -30,7 +30,9 @@ export const SUGGEST_MAX_DISTANCE = 2;
 export const SUGGEST_MAX = 5;
 /** 구 검색 단어 수(SRS-DIC-008). */
 export const PHRASE_MIN = 2;
-export const PHRASE_MAX = 5;
+export const PHRASE_MAX = 20;
+/** 숙어 대조 창의 최대 단어 수(숙어·구동사는 이보다 길지 않다). */
+const IDIOM_SPAN_MAX = 8;
 
 /**
  * 편집 거리(레벤슈타인). max를 넘으면 max + 1을 돌려 일찍 끝낸다.
@@ -235,7 +237,7 @@ export function createDictionaryService(deps) {
   }
 
   /**
-   * 구 검색(2~5단어).
+   * 구 검색(2~20단어).
    * @param {string[]} words 원문 단어
    * @param {{ signal?: AbortSignal, categories?: string[], tags?: (string | null)[] }} [opt] tags: 단어별 문장 속 품사 태그(직역·단어별 뜻)
    * @returns {Promise<PhraseResult>}
@@ -249,7 +251,7 @@ export function createDictionaryService(deps) {
     const whole = matchIdiom(ws);
     if (whole) { res.idiom = await bundled.lookup(whole); return res; }
     // 구간 안 가장 긴 숙어(길이 내림차순, 같은 길이면 앞쪽)
-    outer: for (let len = ws.length - 1; len >= PHRASE_MIN; len--) {
+    outer: for (let len = Math.min(ws.length - 1, IDIOM_SPAN_MAX); len >= PHRASE_MIN; len--) {
       for (let s = 0; s + len <= ws.length; s++) {
         const k = matchIdiom(ws.slice(s, s + len));
         if (k) { const e = await bundled.lookup(k); if (e) { res.inner = { entry: e, start: s, end: s + len }; break outer; } }
@@ -277,7 +279,7 @@ export function createDictionaryService(deps) {
       const spans = [];
       for (let s = 0; s < ws.length - 1;) {
         let found = null;
-        for (let len = Math.min(PHRASE_MAX, ws.length - s); len >= PHRASE_MIN && !found; len--) {
+        for (let len = Math.min(IDIOM_SPAN_MAX, ws.length - s); len >= PHRASE_MIN && !found; len--) {
           const k = len === ws.length ? null : matchIdiom(ws.slice(s, s + len));
           const e = k ? await bundled.lookup(k) : null;
           const meaning = firstMeaning(e?.senses.find((x) => x.ko)?.ko);

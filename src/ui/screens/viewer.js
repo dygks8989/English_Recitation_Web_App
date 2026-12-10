@@ -10,6 +10,7 @@
  * 마우스 단일 클릭의 선택·문장 메뉴는 더블클릭과 구분하려고 260ms 늦게 처리한다.
  */
 import { h } from '../../core/dom.js';
+import { trackOverlay } from '../../core/router.js';
 import { t } from '../../core/i18n.js';
 import { loadDocument, getPackageByDocument, saveReadingPosition, structure, searchSentences, QUERY_MAX,
   updateDocumentInfo, LIMITS, listNotes, updateNotes, HIGHLIGHT_COLORS, NOTE_MAX } from '../../document/index.js';
@@ -17,13 +18,13 @@ import { Player, getTTSProvider, bindMediaSession, normalizeRepeat, REPEAT_LIMIT
 import { AutoSaver, getSetting, setSetting, listAllCategories, categoryMap } from '../../data/index.js';
 import { appBar } from '../components/shell.js';
 import { icon } from '../components/icons.js';
-import { openSheet, toast, confirmDialog } from '../components/feedback.js';
+import { openSheet, toast, confirmDialog, copyText } from '../components/feedback.js';
 import { setViewerSelection } from '../selection.js';
 import { openRecitationEntry } from './recitationEntry.js';
 import { openMp3Dialog } from '../components/mp3Ui.js';
 import { attachWordPicker } from '../components/wordPick.js';
 import { openDictionaryForPick, openWordChooser } from '../components/dictPopup.js';
-import { wordTokens, getTranslator, userTermsIn, TRANSLATE_MAX_TEXTS } from '../../words/index.js';
+import { wordTokens, getTranslator, TRANSLATE_MAX_TEXTS } from '../../words/index.js';
 import { categoryPicker, categoryNames } from '../components/categoryUi.js';
 
 const { chapterLabel } = structure;
@@ -89,7 +90,9 @@ export async function renderViewer(main, documentId, focusSid) {
         spans[i] = el;
         // 구조 편집의 문장 앞 간격(1 줄바꿈, 2 빈 줄)
         const gap = k > 0 ? s.gap_before || 0 : 0;
-        return [...(gap ? [h('br', { class: 'gap' }), gap === 2 ? h('span', { class: 'gap-blank', 'aria-hidden': 'true' }) : null].filter(Boolean) : []), el, ' '];
+        const lead = gap ? [h('br', { class: 'gap' }), gap === 2 ? h('span', { class: 'gap-blank', 'aria-hidden': 'true' }) : null].filter(Boolean) : [];
+        if (s.indent) lead.push(h('span', { class: 's-indent', 'aria-hidden': 'true' })); // 문장별 들여쓰기
+        return [...lead, el, ' '];
       })),
     ]));
 
@@ -141,9 +144,12 @@ export async function renderViewer(main, documentId, focusSid) {
       media.update({ state, item, round, rounds, artist: doc.author || doc.title });
       // 반복 회차 표시(AUD-009 ②): 반복 중일 때만 "반복 3/10", 무한이면 "반복 3/∞"
       roundText.textContent = state !== 'idle' && rounds !== 1 ? t('player.round', { round, rounds: rounds === 0 ? '∞' : rounds }) : '';
-      playingIdx = item ? indexOf.get(item.id) : null;
-      if (playingIdx !== null) setCurrent(playingIdx, getSetting('viewer.autoScroll'));
       const playing = state === 'playing';
+      const at = item ? indexOf.get(item.id) : null;
+      if (at != null && at !== playingIdx) setCurrent(at, getSetting('viewer.autoScroll'));
+      playingIdx = at;
+      // 읽는 동안에만 글자 색으로 표시한다(일시 정지·정지 시 표시 없음).
+      reader.classList.toggle('reading', playing);
       playIcon.replaceChildren(icon(playing ? 'pause' : 'play', 26));
       playBtn.setAttribute('aria-label', t(playing ? 'player.pause' : 'player.play'));
       paint();
@@ -185,6 +191,9 @@ export async function renderViewer(main, documentId, focusSid) {
       el.classList.toggle('now', i === playingIdx);
     });
     selbar.hidden = selection.size === 0;
+    // 선택 중에는 기기 뒤로 가기 = 선택 해제
+    if (selection.size && !selUntrack) selUntrack = trackOverlay(clearSelection);
+    else if (!selection.size && selUntrack) { selUntrack(); selUntrack = null; }
     selText.textContent = String(selection.size);
     selText.setAttribute('aria-label', t('viewer.selected', { count: selection.size }));
     trBtn.setAttribute('aria-pressed', String(selection.size > 0 && [...selection].every((i) => trEls.has(i))));
@@ -214,12 +223,18 @@ export async function renderViewer(main, documentId, focusSid) {
     openMp3Dialog({ title: doc.title, documentId, sentences: idxs.map((k) => ({ id: sentences[k].id, text: sentences[k].text, seq: k + 1 })) });
   }
 
+  /** @type {(() => void) | null} */
+  let selUntrack = null;
+  let menuUntrack = () => {};
+  let tocUntrack = () => {};
+  let searchUntrack = () => {};
   function clearSelection() { selection = new Set(); anchor = null; closeSelMore(); paint(); }
 
   // ---------- 선택 막대 더보기(작은 메뉴, 화면을 덮지 않음) ----------
   let selMenu = null;
   function closeSelMore() {
     if (!selMenu) return;
+    menuUntrack();
     selMenu.remove(); selMenu = null;
     moreSelBtn.setAttribute('aria-expanded', 'false');
     hlBtn.setAttribute('aria-expanded', 'false');
@@ -269,6 +284,7 @@ export async function renderViewer(main, documentId, focusSid) {
     selbar.append(selMenu);
     hlBtn.setAttribute('aria-expanded', 'true');
     document.addEventListener('pointerdown', onMenuOutside, true);
+    menuUntrack = trackOverlay(closeSelMore);
     /** @type {HTMLElement} */ (selMenu.querySelector('button'))?.focus();
   }
   /** 메모 쓰기·고치기. 비우고 저장하면 메모를 지운다. */
@@ -312,6 +328,7 @@ export async function renderViewer(main, documentId, focusSid) {
     const item = (name, key, onClick, disabled = false) => h('button', { class: 'menu-item', role: 'menuitem', disabled,
       onClick: () => { closeSelMore(); onClick(); } }, icon(name, 20), t(key));
     selMenu = h('div', { class: 'sel-menu', role: 'menu', 'aria-label': t('viewer.selMore') },
+      item('copy', 'common.copy', () => { copyText(idxs.map((k) => sentences[k].text).join(' ')); }),
       item('next', 'viewer.playFromHere', () => { const from = first; clearSelection(); playItems(sentences.map((_, k) => k).slice(from)); }),
       item('download', 'mp3.title', () => makeMp3(sortedSelection())),
       item('range', 'viewer.fillRange', () => { selectRange(idxs[0], idxs.at(-1)); paint(); }, !gaps),
@@ -319,6 +336,7 @@ export async function renderViewer(main, documentId, focusSid) {
     selbar.append(selMenu);
     moreSelBtn.setAttribute('aria-expanded', 'true');
     document.addEventListener('pointerdown', onMenuOutside, true);
+    menuUntrack = trackOverlay(closeSelMore);
     /** @type {HTMLElement} */ (selMenu.querySelector('button:not([disabled])'))?.focus();
   }
 
@@ -344,15 +362,12 @@ export async function renderViewer(main, documentId, focusSid) {
       toast(t(r.error === 'quota' ? 'translate.quota' : 'translate.unavailable'), 5000);
       return;
     }
-    const terms = await Promise.all(todo.map((i) => userTermsIn(sentences[i].text, pkg?.categories || []).catch(() => [])));
+    // 기계 번역은 내 사전 뜻을 반영하지 못하므로 번역문과 출처만 보인다(내 사전은 단어·구 검색에서 먼저 쓰인다).
     todo.forEach((i, k) => {
       const el = trEls.get(i);
       if (!el) return;
       el.removeAttribute('aria-busy');
-      // 사용자 사전 용어(SRS-DIC-009): 기계 번역이 다르게 옮겨도 내가 정한 뜻을 함께 보인다.
-      const mine = terms[k].length ? h('span', { class: 's-tr-terms' }, h('span', { class: 's-tr-terms-h' }, t('udict.inSentence')),
-        terms[k].map(({ entry }, n) => [n ? ' · ' : ' ', h('b', { lang: 'en' }, entry.term), ` ${entry.meaning}`])) : null;
-      el.replaceChildren(h('span', { class: 's-tr-text' }, r.texts[k]), ' ', h('span', { class: 's-tr-src' }, t(`translate.provider.${r.provider}`)), mine);
+      el.replaceChildren(h('span', { class: 's-tr-text' }, r.texts[k]), ' ', h('span', { class: 's-tr-src' }, t(`translate.provider.${r.provider}`)));
     });
   }
 
@@ -566,9 +581,10 @@ export async function renderViewer(main, documentId, focusSid) {
     tocOpen = true; tocPanel.hidden = false; tocScrim.hidden = wideToc();
     viewer.classList.add('toc-on');
     paintToc();
+    if (!wideToc()) tocUntrack = trackOverlay(closeToc);
     (tocPanel.querySelector('[aria-current]') || tocPanel.querySelector('button'))?.focus();
   }
-  function closeToc() { tocOpen = false; tocPanel.hidden = true; tocScrim.hidden = true; viewer.classList.remove('toc-on'); }
+  function closeToc() { tocUntrack(); tocUntrack = () => {}; tocOpen = false; tocPanel.hidden = true; tocScrim.hidden = true; viewer.classList.remove('toc-on'); }
 
   // ---------- 문서 내 검색(SRS-VWR-008) ----------
   let hits = [];
@@ -634,8 +650,8 @@ export async function renderViewer(main, documentId, focusSid) {
     sCount.textContent = t('viewer.searchAt', { k: hitAt + 1, n: hits.length });
     paint();
   }
-  function openSearch() { searchbar.hidden = false; sInput.focus(); sInput.select(); layout(); }
-  function closeSearch() { searchbar.hidden = true; sInput.value = ''; hits = []; paintHits(); sCount.textContent = ''; layout(); spans[current]?.focus({ preventScroll: true }); }
+  function openSearch() { if (searchbar.hidden) searchUntrack = trackOverlay(closeSearch); searchbar.hidden = false; sInput.focus(); sInput.select(); layout(); }
+  function closeSearch() { searchUntrack(); searchUntrack = () => {}; searchbar.hidden = true; sInput.value = ''; hits = []; paintHits(); sCount.textContent = ''; layout(); spans[current]?.focus({ preventScroll: true }); }
 
   // ---------- 스크롤/페이지 모드(SRS-VWR-001)·현재 위치(SRS-VWR-009) ----------
   let paged = getSetting('viewer.mode') === 'page';
@@ -672,13 +688,14 @@ export async function renderViewer(main, documentId, focusSid) {
     const base = reader.scrollTop - rr.top;
     const bands = [];
     for (const el of reader.querySelectorAll('.s, .rh, .pno, .s-tr, .note-mark')) {
-      for (const r of el.getClientRects()) if (r.height > 0) bands.push([r.top + base, r.bottom + base]);
+      const head = el.classList.contains('rh');
+      for (const r of el.getClientRects()) if (r.height > 0) bands.push([r.top + base, r.bottom + base, head]);
     }
     bands.sort((a, b) => a[0] - b[0]);
     const lines = [];
     for (const b of bands) {
       const last = lines[lines.length - 1];
-      if (last && b[0] < last[1] - 1) last[1] = Math.max(last[1], b[1]); else lines.push([b[0], b[1]]);
+      if (last && b[0] < last[1] - 1) { last[1] = Math.max(last[1], b[1]); last.head ||= b[2]; } else lines.push(Object.assign([b[0], b[1]], { head: b[2] }));
     }
     pages = [];
     let start = 0;
@@ -687,7 +704,8 @@ export async function renderViewer(main, documentId, focusSid) {
       const limit = start + H;
       let end = start;
       let j = i;
-      while (j < lines.length && lines[j][1] <= limit) { end = lines[j][1]; j++; }
+      // 장·절 제목은 책처럼 새 쪽에서 시작한다(바로 위가 제목이면 함께 둔다) → 목차로 가면 제목이 쪽 맨 위.
+      while (j < lines.length && lines[j][1] <= limit && !(j > i && lines[j].head && !lines[j - 1].head)) { end = lines[j][1]; j++; }
       if (j === i) { end = limit; j++; } // 한 줄이 쪽보다 높으면(큰 글자) 잘라서라도 넘긴다
       pages.push({ start, end: Math.min(limit, end + 4) });
       if (j >= lines.length) break;
@@ -881,7 +899,8 @@ export async function renderViewer(main, documentId, focusSid) {
     if (paged) layout();
   }
   function openDisplay() {
-    const close = () => { scrim.remove(); document.removeEventListener('keydown', onEsc, true); };
+    let untrack = () => {};
+    const close = () => { if (!scrim.isConnected) return; untrack(); scrim.remove(); document.removeEventListener('keydown', onEsc, true); };
     const onEsc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
     const set = async (key, val) => { const p = setSetting(key, val); applyDisplay(); paintSheet(); await p; };
     const stepper = (key, label, [min, max, step], fmt) => {
@@ -912,6 +931,7 @@ export async function renderViewer(main, documentId, focusSid) {
       h('h2', null, t('viewer.display')), body, h('button', { class: 'sheet-item muted', onClick: close }, t('common.close')));
     const scrim = h('div', { class: 'sheet-scrim light', onClick: (e) => { if (e.target === scrim) close(); } }, sheet);
     document.body.append(scrim);
+    untrack = trackOverlay(close);
     document.addEventListener('keydown', onEsc, true);
     sheet.querySelector('button')?.focus();
   }

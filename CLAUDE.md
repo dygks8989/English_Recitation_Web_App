@@ -30,7 +30,7 @@
 - DB 스키마 변경: `src/data/db.js`의 `DB_VERSION`을 올리고 `upgrade()`에 `if (to(N))` 분기를 추가한다(기존 분기 수정 금지). 목표 버전까지만 올리는 구조라 복원이 이전 버전 백업을 그 버전 임시 DB에서 마이그레이션한다.
 - 백업·복원: `data/backup.js`(.rbak = `manifest.json` + `db/<저장소>/NNNN.json` + `files/<OPFS 경로>`), ZIP 쓰기·Blob 읽기·SEC-006 한도는 `data/zip.js`(문서 ZIP 리더도 같은 한도), 압축·해시는 `zipWorker.js`. 새 저장소는 자동 포함되므로 기기별 저장소는 `BACKUP_EXCLUDED_STORES`에 넣고, 비밀 설정(API 키)은 `isSecretSetting`에 걸리는 이름(`api.`/`secret.` 그룹, `...Key`)으로 짓는다.
 - 여러 번 await한 뒤 그리는 화면은 `core/router.js`의 `renderTicket()`으로 주소가 그대로인지 확인하고 그린다(늦게 끝난 화면이 새 화면을 덮어쓰지 않게).
-- 뒤로 가기: 앱 바 `back`과 학습 닫기·목록으로 링크는 `data-back`(라우터가 `goBack`: 앞 기록이 목적지면 `history.back()`, 아니면 교체), 다시 하기는 `data-replace`. 작업 완료 후 이동(저장·등록 완료)은 `goBack`/`replaceTo`로 해서 끝난 화면이 기록에 남지 않게 한다. `navigate`는 새 화면으로 나아갈 때만.
+- 뒤로 가기: 앱 바 `back`과 학습 닫기·목록으로 링크는 `data-back`(라우터가 `goBack`: 앞 기록이 목적지면 `history.back()`, 아니면 교체), 다시 하기는 `data-replace`. 작업 완료 후 이동(저장·등록 완료)은 `goBack`/`replaceTo`로 해서 끝난 화면이 기록에 남지 않게 한다. `navigate`는 새 화면으로 나아갈 때만. 시트·대화상자·패널·선택처럼 화면 위에 여는 것은 `trackOverlay(close)`로 등록해 기기 뒤로 가기가 그것만 닫게 하고, 스스로 닫힐 때 돌려받은 함수를 부른다(`history.scrollRestoration = 'manual'`).
 - 편집 화면의 저장은 `AutoSaver`(1초 디바운스, 최대 5초, 이탈·백그라운드 시 즉시)를 쓴다. 미저장 이탈 확인은 `core/router.js`의 `setLeaveGuard`.
 - 콘텐츠 초안/완료: 완료본 편집은 편집본(`draft_of`)에 자동 저장하고 "저장" 때 완료본 ID로 덮어쓴다(단계는 `source_step_id`로 원래 ID 유지 → 진도·이력 연결 보존). 쓰기는 `learning/store.js`의 한 트랜잭션으로만.
 - 단계 유형의 흐름(원문 표시·대기·자동 진행·평가)은 `learning/stepTypes.js` 데이터로 정의한다. 실행 로직은 ①~⑤ `StepRunner`(시계·음성 주입), 평가형 ⑥⑦⑧⑨ `EvalSession`(+화면 `ui/screens/studyEval.js`). 텍스트 비교·일치율은 `learning/compare.js` 하나로 쓰기·말하기·퀴즈가 공유한다.
@@ -61,7 +61,7 @@
 
 ## 문서
 - SSRS 원문: `docs/ssrs/SSRS_v1.1.txt`(수정 금지, 필요한 ID만 grep). 추적용 ID 목록: `docs/srs_src/ssrs_ids.txt`.
-- SRS: `docs/SRS_영어발음암송학습웹앱_v1.14.docx`는 생성 산출물이므로 직접 편집 금지. 원본은 `docs/srs_src/reqs_1~4.txt`(DSL)와 `build_srs.js`(1~3장·5장 이후 표·부록).
+- SRS: `docs/SRS_영어발음암송학습웹앱_v1.15.docx`는 생성 산출물이므로 직접 편집 금지. 원본은 `docs/srs_src/reqs_1~4.txt`(DSL)와 `build_srs.js`(1~3장·5장 이후 표·부록).
   - DSL 한 줄: `ID | 명칭 | 상세 | 합격기준(①②…) | 검증(T/A/I/D) | 상위 SSRS ID(쉼표) | [우선순위]`. 절 헤더는 `## 4.x 제목 (SRS-XXX)`, `@ 우선순위`는 기본 우선순위. 본문에 `|` 사용 금지.
   - 빌드 시 ID 중복, 상위 ID 존재, SSRS 전 항목 추적을 검증한다(실패 시 빌드 중단).
 - UI 시안: claude.ai 디자인 캔버스 https://claude.ai/artifact/E45aToYNUuV65nnXkkDNeg (저장소 밖. 화면을 추가·변경하면 함께 갱신).

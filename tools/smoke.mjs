@@ -2,7 +2,7 @@
 // → 암송 콘텐츠 편집·학습(S2) → 쓰기·말하기 암송 평가(S3, 가짜 마이크·가짜 음성 인식)
 // → 빈칸 채우기 단계(⑨)·퀴즈 자동 생성 → 풀이 → 결과(S4)
 // → 파일 등록(S5: DOCX·PDF·HWPX·미지원 형식, 미리보기 선택, 중복 확인, 공유 수신)
-// → 사전·숙어 검색(S6: 더블클릭·끌기·문장 메뉴, 온라인 사전은 가짜 응답) → 단어장·레이블(S6)
+// → 사전·숙어 검색(S6: 더블클릭·끌기·문장 메뉴, 온라인 사전은 가짜 응답) → 즐겨찾는 단어·레이블(S6)
 // → 기기 내 TTS·STT(S7: 실제 Piper·Moonshine 모델. Hugging Face 요청은 .cache/piper의 파일로 응답, 없으면 한 번 내려받아 둔다)
 // → 통계·복습 → 백업·복원(S7 ④: 왕복 일치, 손상·위조 백업 거부, 백업 알림).
 // 사용: node tools/smoke.mjs [스크린샷 폴더]
@@ -286,7 +286,9 @@ try {
   await page.getByText('완료', { exact: true }).waitFor();
   await page.screenshot({ path: `${OUT}/09-content-list.png` });
 
-  // 학습 모드 → 처음부터 → 2단계(원문 숨김) 확인 → 3단계 진입
+  // 학습 모드 → 처음부터 → 2단계(원문 숨김) 확인 → 3단계 진입. 단계 자동 진행은 기본 꺼짐(LRN-007) → 이 시험에서만 켠다.
+  if (await page.evaluate(() => import('/src/data/index.js').then((m) => m.getSetting('learning.autoNextStep')))) fail('LRN-007: 자동 진행 기본값이 켜짐');
+  await page.evaluate(() => import('/src/data/index.js').then((m) => m.setSetting('learning.autoNextStep', true)));
   await page.getByRole('link', { name: '학습 모드' }).click();
   await page.getByRole('link', { name: '처음부터' }).click();
   await page.getByRole('heading', { name: /^1단계 · 보며 듣기/ }).waitFor();
@@ -355,7 +357,8 @@ try {
   const ta = page.locator('#eval-write');
   if ((await ta.getAttribute('spellcheck')) !== 'false' || (await ta.getAttribute('autocomplete')) !== 'off') fail('WRT-001: 입력란 자동 수정 해제 안 됨');
   if ((await page.locator('.eval-cue').textContent()).includes('Four score')) fail('WRT-001: 원문 노출');
-  await page.getByRole('button', { name: '음성 듣기' }).click();
+  // 조건(음성 1회 듣기·원문 보기 허용)을 켜지 않은 단계에는 두 단서 버튼이 없다.
+  if (await page.locator('.eval-cue').getByRole('button', { name: /음성|원문 보기/ }).count()) fail('WRT-001: 끈 단서 버튼 노출');
   await ta.fill('Four score and years ago our father brought forth a nation conceived in Liberty and dedicated to all men are created equal');
   await page.getByRole('button', { name: '제출' }).click();
   await page.getByText(/미달\(기준 80%\)/).waitFor();
@@ -917,7 +920,7 @@ try {
   // 4) 구(비숙어) → 직역(번역 어댑터 차단 → 숙어 반영 단어별 직역) + 단어별 뜻 → 단어 탭 이동 → 뒤로
   trDown = true;
   await page.locator('.selbar').getByRole('button', { name: '단어 찾기' }).click();
-  await page.getByRole('dialog').getByText('구 선택(2~5단어)').click();
+  await page.getByRole('dialog').getByText('구 선택(2~20단어)').click();
   await page.getByRole('dialog').getByRole('button', { name: 'great', exact: true }).first().click();
   await page.getByRole('dialog').getByRole('button', { name: 'war', exact: true }).first().click();
   // SEC-003: 온라인 번역은 처음 보내기 전에 동의를 묻고, 동의 전 요청 0건
@@ -936,7 +939,7 @@ try {
   // 4-1) 번역 가능 → 같은 구가 기계 번역(공급자 표시)으로
   trDown = false;
   await page.locator('.selbar').getByRole('button', { name: '단어 찾기' }).click();
-  await page.getByRole('dialog').getByText('구 선택(2~5단어)').click();
+  await page.getByRole('dialog').getByText('구 선택(2~20단어)').click();
   await page.getByRole('dialog').getByRole('button', { name: 'great', exact: true }).first().click();
   await page.getByRole('dialog').getByRole('button', { name: 'war', exact: true }).first().click();
   await dsheet.locator('.chip', { hasText: '기계 번역' }).waitFor();
@@ -1000,10 +1003,11 @@ try {
   if (await dsheet.locator('.dict-user', { hasText: '민족(교회)' }).count()) fail('DIC-009: 카테고리 밖 뜻 표시');
   await page.screenshot({ path: `${OUT}/03e-dict-user.png` });
   await page.keyboard.press('Escape');
-  // 문장 번역 아래 "내 사전" 용어
+  // 문장 번역에는 내 사전 항목을 덧붙이지 않는다(기계 번역이 반영하지 못함)
   await page.locator('.reader .s').nth(0).click();
   await page.locator('.selbar').getByRole('button', { name: '번역' }).click();
-  await page.locator('.reader .s-tr .s-tr-terms', { hasText: 'nation 국가(역사)' }).waitFor();
+  await page.locator('.reader .s-tr .s-tr-src').first().waitFor();
+  if (await page.locator('.reader .s-tr .s-tr-terms').count()) fail('DIC-009: 번역 아래 내 사전 표시');
   await page.locator('.selbar').getByRole('button', { name: '번역' }).click();
   await page.locator('.selbar').getByRole('button', { name: '선택 해제' }).click();
   await page.goto(base + '#/words/dict');
@@ -1041,22 +1045,22 @@ try {
   await page.locator('#me-ko').fill('시험 단어');
   await page.locator('#me-memo').fill('직접 입력');
   await page.getByRole('alertdialog').getByRole('button', { name: '등록' }).click();
-  await page.getByText('"qwzlt"을(를) 단어장에 추가했습니다.').waitFor();
+  await page.getByText('"qwzlt"을(를) 즐겨찾는 단어에 추가했습니다.').waitFor();
 
-  // ---------- S6 ② 단어장·레이블 ----------
+  // ---------- S6 ② 즐겨찾는 단어·레이블 ----------
   await page.goto(base + `#/doc/${gid}`);
   await page.locator('.reader .s').first().waitFor();
   // ☆ 등록 → ★, 같은 원형을 다른 문장에서 → 문맥만 추가(레코드 1건)
   pt = await wordAt(0, 'nation');
   await page.mouse.dblclick(pt.x, pt.y);
-  await dsheet.getByRole('button', { name: '단어장에 추가' }).click();
-  await page.getByText('"nation"을(를) 단어장에 추가했습니다.').waitFor();
-  await dsheet.getByRole('button', { name: '단어장에 있음' }).waitFor();
+  await dsheet.getByRole('button', { name: '즐겨찾는 단어에 추가' }).click();
+  await page.getByText('"nation"을(를) 즐겨찾는 단어에 추가했습니다.').waitFor();
+  await dsheet.getByRole('button', { name: '즐겨찾는 단어에 있음' }).waitFor();
   await page.screenshot({ path: `${OUT}/35-dict-star.png` });
   await page.keyboard.press('Escape');
   pt = await wordAt(1, 'nation');
   await page.mouse.dblclick(pt.x, pt.y);
-  await dsheet.getByRole('button', { name: '단어장에 있음' }).click();
+  await dsheet.getByRole('button', { name: '즐겨찾는 단어에 있음' }).click();
   await page.getByRole('dialog', { name: 'nation' }).getByRole('button', { name: '이 문장을 문맥에 추가' }).click();
   await page.getByText('"nation"에 이 문장을 문맥으로 추가했습니다.').waitFor();
   await page.keyboard.press('Escape');
@@ -1067,13 +1071,13 @@ try {
   pt = await wordAt(0, 'brought');
   const pf = await wordAt(0, 'forth');
   await page.mouse.move(pt.x, pt.y); await page.mouse.down(); await page.mouse.move(pf.x, pf.y, { steps: 5 }); await page.mouse.up();
-  await dsheet.getByRole('button', { name: '단어장에 추가' }).click();
-  await page.getByText('"bring forth"을(를) 단어장에 추가했습니다.').waitFor();
+  await dsheet.getByRole('button', { name: '즐겨찾는 단어에 추가' }).click();
+  await page.getByText('"bring forth"을(를) 즐겨찾는 단어에 추가했습니다.').waitFor();
   await page.keyboard.press('Escape');
   pt = await wordAt(1, 'endure');
   await page.mouse.dblclick(pt.x, pt.y);
-  await dsheet.getByRole('button', { name: '단어장에 추가' }).click();
-  await page.getByText('"endure"을(를) 단어장에 추가했습니다.').waitFor();
+  await dsheet.getByRole('button', { name: '즐겨찾는 단어에 추가' }).click();
+  await page.getByText('"endure"을(를) 즐겨찾는 단어에 추가했습니다.').waitFor();
   await page.keyboard.press('Escape');
   // 레이블 만들기(색 선택) + 중복 이름 거부
   await page.goto(base + '#/words');
@@ -1137,7 +1141,7 @@ try {
   await page.locator('.label-filter', { hasText: 'verbs' }).click();
   await page.getByText('단어 4개 / 전체 4개').waitFor();
   await page.locator('.vocab-item', { hasText: 'qwzlt' }).click();
-  await page.getByRole('button', { name: '단어장에 있음' }).click();
+  await page.getByRole('button', { name: '즐겨찾는 단어에 있음' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: '즐겨찾기 해제' }).click();
   await page.getByText('단어 3개 / 전체 3개').waitFor();
 

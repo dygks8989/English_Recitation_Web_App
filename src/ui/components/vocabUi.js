@@ -3,6 +3,7 @@
  * 레이블 편집 대화상자(SRS-WBK-005/006), 레이블 지정 시트(SRS-WBK-008).
  */
 import { h } from '../../core/dom.js';
+import { trackOverlay } from '../../core/router.js';
 import { t } from '../../core/i18n.js';
 import { findVocab, addFavorite, removeFavorites, saveLabel, listLabels, setLabelFor, LABEL_COLORS, VOCAB_LIMITS, POS_KEYS } from '../../words/index.js';
 import { icon } from './icons.js';
@@ -164,7 +165,8 @@ export const labelChip = (l, extra = {}) => h('span', { class: 'label-chip', ...
  */
 export function openLabelAssign(vocabIds, current) {
   return new Promise((resolve) => {
-    const close = () => { scrim.remove(); document.removeEventListener('keydown', onKey, true); resolve(); };
+    let untrack = () => {};
+    const close = () => { if (!scrim.isConnected) return; untrack(); scrim.remove(); document.removeEventListener('keydown', onKey, true); resolve(); };
     const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
     const list = h('div', { class: 'label-assign' });
     const paint = async () => {
@@ -192,6 +194,7 @@ export function openLabelAssign(vocabIds, current) {
       h('button', { class: 'sheet-item muted', onClick: close }, t('common.done')));
     const scrim = h('div', { class: 'sheet-scrim', onClick: (e) => { if (e.target === scrim) close(); } }, sheet);
     document.body.append(scrim);
+    untrack = trackOverlay(close);
     document.addEventListener('keydown', onKey, true);
     paint().then(() => /** @type {HTMLElement | null} */ (list.querySelector('button'))?.focus());
   });

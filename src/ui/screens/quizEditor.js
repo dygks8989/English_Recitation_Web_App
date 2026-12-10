@@ -8,6 +8,7 @@
  * 편집 내용은 editor.js의 자동 저장(초안)으로 저장된다.
  */
 import { h, replaceChildren } from '../../core/dom.js';
+import { trackOverlay } from '../../core/router.js';
 import { t } from '../../core/i18n.js';
 import {
   QUIZ_TYPES, QUIZ_LIMITS, QUIZ_RULES, generateQuiz, regenerateQuizItem, manualQuizItem, buildQuizItem, quizCandidates, allocate,
@@ -62,7 +63,8 @@ function segmented(label, options, current, onPick) {
 /** 전체 화면 패널. */
 function openPanel({ title, sub, body, onClose, doneLabel, onDone }) {
   const prevFocus = document.activeElement;
-  const close = () => { scrim.remove(); document.removeEventListener('keydown', onKey); onClose?.(); /** @type {any} */ (prevFocus)?.focus?.(); };
+  let untrack = () => {};
+  const close = () => { if (!scrim.isConnected) return; untrack(); scrim.remove(); document.removeEventListener('keydown', onKey); onClose?.(); /** @type {any} */ (prevFocus)?.focus?.(); };
   const onKey = (e) => { if (e.key === 'Escape') close(); };
   const panel = h('div', { class: 'panel', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'qp-t' },
     h('header', { class: 'appbar' },
@@ -72,6 +74,7 @@ function openPanel({ title, sub, body, onClose, doneLabel, onDone }) {
     h('div', { class: 'page' }, body));
   const scrim = h('div', { class: 'panel-scrim' }, panel);
   document.body.append(scrim);
+  untrack = trackOverlay(close);
   document.addEventListener('keydown', onKey);
   /** @type {HTMLElement} */ (panel.querySelector('.page button, .page input, .page select'))?.focus();
   return close;

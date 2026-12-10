@@ -9,7 +9,7 @@
  * - 장·절은 어느 문장 앞뒤에도 둘 수 있다. 문단 가운데에 넣으면 문단을 나누고 뒷부분에 cont(이어지는 문단) 표시를 하며,
  *   그 장·절이 빠지면 cont 문단을 앞 문단에 다시 붙인다.
  *
- * @typedef {{ id: string, text: string, merged_from?: string[], gap?: number }} SentenceItem gap: 앞 문장과의 간격(0 이어 쓰기, 1 줄바꿈, 2 빈 줄)
+ * @typedef {{ id: string, text: string, merged_from?: string[], gap?: number, indent?: boolean }} SentenceItem gap: 앞 문장과의 간격(0 이어 쓰기, 1 줄바꿈, 2 빈 줄), indent: 문장 앞 들여쓰기
  * @typedef {{ kind: 'chapter', id: string, level: number, number: string, title: string }} ChapterItem
  * @typedef {{ kind: 'para', id: string, block_type: string, restored?: boolean, cont?: boolean, sentences: SentenceItem[] }} ParaItem
  * @typedef {{ id: string, text: string, paragraph_id: string, after_id: string|null, deleted_at: string, merged_from?: string[] }} TrashItem
@@ -58,7 +58,7 @@ export function fromRecords(documentId, rec) {
   for (const s of [...rec.sentences].sort((a, b) => a.order_no - b.order_no)) {
     if (s.merged_into) gone.push({ id: s.id, text: s.text, paragraph_id: s.paragraph_id, merged_into: s.merged_into, deleted_at: s.deleted_at });
     else if (s.deleted_at) trash.push({ id: s.id, text: s.text, paragraph_id: s.paragraph_id, after_id: s.restore_after ?? null, deleted_at: s.deleted_at, merged_from: s.merged_from || undefined });
-    else paraById.get(s.paragraph_id)?.sentences.push({ id: s.id, text: s.text, merged_from: s.merged_from || undefined, gap: s.gap_before || 0 });
+    else paraById.get(s.paragraph_id)?.sentences.push({ id: s.id, text: s.text, merged_from: s.merged_from || undefined, gap: s.gap_before || 0, indent: !!s.indent });
   }
   return { documentId, items, trash, gone, revisions: [] };
 }
@@ -111,7 +111,7 @@ export function toRecords(m) {
     });
     let prev = null;
     for (const s of it.sentences) {
-      sentences.push({ id: s.id, document_id: m.documentId, paragraph_id: it.id, order_no: sOrder++, text: s.text, deleted_at: null, merged_from: s.merged_from?.length ? s.merged_from : null, merged_into: null, restore_after: null, gap_before: s.gap || 0 });
+      sentences.push({ id: s.id, document_id: m.documentId, paragraph_id: it.id, order_no: sOrder++, text: s.text, deleted_at: null, merged_from: s.merged_from?.length ? s.merged_from : null, merged_into: null, restore_after: null, gap_before: s.gap || 0, ...(s.indent ? { indent: 1 } : {}) });
       prev = s.id;
     }
     void prev;
@@ -467,6 +467,19 @@ export function setGap(m, id, gap) {
   const x = findSentence(m, id);
   if (!x) return false;
   x.s.gap = x.index === 0 ? 0 : gap;
+  return true;
+}
+
+/**
+ * 문장 앞 들여쓰기(문단 첫 줄 들여쓰기와 별개로 문장마다 켠다).
+ * @param {StructModel} m
+ * @param {string} id
+ * @param {boolean} on
+ */
+export function setIndent(m, id, on) {
+  const x = findSentence(m, id);
+  if (!x) return false;
+  x.s.indent = !!on;
   return true;
 }
 

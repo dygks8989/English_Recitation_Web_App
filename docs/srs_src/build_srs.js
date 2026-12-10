@@ -9,7 +9,7 @@ const {
 } = require('docx');
 
 const SRC = __dirname;
-const OUT = path.join(SRC, '..', 'SRS_영어발음암송학습웹앱_v1.14.docx');
+const OUT = path.join(SRC, '..', 'SRS_영어발음암송학습웹앱_v1.15.docx');
 const FONT = '맑은 고딕';
 const DOC_TITLE = '영어 발음·암송 학습 웹 애플리케이션';
 
@@ -120,7 +120,7 @@ const LANDSCAPE_W = 16838 - 2 * 1134; // 14570
 
 function headerFooter() {
   return {
-    headers: { default: new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [run(`${DOC_TITLE} 소프트웨어 요구사항 명세서(SRS) v1.14`, { size: 16, color: '7F7F7F' })] })] }) },
+    headers: { default: new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [run(`${DOC_TITLE} 소프트웨어 요구사항 명세서(SRS) v1.15`, { size: 16, color: '7F7F7F' })] })] }) },
     footers: { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ children: ['- ', PageNumber.CURRENT, ' -'], font: FONT, size: 18 })] })] }) },
   };
 }
@@ -132,7 +132,7 @@ front.push(para(DOC_TITLE, { size: 40, bold: true, align: AlignmentType.CENTER, 
 front.push(para('소프트웨어 요구사항 명세서', { size: 48, bold: true, align: AlignmentType.CENTER, after: 120 }));
 front.push(para('(Software Requirements Specification, SRS)', { size: 24, align: AlignmentType.CENTER, after: 1600 }));
 front.push(table(['항목', '내용'], [
-  ['문서 버전', '1.14'],
+  ['문서 버전', '1.15'],
   ['작성일', '2026-12-07'],
   ['상위 문서', '시스템 요구사항 명세서(SSRS) v1.1'],
   ['문서 목적', 'SSRS 요구사항의 소프트웨어 수준 구체화, 정량적 합격 기준 정의 및 시험평가 기준 수립'],
@@ -152,6 +152,7 @@ front.push(table(['버전', '일자', '변경 내용', '작성'], [
   ['1.7', '2026-12-09', 'MP3 생성 시 예상 소요 시간(시작 전)과 남은 시간·전체 진행률(생성 중) 표시 추가, 100문장 30초 기준은 음성 생성 완료 후 병합 시간임을 합격 기준에 명시(SRS-MP3-003 ②~④)', '개발팀'],
   ['1.8', '2026-12-10', '뷰어 문장 선택 개편: 탭으로 추가·해제(점선 밑줄), 액션 시트 대신 아이콘 선택 도구 막대(VWR-005~007). 문장 번역 추가(VWR-011). 번역 어댑터 확정: 브라우저 내장 번역기 → 무료 온라인 번역(MyMemory, 동의 후, 하루 5,000자) → 숙어 반영 직역(DIC-008, ITF-012/015). 번역 타임아웃·한도 파라미터(P-17, P-32)'],
   ['1.9', '2026-12-10', '사용자 사전 추가(DIC-009): 단어·구 뜻을 직접 정하고 카테고리별로 적용, 검색 결과·직역·문장 번역에 우선 표시. 패키지 카테고리 추가(PKG-015): 학문·종교·직무 기본 카테고리 + 사용자 정의, 복수 지정, 서재 필터·내보내기 연동(PKG-004/006/009 분류 → 카테고리). 엔터티 Category·UserDictEntry 추가, Package.categories 추가', '개발팀'],
+  ['1.15', '2026-12-10', '기기 뒤로 가기로 시트·대화상자·선택 닫기(SYS-006), 장·절 단계별 글자 크기·문장 앞 들여쓰기(TXT-009), 목차 이동 시 제목을 맨 위로·페이지 모드 장·절 새 쪽(VWR-004), 선택 복사(VWR-005), 읽는 문장 글자 파랑 표시(AUD-012), 브라우저 TTS 간격 보정(AUD-003), 자동 진행 기본 꺼짐(LRN-007), 구 선택 최대 20단어(DIC-001/008), 문장 번역에 내 사전 미표시(DIC-009), 쓰기 암송 단서는 조건을 켤 때만·단어 맞춤 대조(WRT-001). 데이터 사전 Sentence.indent 추가', '개발팀'],
   ['1.14', '2026-12-10', '페이지 넘김 모드의 쪽 경계를 줄 단위로 정해 잘린 줄 제거, 책장 넘김 효과 추가(VWR-001)', '개발팀'],
   ['1.13', '2026-12-10', '장·절 자유 배치(임의 문장 앞·뒤 삽입, 선택 후 버튼·끌어 놓기 이동, 기울임 표시)와 문장 앞 간격(TXT-009), 문단 첫 줄 들여쓰기(VWR-010), 문장 하이라이트·메모 추가(VWR-012). 엔터티 SentenceNote 추가, Paragraph.cont·Sentence.gap_before 추가', '개발팀'],
   ['1.12', '2026-12-10', '구조 편집 선택 개선(떨어진 문장 선택 불가, 적용 후 자동 해제, 한 줄 아이콘 바: TXT-005), 뒤로 가기 기록 규칙(SYS-006)', '개발팀'],
@@ -373,7 +374,7 @@ back.push(table(['엔터티', '구분', '설명', '주요 속성 (FK: 참조 속
   ['Chapter', 'SSRS', '장 정보', 'id, document_id(FK,NN), parent_chapter_id, level(1~3), number, title, order_no', 'TXT-008/009'],
   ['Verse', 'SSRS', '절 정보', 'id, chapter_id(FK,NN), number, title, order_no', 'TXT-008/009'],
   ['Paragraph', 'SSRS', '문단 정보', 'id, document_id(FK,NN), parent_id(장 또는 절), parent_type, order_no, block_type(제목/문단/목록/표), content, cont(장·절 삽입으로 나뉜 이어지는 문단)', 'TXT-003, TXT-009'],
-  ['Sentence', 'SSRS', '문장 정보', 'id, document_id(FK,NN), paragraph_id(FK,NN), order_no, text(NN, ≤2,000자), deleted_at, merged_from, gap_before(0 이어 쓰기·1 줄바꿈·2 빈 줄)', 'TXT-004~013, DAT-003'],
+  ['Sentence', 'SSRS', '문장 정보', 'id, document_id(FK,NN), paragraph_id(FK,NN), order_no, text(NN, ≤2,000자), deleted_at, merged_from, gap_before(0 이어 쓰기·1 줄바꿈·2 빈 줄), indent(1 = 문장 앞 들여쓰기, 없으면 0)', 'TXT-004~013, DAT-003'],
   ['SentenceRevision', '추가', '문장 개정 이력', 'id, sentence_id(FK,NN), prev_text, change_type(수정/병합/분리), created_at', 'TXT-011, DAT-007'],
   ['Audio', 'SSRS', '음성 정보', 'id, sentence_id(FK, 단일 문장), document_id(FK), provider, voice, locale, rate, format, cache_key(UNIQUE), opfs_path, size, duration_ms, sha256, created_at', 'MP3-005/006'],
   ['AudioSentence', '추가', '범위 MP3-문장 연결', 'audio_id(FK), sentence_id(FK), order_no', 'MP3-003/005'],

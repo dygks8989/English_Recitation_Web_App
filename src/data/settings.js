@@ -29,7 +29,7 @@ export const DEFAULTS = Object.freeze({
   'viewer.indent': false, // 문단 첫 줄 들여쓰기
   'viewer.repeatCount': 1, // 반복 횟수 1~99, 0 = 무한(SRS-AUD-009~011)
   'viewer.repeatMode': 'each', // each(문장별 n회 후 다음) | range(범위 전체 n회)
-  'learning.autoNextStep': true, // 단계 완료 시 다음 단계 자동 진행(SRS-LRN-007)
+  'learning.autoNextStep': false, // 단계 완료 시 다음 단계 자동 진행(SRS-LRN-007, 기본 꺼짐: 사용자가 직접 넘긴다)
   'learning.strictWriting': false, // 쓰기 비교 엄격 모드: 대소문자·문장부호 비교(SRS-WRT-003)
   'learning.allowPaste': false, // 쓰기 입력란 붙여넣기 허용(SRS-WRT-001)
   'learning.ignoreFillers': true, // 말하기 간투어 무시(SRS-SPK-007)

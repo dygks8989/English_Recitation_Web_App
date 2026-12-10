@@ -3,6 +3,7 @@
  * 지원하지 않는 방법은 버튼을 보이지 않는다. 백업 파일·MP3가 함께 쓴다.
  */
 import { h } from '../../core/dom.js';
+import { trackOverlay } from '../../core/router.js';
 import { t } from '../../core/i18n.js';
 import { toast } from './feedback.js';
 
@@ -35,7 +36,8 @@ export function saveFileDialog(file, opt) {
     let saved = false;
     const prevFocus = document.activeElement;
     const mark = async (key) => { saved = true; await opt.onSaved?.(); status.textContent = t(key); };
-    const close = () => { scrim.remove(); document.removeEventListener('keydown', onKey); prevFocus?.focus?.(); resolve(saved); };
+    let untrack = () => {};
+    const close = () => { if (!scrim.isConnected) return; untrack(); scrim.remove(); document.removeEventListener('keydown', onKey); prevFocus?.focus?.(); resolve(saved); };
     const onKey = (e) => { if (e.key === 'Escape') close(); };
     const canShare = !!navigator.canShare?.({ files: [file] });
     const canPick = typeof window.showSaveFilePicker === 'function';
@@ -62,6 +64,7 @@ export function saveFileDialog(file, opt) {
         h('div', { class: 'stack', style: 'gap: 8px' }, actions, status),
         h('div', { class: 'dialog-actions' }, h('button', { class: 'btn', onClick: close }, t('common.close')))));
     document.body.append(scrim);
+    untrack = trackOverlay(close);
     document.addEventListener('keydown', onKey);
     scrim.querySelector('.btn.primary')?.focus();
   });

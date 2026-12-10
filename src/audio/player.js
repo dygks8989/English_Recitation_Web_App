@@ -65,6 +65,8 @@ export class Player {
     /** @type {RepeatOpt} */
     this.repeat = { count: 1, mode: 'each' };
     this.round = 1;
+    /** @type {number | null} 브라우저 TTS 시작 지연 평균(ms) */
+    this.startLag = null;
   }
 
   /**
@@ -157,7 +159,10 @@ export class Player {
     while (this.index < this.items.length) {
       this.set('playing');
       const opt = this.deps.getOptions();
+      const t0 = performance.now();
       this.handle = provider.speak(this.current.text, { ...opt, sentenceId: this.current.id });
+      // 엔진 시작 지연(브라우저 TTS)을 재 두었다가 문장 간 대기에서 뺀다(SRS-AUD-003 간격 오차 ≤ 200ms).
+      this.handle.started?.then(() => { const d = performance.now() - t0; if (d < 3000) this.startLag = this.startLag == null ? d : this.startLag * 0.6 + d * 0.4; });
       const following = nextPosition({ index: this.index, round: this.round }, this.items.length, this.repeat);
       const next = following && this.items[following.index];
       if (next && next !== this.current && provider.prefetch) provider.prefetch(next.text, { ...opt, sentenceId: next.id }); // 다음 문장 미리 합성
@@ -172,7 +177,8 @@ export class Player {
       // 반복 설정이 재생 중 바뀌었을 수 있어 끝난 뒤 다시 계산한다.
       const pos = nextPosition({ index: this.index, round: this.round }, this.items.length, this.repeat);
       if (!pos) break;
-      if (opt.gapMs > 0) await this.wait(opt.gapMs);
+      const gap = opt.gapMs - (provider.producesAudio ? 0 : this.startLag || 0);
+      if (gap > 0) await this.wait(gap);
       if (id !== this.runId) return;
       this.index = pos.index;
       this.round = pos.round;

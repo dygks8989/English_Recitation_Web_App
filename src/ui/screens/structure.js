@@ -7,7 +7,7 @@
  */
 import { h } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
-import { setLeaveGuard } from '../../core/router.js';
+import { setLeaveGuard, trackOverlay } from '../../core/router.js';
 import { AutoSaver } from '../../data/index.js';
 import { loadStructure, saveStructure, countReferences, detectHeadings, structure as S } from '../../document/index.js';
 import { appBar } from '../components/shell.js';
@@ -141,7 +141,7 @@ export async function renderStructure(main, documentId, focusId) {
           h('button', { class: 'btn primary', onClick: commit }, t('struct.apply'))));
     }
     const suspect = S.isSuspect(s.text);
-    const li = h('li', { class: 'st-s' + (sel.has(s.id) ? ' selected' : '') + (suspect ? ' suspect' : ''), dataset: { id: s.id } },
+    const li = h('li', { class: 'st-s' + (sel.has(s.id) ? ' selected' : '') + (suspect ? ' suspect' : '') + (s.indent ? ' indent' : ''), dataset: { id: s.id } },
       h('span', { class: 'drag sm', 'aria-hidden': 'true', onPointerdown: (e) => startDrag(e, /** @type {HTMLElement} */ (li.parentElement), si, (from, to) => {
         if (from === to) return;
         apply(() => { const [x] = para.sentences.splice(from, 1); para.sentences.splice(to, 0, x); });
@@ -150,7 +150,7 @@ export async function renderStructure(main, documentId, focusId) {
         onClick: () => { selCh = null; toggleSelect(s.id); render(); },
         onKeydown: (e) => { if (altArrowMove(e, 0, (_f, to) => apply(() => S.moveSentence(m, s.id, to < 0 ? -1 : 1)))) focusSentence(s.id); } },
       si > 0 && s.gap ? h('span', { class: 'st-gap', lang: 'ko' }, icon('enter', 14), t(s.gap === 2 ? 'struct.gapBlank' : 'struct.gapLine')) : null,
-      h('span', { class: 'st-no', lang: 'ko' }, n), s.text,
+      h('span', { class: 'st-no', lang: 'ko' }, n), s.indent ? h('span', { class: 'st-indent', 'aria-label': t('struct.indent'), title: t('struct.indent') }) : null, s.text,
       suspect ? h('span', { class: 'chip warn', lang: 'ko' }, t('struct.suspect')) : null));
     return li;
   }
@@ -261,7 +261,7 @@ export async function renderStructure(main, documentId, focusId) {
       merge ? b(t('struct.merge'), 'merge', () => { apply(() => S.mergeSentences(m, ids)); sel = new Set(); render(); toast(t('struct.merged', { n: ids.length })); }) : null,
       one ? b(t('struct.split'), 'split', () => splitDialog(ids[0])) : null,
       one ? b(t('struct.edit'), 'edit', () => { editing = ids[0]; render(); }) : null,
-      one ? b(t('struct.addChapterShort'), 'plus', () => chapterDialog({ at: ids[0] })) : null,
+      b(t('struct.addChapterShort'), 'plus', () => chapterDialog({ at: ids[0] })),
       one ? b(t('struct.more'), 'more', () => sentenceMore(ids[0])) : null,
       b(t('struct.delete'), 'trash', () => deleteSelected(ids), 'danger-text'),
       b(t('struct.clear'), 'close', () => { sel = new Set(); render(); })].filter(Boolean));
@@ -328,7 +328,7 @@ export async function renderStructure(main, documentId, focusId) {
     });
   }
 
-  /** 문장 더보기: 한 칸 이동, 앞 간격(이어 쓰기·줄바꿈·빈 줄). */
+  /** 문장 더보기: 한 칸 이동, 앞 간격(이어 쓰기·줄바꿈·빈 줄), 들여쓰기. */
   function sentenceMore(id) {
     const x = S.liveSentences(m).find((y) => y.s.id === id);
     if (!x) return;
@@ -344,6 +344,8 @@ export async function renderStructure(main, documentId, focusId) {
         { label: t('struct.gapNone'), icon: mark(0), disabled: first, onSelect: () => setGap(0) },
         { label: t('struct.gapLineBefore'), icon: mark(1), disabled: first, onSelect: () => setGap(1) },
         { label: t('struct.gapBlankBefore'), icon: mark(2), disabled: first, onSelect: () => setGap(2) },
+        { label: t('struct.indent'), icon: x.s.indent ? icon('check', 20) : h('span', { style: 'width: 20px; display: inline-block' }),
+          onSelect: () => { apply(() => S.setIndent(m, id, !x.s.indent)); sel = new Set(); render(); } },
       ],
     });
   }
@@ -402,7 +404,8 @@ export async function renderStructure(main, documentId, focusId) {
 
   // ---------- 휴지통(SRS-TXT-013) ----------
   function openTrash() {
-    const close = () => { scrim.remove(); document.removeEventListener('keydown', onKey); };
+    let untrack = () => {};
+    const close = () => { if (!scrim.isConnected) return; untrack(); scrim.remove(); document.removeEventListener('keydown', onKey); };
     const onKey = (e) => { if (e.key === 'Escape') close(); };
     const body = h('div', { class: 'trash-list' });
     const fmt = (iso) => new Date(iso).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' });
@@ -422,6 +425,7 @@ export async function renderStructure(main, documentId, focusId) {
       h('button', { class: 'sheet-item muted', onClick: close }, t('common.close')));
     const scrim = h('div', { class: 'sheet-scrim', onClick: (e) => { if (e.target === scrim) close(); } }, sheet);
     document.body.append(scrim);
+    untrack = trackOverlay(close);
     document.addEventListener('keydown', onKey);
     sheet.querySelector('button')?.focus();
   }

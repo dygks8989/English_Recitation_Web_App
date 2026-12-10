@@ -120,9 +120,11 @@ svg { flex-shrink: 0; }
 .reader .rh { font-family: var(--font-ui); line-height: 1.3; margin: 28px 0 6px; font-style: italic; }
 .reader .gap-blank { display: block; height: .6em; }
 .viewer.indent .reader p:not(.li):not(.tr) { text-indent: 1.5em; }
-.reader .rh1 { font-size: 1.35em; }
-.reader .rh2 { font-size: 1.15em; }
-.reader .rh3 { font-size: 1.02em; }
+.reader .rh1 { font-size: 1.6em; }
+.reader .rh2 { font-size: 1.3em; }
+.reader .rh3 { font-size: 1.1em; }
+.reader .s-indent { display: inline-block; width: 1.5em; }
+.reader .rh { scroll-margin-top: 64px; }
 .reader p.li { padding-left: 1.2em; text-indent: -0.8em; }
 .reader p.li::before { content: "•  "; color: var(--sub); }
 .reader p.tr { padding: 6px 10px; border-left: 3px solid var(--line); background: var(--surface); border-radius: 6px; }
@@ -133,14 +135,13 @@ svg { flex-shrink: 0; }
 .s.hl { border-radius: 3px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .hl-yellow { background: var(--hl-yellow); } .hl-green { background: var(--hl-green); } .hl-blue { background: var(--hl-blue); }
 .hl-pink { background: var(--hl-pink); } .hl-orange { background: var(--hl-orange); }
-.s.now { background: var(--accent); color: #fff; }
+.reading .s.now { color: var(--accent-ink); } /* 읽는 중인 문장: 배경 없이 글자만 파랗게 */
 .note-mark { display: inline-grid; place-items: center; width: 22px; height: 22px; margin: 0 2px; padding: 0; border: 0; border-radius: 6px; background: var(--accent-soft); color: var(--accent-ink); vertical-align: 1px; cursor: pointer; }
 .sel-menu.palette .hl-swatches { display: flex; gap: 6px; padding: 8px 8px 10px; justify-content: space-between; }
 .hl-swatch { width: 44px; height: 44px; border-radius: 50%; border: 2px solid var(--line); padding: 0; cursor: pointer; }
 .hl-swatch[aria-checked='true'] { border-color: var(--ink); box-shadow: 0 0 0 2px var(--surface) inset; }
 .swatch-dot { width: 20px; height: 20px; border-radius: 50%; display: inline-grid; place-items: center; flex-shrink: 0; color: var(--accent-ink); }
 .note-quote { margin: 0; padding: 8px 10px; border-left: 3px solid var(--accent); background: var(--surface-2); border-radius: 6px; font-family: var(--font-en, serif); font-size: 14px; line-height: 1.5; }
-.s.now.sel { text-decoration-color: #fff; }
 /* 문장 번역(SRS-VWR-011): 선택 문장 바로 아래 펼침 */
 .s-tr { display: block; margin: 4px 0 8px; padding: 2px 0 2px 10px; border-left: 3px solid var(--accent); font-family: var(--font-ui); font-size: .86em; line-height: 1.55; color: var(--ink); }
 .s-tr-src { font-size: 11px; color: var(--sub); white-space: nowrap; }
@@ -257,7 +258,7 @@ svg { flex-shrink: 0; }
 .learn-steps .done .dot { background: var(--accent); color: #fff; }
 
 /* ---------- 단계 학습(SRS-LRN) ---------- */
-.study { flex: 1; display: flex; flex-direction: column; min-height: 100dvh; }
+.study { flex: 1; display: flex; flex-direction: column; min-height: 100dvh; overscroll-behavior-x: none; }
 .study-head { position: sticky; top: 0; z-index: 10; background: var(--bg); }
 .study-head .appbar { position: static; }
 .study-head .progress { display: flex; align-items: center; gap: 10px; padding: 0 16px 8px; font-size: 12px; color: var(--sub); max-width: 760px; margin: 0 auto; width: 100%; }
@@ -346,6 +347,16 @@ span.block { display: block; }
 .diff-label { font-size: 11px; color: var(--sub); margin-bottom: 4px; }
 .diff-line { margin: 0; font-family: var(--font-read); font-size: 17px; line-height: 1.85; }
 .diff-line.hyp { font-size: 16px; }
+.diff-al { display: flex; flex-wrap: wrap; row-gap: 10px; font-family: var(--font-read); font-size: 17px; line-height: 1.5; }
+.diff-al .al { display: inline-flex; flex-direction: column; margin-right: .4em; }
+.diff-al .al-r { padding-bottom: 2px; border-bottom: 1px dashed var(--line); }
+.diff-al .al-h { padding-top: 2px; color: var(--ink-2); }
+.diff-al .al-head { font-family: var(--font-ui); font-size: 11px; color: var(--sub); line-height: 25.5px; margin-right: .6em; }
+.diff-al .al-head .al-h { color: var(--sub); }
+.lookup-card { display: block; }
+.lookup-card > summary { cursor: pointer; }
+.lookup-card[open] > summary { margin-bottom: 10px; }
+.lookup-card .lookup-s + .lookup-s, .lookup-card .lookup-s + p { margin-top: 8px; }
 .diff .w { border-radius: 4px; padding: 0 3px; scroll-margin: 120px; }
 .diff .w.w-miss { text-decoration: line-through; }
 .diff .w.w-spell { text-decoration: underline wavy; text-underline-offset: 3px; }
@@ -450,6 +461,8 @@ span.block { display: block; }
 .st-gap { display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--sub); font-family: var(--font-ui, inherit); margin-bottom: 2px; }
 .struct-bar .sel-count.ch { font-size: 12px; font-style: italic; padding: 0 10px; }
 .st-ch.lv2 { margin-left: 16px; } .st-ch.lv3 { margin-left: 32px; }
+.st-ch.lv1 .st-ch-label { font-size: 1.2em; } .st-ch.lv2 .st-ch-label { font-size: 1.05em; } .st-ch.lv3 .st-ch-label { font-size: .92em; font-weight: 600; }
+.st-indent { display: inline-block; width: 1.5em; border-bottom: 2px dotted var(--sub); margin-right: 4px; vertical-align: middle; }
 .st-ch-btn { width: 100%; min-height: var(--tap); display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--accent-soft); color: var(--accent-ink); padding: 6px 12px; text-align: left; font-weight: 700; }
 .st-ch-label { flex: 1; min-width: 0; }
 .st-para { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 2px 4px 6px; }
@@ -774,8 +787,6 @@ label.vocab-item input { grid-area: chk; width: 22px; height: 22px; accent-color
 .dict-user-main { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--ink); }
 .dict-user-main p { flex-basis: 100%; }
 .dict-user-add { align-self: flex-start; }
-.s-tr-terms { display: block; margin-top: 2px; font-size: 12px; color: var(--ink-2); }
-.s-tr-terms-h { font-weight: 700; color: var(--accent-ink); }
 .udict-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .udict-row { width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; text-align: left; border: 0; color: inherit; font: inherit; cursor: pointer; }
 .udict-term { font-weight: 700; font-family: var(--font-read); }

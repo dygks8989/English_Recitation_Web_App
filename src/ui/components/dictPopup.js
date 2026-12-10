@@ -6,12 +6,14 @@
  * 팝업 안 이동(유사 단어·단어별 뜻·구간 숙어)은 내부 기록으로 "뒤로" 돌아갈 수 있다.
  */
 import { h } from '../../core/dom.js';
+import { trackOverlay } from '../../core/router.js';
 import { t } from '../../core/i18n.js';
 import { getSetting } from '../../data/index.js';
 import { getTTSProvider } from '../../audio/index.js';
-import { getDictionary, POS_KEYS, PHRASE_MIN, wordTokens } from '../../words/index.js';
+import { getDictionary, POS_KEYS, PHRASE_MIN, PHRASE_MAX, wordTokens } from '../../words/index.js';
 import { tagWords } from '../../learning/index.js';
 import { icon } from './icons.js';
+import { copyText } from './feedback.js';
 import { clearPick } from './wordPick.js';
 import { favoriteButton, openManualEntry } from './vocabUi.js';
 import { openUserEntryEditor, userEntriesSection } from './userDictUi.js';
@@ -121,7 +123,10 @@ export function openDictionary(query, opt = {}) {
   const scrim = h('div', { class: 'sheet-scrim', onClick: (e) => { if (e.target === scrim) close(); } }, sheet);
   const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
 
+  let untrack = () => {};
   function close() {
+    if (!scrim.isConnected) return;
+    untrack();
     ctl.abort();
     scrim.remove();
     document.removeEventListener('keydown', onKey, true);
@@ -139,6 +144,7 @@ export function openDictionary(query, opt = {}) {
         badge || null,
         phonetic ? h('span', { class: 'phon', lang: 'en' }, phonetic) : null),
       h('button', { class: 'icon-btn', 'aria-label': t('dict.speak', { term }), onClick: () => speakTerm(term) }, icon('volume', 22)),
+      h('button', { class: 'icon-btn', 'aria-label': t('dict.copy', { term }), title: t('common.copy'), onClick: () => copyText(term) }, icon('copy', 20)),
       actions(res, current) || null);
   }
 
@@ -233,6 +239,7 @@ export function openDictionary(query, opt = {}) {
   }
 
   document.body.append(scrim);
+  untrack = trackOverlay(close);
   document.addEventListener('keydown', onKey, true);
   sheet.focus();
   run();
@@ -249,7 +256,8 @@ export function openDictionary(query, opt = {}) {
 export function openWordChooser(text, tokens, onPick) {
   let phrase = false;
   let first = -1;
-  const close = () => { scrim.remove(); document.removeEventListener('keydown', onKey, true); };
+  let untrack = () => {};
+  const close = () => { if (!scrim.isConnected) return; untrack(); scrim.remove(); document.removeEventListener('keydown', onKey, true); };
   const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
   const hint = h('p', { class: 'small muted sheet-sub' }, t('dict.chooseHint'));
   const chips = h('div', { class: 'chip-row word-chooser', lang: 'en' });
@@ -260,7 +268,7 @@ export function openWordChooser(text, tokens, onPick) {
       if (first < 0) { first = i; paint(); return; }
       const a = Math.min(first, i), b = Math.max(first, i);
       close();
-      onPick(a, Math.min(b, a + 4), tokens);
+      onPick(a, Math.min(b, a + PHRASE_MAX - 1), tokens);
     } }, tk.text)));
   };
   const toggle = h('label', { class: 'toggle' }, t('dict.phraseMode'),
@@ -270,13 +278,14 @@ export function openWordChooser(text, tokens, onPick) {
   const scrim = h('div', { class: 'sheet-scrim', onClick: (e) => { if (e.target === scrim) close(); } }, sheet);
   paint();
   document.body.append(scrim);
+  untrack = trackOverlay(close);
   document.addEventListener('keydown', onKey, true);
   /** @type {HTMLElement | null} */ (chips.querySelector('button'))?.focus();
   return close;
 }
 
 /**
- * 선택 결과(WordPick)로 사전 팝업을 연다: 1단어 = 단어 검색, 2~5단어 = 구 검색.
+ * 선택 결과(WordPick)로 사전 팝업을 연다: 1단어 = 단어 검색, 2~20단어 = 구 검색.
  * @param {{ text: string, tokens: { text: string, start: number, end: number }[], from: number, to: number }} pick
  * @param {DictPopupOptions} [opt]
  */

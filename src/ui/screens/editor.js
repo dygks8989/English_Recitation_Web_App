@@ -8,7 +8,7 @@
  */
 import { h } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
-import { goBack, setLeaveGuard } from '../../core/router.js';
+import { goBack, setLeaveGuard, trackOverlay } from '../../core/router.js';
 import { AutoSaver } from '../../data/index.js';
 import { loadPackageText } from '../../document/index.js';
 import {
@@ -275,12 +275,13 @@ export async function renderEditor(main, contentId) {
       f.includes('blanks') && blankConds(),
       f.includes('unit') && h('div', { class: 'field wide' }, h('span', { class: 'label' }, t('cond.unit')),
         segmented(t('cond.unit'), [{ value: 'sentence', label: t('cond.unit.sentence') }, { value: 'bundle', label: t('cond.unit.bundle') }], st.unit, (v) => { s.settings.unit = v; update(); renderSummary(); })),
-      f.includes('showText') && h('div', { class: 'wide' }, check(t('cond.showText'), st.showText, (v) => { s.settings.showText = v; })),
+      f.includes('showText') && h('div', { class: 'wide' }, check(t(type.evaluate ? 'cond.allowPeek' : 'cond.showText'), st.showText, (v) => { s.settings.showText = v; })),
       f.includes('record') && h('div', { class: 'wide' }, check(t('cond.record'), st.record, (v) => { s.settings.record = v; })),
       f.includes('hints') && h('div', { class: 'wide' }, check(t('cond.hintFirst'), st.hints.firstWord, (v) => { s.settings.hints.firstWord = v; })),
       f.includes('hints') && h('div', { class: 'wide' }, check(t('cond.hintListen'), st.hints.listenOnce, (v) => { s.settings.hints.listenOnce = v; })));
 
-    const close = () => { scrim.remove(); document.removeEventListener('keydown', onKey); renderSteps(s.id); if (!list.contains(document.activeElement)) /** @type {any} */ (prevFocus)?.focus?.(); };
+    let untrack = () => {};
+    const close = () => { if (!scrim.isConnected) return; untrack(); scrim.remove(); document.removeEventListener('keydown', onKey); renderSteps(s.id); if (!list.contains(document.activeElement)) /** @type {any} */ (prevFocus)?.focus?.(); };
     const onKey = (e) => { if (e.key === 'Escape') close(); };
     const panel = h('div', { class: 'panel', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'sp-t' },
       h('header', { class: 'appbar' },
@@ -295,6 +296,7 @@ export async function renderEditor(main, contentId) {
         s.step_type === 'fill_blank' ? h('section', { class: 'field' }, blankPreview) : null));
     const scrim = h('div', { class: 'panel-scrim' }, panel);
     document.body.append(scrim);
+    untrack = trackOverlay(close);
     document.addEventListener('keydown', onKey);
     renderTarget();
     renderSummary();

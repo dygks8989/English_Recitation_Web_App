@@ -34,6 +34,7 @@ const PATHS = {
   enter: 'M20 5v7a3 3 0 0 1-3 3H5M9 11l-4 4 4 4',
   highlight: 'M15 4l5 5-9 9H6v-5zM12 7l5 5M4 21h8',
   note: 'M5 4h14v11l-5 5H5zM14 20v-5h5M8 9h8M8 13h4',
+  copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
   merge: 'M4 6h5c3 0 4 6 7 6h4M4 18h5c3 0 4-6 7-6M17 9l3 3-3 3',
   split: 'M4 12h5c3 0 4-6 7-6h4M9 12c3 0 4 6 7 6h4M17 3l3 3-3 3M17 15l3 3-3 3',
   trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6',

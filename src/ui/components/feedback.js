@@ -3,6 +3,7 @@
  */
 import { h } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
+import { trackOverlay } from '../../core/router.js';
 
 let toastTimer = null;
 
@@ -20,6 +21,24 @@ export function toast(message, ms = 2600) {
 }
 
 /**
+ * 글자를 클립보드에 복사하고 알린다(클립보드 API가 막히면 임시 입력란으로 복사).
+ * @param {string} text
+ * @returns {Promise<boolean>}
+ */
+export async function copyText(text) {
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; } catch {
+    const ta = h('textarea', { style: 'position: fixed; opacity: 0; top: 0; left: 0', readonly: true }, text);
+    document.body.append(ta);
+    ta.select();
+    try { ok = document.execCommand('copy'); } catch { ok = false; }
+    ta.remove();
+  }
+  toast(t(ok ? 'common.copied' : 'common.copyFail'));
+  return ok;
+}
+
+/**
  * 하단 시트를 연다. Esc·바깥 탭으로 닫힌다.
  * 항목은 label(필수)·desc(보조 설명)·group(앞에 붙는 그룹 제목)을 가질 수 있다.
  * onDismiss는 항목을 고르지 않고 닫았을 때(취소·Esc·바깥 탭)만 불린다.
@@ -29,8 +48,9 @@ export function toast(message, ms = 2600) {
  */
 export function openSheet(opt) {
   const prevFocus = document.activeElement;
-  const close = () => { scrim.remove(); document.removeEventListener('keydown', onKey); prevFocus?.focus?.(); };
-  const dismiss = () => { close(); opt.onDismiss?.(); };
+  let open = true;
+  const close = () => { if (!open) return; open = false; untrack(); scrim.remove(); document.removeEventListener('keydown', onKey); prevFocus?.focus?.(); };
+  const dismiss = () => { if (!open) return; close(); opt.onDismiss?.(); };
   const onKey = (e) => { if (e.key === 'Escape') dismiss(); };
   const sheet = h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': opt.title || '' },
     opt.title && h('h2', null, opt.title),
@@ -48,6 +68,7 @@ export function openSheet(opt) {
   const scrim = h('div', { class: 'sheet-scrim', onClick: (e) => { if (e.target === scrim) dismiss(); } }, sheet);
   document.body.append(scrim);
   document.addEventListener('keydown', onKey);
+  const untrack = trackOverlay(dismiss);
   sheet.querySelector('button')?.focus();
   return close;
 }
@@ -61,7 +82,8 @@ export function openSheet(opt) {
 export function confirmDialog(opt) {
   return new Promise((resolve) => {
     const prevFocus = document.activeElement;
-    const done = (v) => { scrim.remove(); document.removeEventListener('keydown', onKey); prevFocus?.focus?.(); resolve(v); };
+    let open = true;
+    const done = (v) => { if (!open) return; open = false; untrack(); scrim.remove(); document.removeEventListener('keydown', onKey); prevFocus?.focus?.(); resolve(v); };
     const onKey = (e) => { if (e.key === 'Escape') done(false); };
     const ok = h('button', { class: 'btn ' + (opt.danger ? 'danger' : 'primary'), onClick: () => { if (opt.onConfirm?.() !== false) done(true); } }, opt.confirmLabel || t('common.ok'));
     const box = h('div', { class: 'dialog', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'dlg-t' },
@@ -72,6 +94,7 @@ export function confirmDialog(opt) {
     const scrim = h('div', { class: 'sheet-scrim center', onClick: (e) => { if (e.target === scrim) done(false); } }, box);
     document.body.append(scrim);
     document.addEventListener('keydown', onKey);
+    const untrack = trackOverlay(() => done(false));
     (box.querySelector('input, select') || ok).focus();
   });
 }
