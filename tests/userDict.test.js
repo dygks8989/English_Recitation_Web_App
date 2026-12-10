@@ -1,0 +1,96 @@
+// 사용자 사전(SRS-DIC-009)·패키지 카테고리(SRS-PKG-015) 순수 함수 시험.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { termKey, appliesTo, rankEntries, cleanEntry, findUserEntries, termsInText, USER_DICT_LIMITS } from '../src/words/userDict.js';
+import { DictData, createBundledDictionary, createDictionaryService } from '../src/words/index.js';
+import { queryPackages } from '../src/document/packageQuery.js';
+import { PRESET_CATEGORIES, CATEGORY_GROUPS, categoryNameKey } from '../src/data/categoryPresets.js';
+import { STORES, DB_VERSION } from '../src/data/db.js';
+
+const E = (id, term, meaning, categories = [], updated_at = '2026-01-01') => ({ id, term, term_key: termKey(term), meaning, categories, updated_at });
+const LIST = [
+  E('1', 'grace', '은혜', ['p:christianity']),
+  E('2', 'grace', '우아함'),
+  E('3', 'ledger', '원장', ['p:accounting']),
+  E('4', 'set off', '상계하다', ['p:accounting']),
+  E('5', 'compiler', '컴파일러', ['p:cs', 'p:dev']),
+];
+
+test('TC-DIC-009 ①: 표제어 키는 대소문자·따옴표·문장부호·공백을 무시한다', () => {
+  assert.equal(termKey('  Set   Off! '), 'set off');
+  assert.equal(termKey('Lord’s'), "lord's");
+  assert.equal(termKey('...'), '');
+});
+
+test('TC-DIC-009 ②: 카테고리 적용 규칙(공통 = 모든 패키지, 겹치면 적용, 패키지 밖 = 모두)', () => {
+  assert.equal(appliesTo(LIST[0], ['p:christianity', 'p:history']), true);
+  assert.equal(appliesTo(LIST[0], ['p:cs']), false);
+  assert.equal(appliesTo(LIST[0], []), false);
+  assert.equal(appliesTo(LIST[1], ['p:cs']), true);
+  assert.equal(appliesTo(LIST[1], []), true);
+  assert.equal(appliesTo(LIST[0], undefined), true);
+  // 카테고리가 겹치는 항목 → 공통 → 나머지
+  const r = rankEntries(LIST.slice(0, 2), ['p:christianity']).map((e) => e.id);
+  assert.deepEqual(r, ['1', '2']);
+  assert.deepEqual(rankEntries(LIST.slice(0, 2), undefined).map((e) => e.id), ['2', '1']);
+});
+
+test('TC-DIC-009 ③: 맥락별 찾기 — 기독교 패키지는 "은혜", 회계 패키지는 공통 뜻만', async () => {
+  assert.deepEqual((await findUserEntries(['grace'], ['p:christianity'], LIST)).map((e) => e.meaning), ['은혜', '우아함']);
+  assert.deepEqual((await findUserEntries(['Grace'], ['p:accounting'], LIST)).map((e) => e.meaning), ['우아함']);
+  assert.deepEqual(await findUserEntries(['ledger'], ['p:christianity'], LIST), []);
+});
+
+test('TC-DIC-009 ④: 입력 검증(빈 값·길이·카테고리 수·없는 카테고리 제거·품사)', () => {
+  assert.throws(() => cleanEntry({ term: ' ', meaning: 'x' }), { key: 'udict.err.term' });
+  assert.throws(() => cleanEntry({ term: 'a', meaning: '' }), { key: 'udict.err.meaning' });
+  assert.throws(() => cleanEntry({ term: 'a'.repeat(USER_DICT_LIMITS.term + 1), meaning: 'x' }), { key: 'udict.err.long' });
+  const many = Array.from({ length: USER_DICT_LIMITS.categories + 1 }, (_, i) => `c:${i}`);
+  assert.throws(() => cleanEntry({ term: 'a', meaning: 'x', categories: many }), { key: 'udict.err.cats' });
+  const c = cleanEntry({ term: ' Set  off ', meaning: ' 상계하다 ', pos: 'verb', categories: ['p:accounting', 'p:accounting', 'gone'] }, new Set(['p:accounting']));
+  assert.deepEqual(c, { term: 'Set off', term_key: 'set off', meaning: '상계하다', note: '', pos: 'verb', categories: ['p:accounting'] });
+  assert.equal(cleanEntry({ term: 'a', meaning: 'x', pos: 'bogus' }).pos, '');
+});
+
+const data = new DictData(async (path) => JSON.parse(await readFile(new URL(`../vendor/dict/${path}`, import.meta.url), 'utf8')));
+const bundled = createBundledDictionary(data);
+
+test('TC-DIC-009 ⑤: 문장 속 용어(활용형 원형 복원·구·등장 순·맥락)', async () => {
+  await bundled.ready();
+  const lemmaDict = bundled.lemmaDict();
+  const text = 'They set off the debt against the ledgers, by grace.';
+  const acc = await termsInText(text, ['p:accounting'], { list: LIST, lemmaDict });
+  assert.deepEqual(acc.map((x) => x.entry.meaning), ['상계하다', '원장', '우아함']);
+  const chr = await termsInText(text, ['p:christianity'], { list: LIST, lemmaDict });
+  assert.deepEqual(chr.map((x) => x.entry.meaning), ['은혜']);
+});
+
+test('TC-DIC-009 ⑥: 사전 검색 결과에 맥락에 맞는 사용자 뜻이 먼저 나온다', async () => {
+  const svc = createDictionaryService({ bundled, online: null, wordKeys: () => data.wordKeys(), rank: () => data.rank(),
+    userEntries: (keys, cats) => findUserEntries(keys, cats, LIST) });
+  const w = await svc.lookupWord('ledgers', { categories: ['p:accounting'] });
+  assert.equal(w.user[0]?.meaning, '원장');
+  const w2 = await svc.lookupWord('ledgers', { categories: ['p:cs'] });
+  assert.equal(w2.user.length, 0);
+  const g = await svc.lookupWord('grace', { categories: ['p:christianity'] });
+  assert.deepEqual(g.user.map((e) => e.meaning), ['은혜', '우아함']);
+});
+
+test('TC-PKG-015 ①: 기본 카테고리(학문·종교·직무) ID·이름이 유일하고 요청한 예시를 포함한다', () => {
+  const ids = PRESET_CATEGORIES.map((c) => c.id);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.equal(new Set(PRESET_CATEGORIES.map((c) => categoryNameKey(c.name))).size, ids.length);
+  for (const n of ['과학', '컴퓨터공학', '화학', '기독교', '회계']) assert.ok(PRESET_CATEGORIES.some((c) => c.name === n), n);
+  for (const c of PRESET_CATEGORIES) assert.ok(c.id.startsWith('p:') && CATEGORY_GROUPS.includes(c.group));
+  assert.ok(DB_VERSION >= 11 && STORES.categories && STORES.userDict);
+});
+
+test('TC-PKG-015 ②: 패키지 목록 카테고리 필터(복수 소속)·이름 검색·사용 중인 카테고리 목록', () => {
+  const mk = (id, name, categories) => ({ pkg: { id, name, categories, updated_at: '2026-01-01' }, doc: { id: `d${id}`, title: name } });
+  const items = [mk('a', 'Romans', ['p:christianity', 'p:history']), mk('b', 'Ledger basics', ['p:accounting']), mk('c', 'Misc', [])];
+  const names = new Map(PRESET_CATEGORIES.map((c) => [c.id, c.name]));
+  assert.deepEqual(queryPackages(items, { category: 'p:history', names }).items.map((it) => it.pkg.id), ['a']);
+  assert.deepEqual(queryPackages(items, { q: '회계', names }).items.map((it) => it.pkg.id), ['b']);
+  assert.deepEqual(queryPackages(items, { names }).categories, ['p:christianity', 'p:history', 'p:accounting'].sort((x, y) => names.get(x).localeCompare(names.get(y), 'ko')));
+});

@@ -9,7 +9,7 @@ const {
 } = require('docx');
 
 const SRC = __dirname;
-const OUT = path.join(SRC, '..', 'SRS_영어발음암송학습웹앱_v1.8.docx');
+const OUT = path.join(SRC, '..', 'SRS_영어발음암송학습웹앱_v1.9.docx');
 const FONT = '맑은 고딕';
 const DOC_TITLE = '영어 발음·암송 학습 웹 애플리케이션';
 
@@ -120,7 +120,7 @@ const LANDSCAPE_W = 16838 - 2 * 1134; // 14570
 
 function headerFooter() {
   return {
-    headers: { default: new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [run(`${DOC_TITLE} 소프트웨어 요구사항 명세서(SRS) v1.8`, { size: 16, color: '7F7F7F' })] })] }) },
+    headers: { default: new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [run(`${DOC_TITLE} 소프트웨어 요구사항 명세서(SRS) v1.9`, { size: 16, color: '7F7F7F' })] })] }) },
     footers: { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ children: ['- ', PageNumber.CURRENT, ' -'], font: FONT, size: 18 })] })] }) },
   };
 }
@@ -132,7 +132,7 @@ front.push(para(DOC_TITLE, { size: 40, bold: true, align: AlignmentType.CENTER, 
 front.push(para('소프트웨어 요구사항 명세서', { size: 48, bold: true, align: AlignmentType.CENTER, after: 120 }));
 front.push(para('(Software Requirements Specification, SRS)', { size: 24, align: AlignmentType.CENTER, after: 1600 }));
 front.push(table(['항목', '내용'], [
-  ['문서 버전', '1.8'],
+  ['문서 버전', '1.9'],
   ['작성일', '2026-12-07'],
   ['상위 문서', '시스템 요구사항 명세서(SSRS) v1.1'],
   ['문서 목적', 'SSRS 요구사항의 소프트웨어 수준 구체화, 정량적 합격 기준 정의 및 시험평가 기준 수립'],
@@ -151,6 +151,7 @@ front.push(table(['버전', '일자', '변경 내용', '작성'], [
   ['1.6', '2026-12-09', '오픈 소스 고지 요구사항 추가(SRS-MNT-005: 제3자 라이브러리·사전 데이터·음성 모델의 라이선스·출처·원본 위치 고지, 라이선스 전문 열람, GPL·LGPL 소스 위치·LAME 링크). 사용자 데이터 삭제 시 숙련도·복습 일정·일별 통계를 남은 기록으로 다시 계산하도록 명확화(SRS-SEC-009)', '개발팀'],
   ['1.7', '2026-12-09', 'MP3 생성 시 예상 소요 시간(시작 전)과 남은 시간·전체 진행률(생성 중) 표시 추가, 100문장 30초 기준은 음성 생성 완료 후 병합 시간임을 합격 기준에 명시(SRS-MP3-003 ②~④)', '개발팀'],
   ['1.8', '2026-12-10', '뷰어 문장 선택 개편: 탭으로 추가·해제(점선 밑줄), 액션 시트 대신 아이콘 선택 도구 막대(VWR-005~007). 문장 번역 추가(VWR-011). 번역 어댑터 확정: 브라우저 내장 번역기 → 무료 온라인 번역(MyMemory, 동의 후, 하루 5,000자) → 숙어 반영 직역(DIC-008, ITF-012/015). 번역 타임아웃·한도 파라미터(P-17, P-32)'],
+  ['1.9', '2026-12-10', '사용자 사전 추가(DIC-009): 단어·구 뜻을 직접 정하고 카테고리별로 적용, 검색 결과·직역·문장 번역에 우선 표시. 패키지 카테고리 추가(PKG-015): 학문·종교·직무 기본 카테고리 + 사용자 정의, 복수 지정, 서재 필터·내보내기 연동(PKG-004/006/009 분류 → 카테고리). 엔터티 Category·UserDictEntry 추가, Package.categories 추가', '개발팀'],
 ], [1000, 1500, 5638, 1500], { center: [0, 1, 3] }));
 front.push(gap());
 front.push(para('목차', { size: 28, bold: true, after: 120 }));
@@ -371,7 +372,7 @@ back.push(table(['엔터티', '구분', '설명', '주요 속성 (FK: 참조 속
   ['SentenceRevision', '추가', '문장 개정 이력', 'id, sentence_id(FK,NN), prev_text, change_type(수정/병합/분리), created_at', 'TXT-011, DAT-007'],
   ['Audio', 'SSRS', '음성 정보', 'id, sentence_id(FK, 단일 문장), document_id(FK), provider, voice, locale, rate, format, cache_key(UNIQUE), opfs_path, size, duration_ms, sha256, created_at', 'MP3-005/006'],
   ['AudioSentence', '추가', '범위 MP3-문장 연결', 'audio_id(FK), sentence_id(FK), order_no', 'MP3-003/005'],
-  ['Package', 'SSRS', '학습 패키지', 'id, document_id(FK,NN,UNIQUE), name(NN), description, category, tags, settings_json, created_at, updated_at', 'PKG-001~012'],
+  ['Package', 'SSRS', '학습 패키지', 'id, document_id(FK,NN,UNIQUE), name(NN), description, category(표시용 카테고리 이름), categories(카테고리 ID 배열, 다중 인덱스), tags, settings_json, created_at, updated_at', 'PKG-001~012, PKG-015'],
   ['Content', 'SSRS', '학습 콘텐츠', 'id, package_id(FK,NN), content_type(암송/퀴즈,NN), status(초안/완료,NN), draft_of(FK, 완료본 편집본일 때), name(NN), description, voice_settings_json, created_at, updated_at', 'CNT-001~019'],
   ['ContentSentence', '추가', '콘텐츠-문장 참조', 'content_id(FK), sentence_id(FK), order_no', 'CNT-002~005, DAT-005'],
   ['ContentStep', 'SSRS', '학습 단계', 'id, content_id(FK,NN), order_no, name, step_type(9종), target_mode(개별/범위), settings_json(반복·속도·간격·단위·통과 기준·빈칸·원문 표시·대기 배수·녹음·단서)', 'CNT-006~009'],
@@ -388,6 +389,8 @@ back.push(table(['엔터티', '구분', '설명', '주요 속성 (FK: 참조 속
   ['WordQuizResult', '추가', '단어 문제 결과', 'id, session_id, vocabulary_id, quiz_type(meaning·word·context), format(input·choice), response, is_correct, accepted(정답 인정), response_ms, round(0 = 본 출제, 1~3 = 말미 재출제, 누적 정답률은 0만 집계), mastery_before(본 출제 반영 전 단어 숙련도), created_at', 'WQZ-011, STA-006'],
   ['SentenceMastery', '추가', '문장 숙련도·복습', 'sentence_id(PK,FK), mastery(0~5), is_weak(0/1), next_review_at, recent_scores_json(최근 5회 일치율), eval_count, last_rate, evaluated_at', 'STA-003/005/006'],
   ['StatDaily', '추가', '일별 학습 요약', 'key(PK: 날짜|content_id|method), day(기기 시간대 날짜), content_id, method, sessions, word_sessions(단어 학습 세션 ID), seconds, 정답·문항 수, 일치율 합·수, 발음 점수 합·수 — 이력 저장과 같은 트랜잭션에서 누적, 원자료로 재계산 가능', 'STA-007'],
+  ['Category', '추가', '사용자 정의 카테고리', 'id(PK), name(NN, 30자, 중복 불가), group(custom), created_at (기본 카테고리는 앱 코드의 고정 ID "p:…"로 저장소에 두지 않음)', 'PKG-015, DIC-009'],
+  ['UserDictEntry', '추가', '사용자 사전 항목', 'id(PK), term(NN), term_key(정규화 표제어, 인덱스), meaning(NN), pos, note, categories(카테고리 ID 배열, 다중 인덱스, 빈 배열 = 모든 패키지), created_at, updated_at', 'DIC-009'],
   ['DictCache', '추가', '외부 사전 결과 캐시', 'key(PK: 공급자:표제어), result(표준 스키마 또는 결과 없음), at(조회 시각) — 30일 유효', 'PRF-005, ITF-012'],
   ['ApiUsage', '추가', 'API 월간 사용량', 'provider, kind, year_month, amount, unit — 복합 PK', 'ITF-015'],
   ['VoiceModel', '추가', '기기 내 음성 모델', 'id(PK), kind(tts·stt), name, locale, version, size, sha256, license, source_url, opfs_path, downloaded_at', 'ITF-016'],

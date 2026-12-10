@@ -723,3 +723,30 @@ label.vocab-item input { grid-area: chk; width: 22px; height: 22px; accent-color
   .row > a:not(.btn):not(.icon-btn), .license-item a, a.small, a.chip { display: inline-flex; align-items: center; min-height: var(--tap); }
   a.chip { min-width: var(--tap); justify-content: center; height: auto; }
 }
+
+/* 카테고리(SRS-PKG-015)·내 사전(SRS-DIC-009) */
+.dialog { max-height: calc(100dvh - 32px); overflow-y: auto; }
+.cat-picker { display: flex; flex-direction: column; gap: 6px; }
+.cat-summary { margin: 0; }
+.cat-group { border: 1px solid var(--line); border-radius: 12px; padding: 0 10px; }
+.cat-group > summary { min-height: 44px; display: flex; align-items: center; gap: 4px; cursor: pointer; font-size: 14px; font-weight: 600; }
+.cat-chip-row { display: flex; flex-wrap: wrap; gap: 6px; padding-bottom: 10px; }
+.cat-add { padding-bottom: 10px; }
+.cat-add .input { flex: 1; min-width: 0; }
+.cat-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.cat-chip { height: 20px; font-size: 11px; padding: 0 8px; }
+.dict-user { border: 1px solid var(--accent); border-radius: 12px; padding: 8px 12px; background: var(--accent-soft); }
+.dict-user h3 { margin: 0 0 4px; display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--accent-ink); }
+.dict-user ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.dict-user li { display: flex; align-items: flex-start; gap: 6px; }
+.dict-user-main { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--ink); }
+.dict-user-main p { flex-basis: 100%; }
+.dict-user-add { align-self: flex-start; }
+.s-tr-terms { display: block; margin-top: 2px; font-size: 12px; color: var(--ink-2); }
+.s-tr-terms-h { font-weight: 700; color: var(--accent-ink); }
+.udict-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.udict-row { width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; text-align: left; border: 0; color: inherit; font: inherit; cursor: pointer; }
+.udict-term { font-weight: 700; font-family: var(--font-read); }
+.udict-mean { flex: 1; color: var(--ink-2); min-width: 40%; }
+.cat-group > summary::after { content: '▾'; margin-left: auto; color: var(--sub); }
+.cat-group[open] > summary::after { content: '▴'; }

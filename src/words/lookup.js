@@ -9,6 +9,9 @@
  * 3. 상태: 내장 사전에 있으면 ok(온라인 실패는 무시). 없고 온라인에 있으면 ok(번역 어댑터가 있으면 영어 풀이를
  *    번역해 "기계 번역" 표시). 둘 다 없을 때 온라인 호출이 실패했으면 failed(E-DIC-002), 아니면 notFound(E-DIC-001) + 유사 단어.
  *
+ * 사용자 사전(SRS-DIC-009): deps.userEntries가 있으면 단어(원형 후보·원문 형태)·구 전체 키로 찾아 res.user에 담는다
+ * (opt.categories = 패키지 카테고리, 맥락에 적용되는 항목만). 화면은 이것을 맨 위에 보이고, 구의 단어별 뜻·직역도 사용자 뜻을 먼저 쓴다.
+ *
  * 구 검색 처리 로직(2~5단어):
  * 1. 구 전체의 원형 조합(phraseCandidates)이 숙어 표제어와 맞으면 "숙어".
  * 2. 아니면 구간 안에서 가장 긴(같으면 앞쪽) 숙어를 찾아 함께 보이고, 구 전체는 번역 어댑터(translate.js)로 기계 번역한다.
@@ -83,11 +86,11 @@ export function glossPhrase(wordList, spans) {
  * @typedef {{ get: (key: string) => Promise<{ result: any, at: number } | undefined>, put: (key: string, value: { result: any, at: number }) => Promise<void> }} DictCache
  * @typedef {import('./provider.js').DictEntry} DictEntry
  * @typedef {{ type: 'word', query: string, lemma: string, candidates: string[], entry: DictEntry | null, online: DictEntry | null,
- *   phonetic: string, status: 'ok'|'notFound'|'failed', error?: string, suggestions: string[] }} WordResult
- * @typedef {{ surface: string, lemma: string, meaning: string }} PhraseWord
+ *   phonetic: string, status: 'ok'|'notFound'|'failed', error?: string, suggestions: string[], user: any[] }} WordResult
+ * @typedef {{ surface: string, lemma: string, meaning: string, user?: boolean }} PhraseWord
  * @typedef {{ type: 'phrase', query: string, words: string[], status: 'ok', idiom: DictEntry | null,
  *   inner: { entry: DictEntry, start: number, end: number } | null, literal: { text: string, machine: boolean, provider?: string } | null,
- *   wordList: PhraseWord[] }} PhraseResult
+ *   wordList: PhraseWord[], user: any[] }} PhraseResult
  *   literal.machine: 번역 어댑터 결과(provider = 공급자 id)면 true, 단어별 직역이면 false
  */
 
@@ -102,7 +105,8 @@ export function glossPhrase(wordList, spans) {
  *   rank?: () => Promise<(w: string) => number>,
  *   now?: () => number,
  *   onCall?: (call: { provider: string, ms: number, status: number | string }) => void,
- * }} deps onCall: 온라인 공급자를 실제로 부를 때마다(캐시 적중 제외) 호출 — 사용량 집계·로그(SRS-ITF-015, MNT-004)
+ *   userEntries?: (keys: string[], categories: string[] | undefined) => Promise<any[]>,
+ * }} deps userEntries: 사용자 사전 항목 찾기(SRS-DIC-009) onCall: 온라인 공급자를 실제로 부를 때마다(캐시 적중 제외) 호출 — 사용량 집계·로그(SRS-ITF-015, MNT-004)
  */
 export function createDictionaryService(deps) {
   const { bundled } = deps;
@@ -164,7 +168,8 @@ export function createDictionaryService(deps) {
   /**
    * 단어 검색.
    * @param {string} surface 원문 단어
-   * @param {{ signal?: AbortSignal, lemma?: string }} [opt] lemma를 주면 원형 복원 없이 그 표제어를 찾는다(후보 전환).
+   * @param {{ signal?: AbortSignal, lemma?: string, categories?: string[] }} [opt] lemma를 주면 원형 복원 없이 그 표제어를 찾는다(후보 전환).
+   *   categories: 패키지 카테고리(사용자 사전 적용 범위)
    * @returns {Promise<WordResult>}
    */
   async function lookupWord(surface, opt = {}) {
@@ -178,7 +183,8 @@ export function createDictionaryService(deps) {
     }
     const lemma = entry?.term || candidates[0] || normalizeWord(surface);
     /** @type {WordResult} */
-    const res = { type: 'word', query: surface, lemma, candidates, entry, online: null, phonetic: '', status: 'ok', suggestions: [] };
+    const res = { type: 'word', query: surface, lemma, candidates, entry, online: null, phonetic: '', status: 'ok', suggestions: [], user: [] };
+    if (deps.userEntries) res.user = await deps.userEntries([...new Set([lemma, ...candidates, normalizeWord(surface)])], opt.categories);
     let failure = null;
     try {
       res.online = (await onlineLookup(lemma, opt.signal)).result;
@@ -188,7 +194,7 @@ export function createDictionaryService(deps) {
     }
     if (!entry && res.online) res.online = await translateSenses(res.online, opt.signal);
     res.phonetic = entry?.phonetic || res.online?.phonetic || bundled.phonetic(lemma);
-    if (!entry && !res.online) {
+    if (!entry && !res.online && !res.user.length) {
       if (failure) { res.status = 'failed'; res.error = failure; }
       else { res.status = 'notFound'; res.suggestions = await suggest(surface); }
     }
@@ -204,14 +210,15 @@ export function createDictionaryService(deps) {
   /**
    * 구 검색(2~5단어).
    * @param {string[]} words 원문 단어
-   * @param {{ signal?: AbortSignal }} [opt]
+   * @param {{ signal?: AbortSignal, categories?: string[] }} [opt]
    * @returns {Promise<PhraseResult>}
    */
   async function lookupPhrase(words, opt = {}) {
     await bundled.ready();
     const ws = words.slice(0, PHRASE_MAX);
     /** @type {PhraseResult} */
-    const res = { type: 'phrase', query: ws.join(' '), words: ws, status: 'ok', idiom: null, inner: null, literal: null, wordList: [] };
+    const res = { type: 'phrase', query: ws.join(' '), words: ws, status: 'ok', idiom: null, inner: null, literal: null, wordList: [], user: [] };
+    if (deps.userEntries) res.user = await deps.userEntries([res.query], opt.categories);
     const whole = matchIdiom(ws);
     if (whole) { res.idiom = await bundled.lookup(whole); return res; }
     // 구간 안 가장 긴 숙어(길이 내림차순, 같은 길이면 앞쪽)
@@ -225,7 +232,10 @@ export function createDictionaryService(deps) {
       const cands = lemmaCandidates(w, bundled.lemmaDict());
       let e = null;
       for (const c of cands) { e = await bundled.lookup(c); if (e) break; }
-      res.wordList.push({ surface: w, lemma: e?.term || cands[0] || normalizeWord(w), meaning: firstMeaning(e?.senses.find((x) => x.ko)?.ko) });
+      const lemma = e?.term || cands[0] || normalizeWord(w);
+      const mine = deps.userEntries ? (await deps.userEntries([...new Set([lemma, ...cands, normalizeWord(w)])], opt.categories))[0] : null;
+      res.wordList.push(mine ? { surface: w, lemma, meaning: firstMeaning(mine.meaning), user: true }
+        : { surface: w, lemma, meaning: firstMeaning(e?.senses.find((x) => x.ko)?.ko) });
     }
     const tr = deps.getTranslator?.();
     if (tr?.isAvailable()) {

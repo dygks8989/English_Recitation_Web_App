@@ -3,8 +3,10 @@
  * 스키마를 바꿀 때는 DB_VERSION을 올리고 upgrade()에 `if (to(N))` 분기를 추가한다(기존 분기 수정 금지).
  */
 
+import { PRESET_CATEGORIES, categoryNameKey } from './categoryPresets.js';
+
 export const DB_NAME = 'recitation';
-export const DB_VERSION = 10;
+export const DB_VERSION = 11;
 
 /** 저장소 이름 상수. 데이터 사전(SRS 5장) 엔터티와 1:1. */
 export const STORES = Object.freeze({
@@ -37,6 +39,8 @@ export const STORES = Object.freeze({
   statDaily: 'stat_daily',
   apiUsage: 'api_usage',
   logs: 'logs',
+  categories: 'categories',
+  userDict: 'user_dict',
 });
 
 /**
@@ -157,6 +161,46 @@ function upgrade(db, oldVersion, tx) {
     // 로그(SRS-MNT-004): 자동 증가 seq로 순서를 두어 오래된 순 삭제(최대 10,000건)를 범위 삭제로 한다.
     db.createObjectStore(STORES.logs, { keyPath: 'seq', autoIncrement: true }).createIndex('created_at', 'created_at');
   }
+  if (to(11)) {
+    // 카테고리(SRS-PKG-015)와 사용자 사전(SRS-DIC-009). 기본 카테고리는 코드(categoryPresets.js), 저장소엔 사용자 정의만.
+    db.createObjectStore(STORES.categories, { keyPath: 'id' }).createIndex('name', 'name');
+    const u = db.createObjectStore(STORES.userDict, { keyPath: 'id' });
+    u.createIndex('term_key', 'term_key');
+    u.createIndex('categories', 'categories', { multiEntry: true });
+    tx.objectStore(STORES.packages).createIndex('categories', 'categories', { multiEntry: true });
+    if (oldVersion >= 1) migratePackageCategories(tx);
+  }
+}
+
+/**
+ * v10 이하 패키지의 분류 문자열(패키지 → 문서 분류)을 카테고리 ID 배열로 옮긴다.
+ * 기본 카테고리와 이름이 같으면 그 ID, 아니면 같은 이름의 사용자 정의 카테고리를 만든다.
+ * @param {IDBTransaction} tx
+ */
+function migratePackageCategories(tx) {
+  const cats = tx.objectStore(STORES.categories);
+  const byName = new Map(PRESET_CATEGORIES.map((c) => [categoryNameKey(c.name), c.id]));
+  tx.objectStore(STORES.documents).getAll().onsuccess = (e) => {
+    const docCat = new Map(/** @type {any[]} */ (e.target.result).map((d) => [d.id, d.category || '']));
+    tx.objectStore(STORES.packages).openCursor().onsuccess = (ev) => {
+      const cur = ev.target.result;
+      if (!cur) return;
+      const p = cur.value;
+      const name = String(p.category || docCat.get(p.document_id) || '').trim().slice(0, 30);
+      let ids = [];
+      if (name) {
+        const key = categoryNameKey(name);
+        if (!byName.has(key)) {
+          const id = `c:${byName.size}:${Date.now().toString(36)}`;
+          cats.put({ id, name, group: 'custom', created_at: new Date().toISOString() });
+          byName.set(key, id);
+        }
+        ids = [byName.get(key)];
+      }
+      if (!Array.isArray(p.categories)) cur.update({ ...p, categories: ids });
+      cur.continue();
+    };
+  };
 }
 
 /**

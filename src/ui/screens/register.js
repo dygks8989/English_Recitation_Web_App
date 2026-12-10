@@ -10,11 +10,12 @@ import { navigate } from '../../core/router.js';
 import { getSetting, setSetting } from '../../data/index.js';
 import {
   registerText, registerDocument, structureText, structureBlocks, suggestTitle, LIMITS,
-  extractFile, summarize, DocError, findDuplicates, listCategories, sha256Hex,
+  extractFile, summarize, DocError, findDuplicates, sha256Hex,
 } from '../../document/index.js';
 import { appBar } from '../components/shell.js';
 import { toast, openSheet } from '../components/feedback.js';
 import { icon } from '../components/icons.js';
+import { categoryPicker } from '../components/categoryUi.js';
 
 /** 한 번에 고를 수 있는 파일 수(SRS-DOC-002). */
 export const MAX_FILES = 10;
@@ -31,8 +32,6 @@ const stripExt = (name) => name.replace(/\.[^.]+$/, '');
  * @param {'text'|'file'|'shared'} [mode]
  */
 export async function renderRegister(main, mode = 'text') {
-  const categories = await listCategories();
-  const datalist = h('datalist', { id: 'reg-cats' }, categories.map((c) => h('option', { value: c })));
   let ack = !!getSetting('notice.copyrightAck');
   /** 저작권 확인 체크(최초 등록 1회, SRS-DOC-008). 확인 전에는 등록 버튼이 비활성이다. */
   const ackBoxes = [];
@@ -52,9 +51,13 @@ export async function renderRegister(main, mode = 'text') {
       h('label', { for: `${prefix}-${id}` }, t(key), h('span', { class: 'muted small' }, ` (${t('common.optional')})`)),
       h(multiline ? 'textarea' : 'input', {
         id: `${prefix}-${id}`, class: multiline ? 'textarea' : 'input', maxlength: max,
-        list: id === 'category' ? 'reg-cats' : null, placeholder: id === 'category' ? t('register.categoryHint') : null,
         style: multiline ? 'min-height: 96px; font-family: var(--font-ui); font-size: 15px' : null,
       }));
+    // 패키지 카테고리(SRS-PKG-015, 복수): 사용자 사전 적용 범위와 라이브러리 분류에 쓴다.
+    let picker = null;
+    const catHolder = h('div', { class: 'field' }, h('span', { class: 'label' }, t('category.title'), h('span', { class: 'muted small' }, ` (${t('common.optional')})`)),
+      h('span', { class: 'small muted' }, t('category.pkgHint')));
+    categoryPicker([], { id: `${prefix}-cats` }).then((p) => { picker = p; catHolder.append(p.el); });
     const titleInput = h('input', { id: `${prefix}-title`, class: 'input', maxlength: LIMITS.title, value: title, required: true });
     const node = h('div', { style: 'display: flex; flex-direction: column; gap: 12px' },
       h('div', { class: 'field' }, h('label', { for: `${prefix}-title` }, t('register.titleLabel')),
@@ -63,12 +66,13 @@ export async function renderRegister(main, mode = 'text') {
         h('summary', { style: 'min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 500' }, t('register.more')),
         h('div', { style: 'display: flex; flex-direction: column; gap: 12px; padding-top: 8px' },
           field('author', 'register.author', LIMITS.author),
-          field('category', 'register.category', LIMITS.category),
+          catHolder,
           field('source', 'register.source', LIMITS.source),
           field('desc', 'register.description', LIMITS.description, true))));
     const read = () => {
       const v = (id) => /** @type {HTMLInputElement} */ (node.querySelector(`#${prefix}-${id}`))?.value || '';
-      return { title: titleInput.value, author: v('author'), category: v('category'), source: v('source'), description: v('desc') };
+      return { title: titleInput.value, author: v('author'), category: (picker?.names() || []).join(', ').slice(0, LIMITS.category),
+        categories: picker?.value() || [], source: v('source'), description: v('desc') };
     };
     return { node, titleInput, read };
   };
@@ -310,7 +314,7 @@ export async function renderRegister(main, mode = 'text') {
     tabBtns[tabs.indexOf(next)].focus();
   });
 
-  main.replaceChildren(appBar({ title: t('register.title'), back: '#/' }), tablist, panes.text, panes.file, datalist);
+  main.replaceChildren(appBar({ title: t('register.title'), back: '#/' }), tablist, panes.text, panes.file);
   textPane.update();
   selectTab(mode === 'text' ? 'text' : 'file');
   if (mode === 'shared') await receiveShared();

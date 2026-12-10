@@ -1,0 +1,140 @@
+/**
+ * 사용자 사전(SRS-DIC-009): 사용자가 정한 단어·구의 뜻. 항목마다 카테고리(복수)를 달고,
+ * 패키지 카테고리와 하나라도 겹치는 항목(카테고리가 없는 항목은 모든 패키지)을 사전 검색·문장 번역에서 먼저 보인다.
+ * 같은 표제어에 카테고리가 다른 항목을 여러 개 둘 수 있다(예: spirit — 기독교 "성령", 철학 "정신").
+ *
+ * 처리 로직:
+ * - term_key = 소문자·곧은 따옴표·단어 사이 공백 하나(문장부호 제거). 단어 검색은 원형 후보·원문 형태의 키로,
+ *   구 검색은 구 전체 키로 찾는다.
+ * - 적용 범위(appliesTo): 맥락 카테고리가 없으면(undefined, 패키지 밖 화면) 모든 항목, 배열이면 공통 항목 + 겹치는 항목.
+ * - 문장 안 용어(termsInText): 한 단어 항목은 문장 토큰의 원형 후보와, 여러 단어 항목은 정규화한 문장 안 단어 경계 일치로 찾는다.
+ */
+import { STORES, transaction, promisify, newId, now, KeyedError } from '../data/index.js';
+import { POS_KEYS } from './provider.js';
+import { wordTokens, lemmaCandidates } from './lemma.js';
+
+/** 입력 한도. */
+export const USER_DICT_LIMITS = Object.freeze({ term: 100, meaning: 500, note: 1000, categories: 20, entries: 20000 });
+
+/**
+ * 표제어 키(대소문자·따옴표·문장부호·공백 무시).
+ * @param {string} text
+ */
+export function termKey(text) {
+  return String(text || '').normalize('NFC').replace(/[’‘`]/g, "'").toLowerCase()
+    .replace(/[^\p{L}\p{N}'\- ]+/gu, ' ').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * 맥락 카테고리에 이 항목이 적용되는지.
+ * @param {{ categories?: string[] }} entry
+ * @param {string[] | undefined | null} cats 패키지 카테고리(undefined·null = 패키지 밖: 모두 적용)
+ */
+export function appliesTo(entry, cats) {
+  if (!Array.isArray(cats)) return true;
+  const ec = entry.categories || [];
+  return !ec.length || ec.some((c) => cats.includes(c));
+}
+
+/**
+ * 적용 순서: 맥락 카테고리와 겹치는 항목 → 공통 항목 → 나머지, 같은 순위는 최근 수정 순.
+ * @param {any[]} list @param {string[] | undefined | null} cats
+ */
+export function rankEntries(list, cats) {
+  const score = (e) => (Array.isArray(cats) && (e.categories || []).some((c) => cats.includes(c)) ? 0 : (e.categories || []).length ? 2 : 1);
+  return [...list].sort((a, b) => score(a) - score(b) || String(b.updated_at).localeCompare(String(a.updated_at)));
+}
+
+/**
+ * 입력 검증·정리.
+ * @param {any} input
+ * @param {Set<string>} [validCats] 있는 카테고리 ID(없으면 검사 생략)
+ */
+export function cleanEntry(input, validCats) {
+  const term = String(input.term || '').trim().replace(/\s+/g, ' ');
+  const meaning = String(input.meaning || '').trim();
+  const note = String(input.note || '').trim();
+  if (!termKey(term)) throw new KeyedError('udict.err.term');
+  if (term.length > USER_DICT_LIMITS.term) throw new KeyedError('udict.err.long', { field: 'term', max: USER_DICT_LIMITS.term });
+  if (!meaning) throw new KeyedError('udict.err.meaning');
+  if (meaning.length > USER_DICT_LIMITS.meaning) throw new KeyedError('udict.err.long', { field: 'meaning', max: USER_DICT_LIMITS.meaning });
+  if (note.length > USER_DICT_LIMITS.note) throw new KeyedError('udict.err.long', { field: 'note', max: USER_DICT_LIMITS.note });
+  const categories = [...new Set((input.categories || []).filter((c) => typeof c === 'string' && (!validCats || validCats.has(c))))];
+  if (categories.length > USER_DICT_LIMITS.categories) throw new KeyedError('udict.err.cats', { max: USER_DICT_LIMITS.categories });
+  const pos = POS_KEYS.includes(input.pos) ? input.pos : '';
+  return { term, term_key: termKey(term), meaning, note, pos, categories };
+}
+
+/** @type {any[] | null} 메모리 사본(검색마다 저장소를 읽지 않게). 쓰기 때 비운다. */
+let memo = null;
+
+/** 모든 사용자 사전 항목. */
+export async function listUserDict() {
+  if (!memo) memo = await transaction([STORES.userDict], 'readonly', (tx) => promisify(tx.objectStore(STORES.userDict).getAll()));
+  return memo;
+}
+
+/**
+ * 항목 저장(새로 만들기·고치기).
+ * @param {{ id?: string, term: string, meaning: string, pos?: string, note?: string, categories?: string[] }} input
+ * @param {Set<string>} [validCats]
+ */
+export async function saveUserEntry(input, validCats) {
+  const clean = cleanEntry(input, validCats);
+  const rec = await transaction([STORES.userDict], 'readwrite', async (tx) => {
+    const os = tx.objectStore(STORES.userDict);
+    const cur = input.id ? await promisify(os.get(input.id)) : null;
+    if (!cur && (await promisify(os.count())) >= USER_DICT_LIMITS.entries) throw new KeyedError('udict.err.max', { max: USER_DICT_LIMITS.entries });
+    const t = now();
+    const r = { ...(cur || { id: input.id || newId(), created_at: t }), ...clean, updated_at: t };
+    os.put(r);
+    return r;
+  });
+  memo = null;
+  return rec;
+}
+
+/** 항목 삭제. @param {string[]} ids */
+export async function deleteUserEntries(ids) {
+  await transaction([STORES.userDict], 'readwrite', (tx) => { for (const id of ids) tx.objectStore(STORES.userDict).delete(id); });
+  memo = null;
+}
+
+/** 외부(복원·초기화·카테고리 삭제) 변경 뒤 메모리 사본을 버린다. */
+export function invalidateUserDict() { memo = null; }
+
+/**
+ * 키 목록 중 하나와 맞고 맥락에 적용되는 항목(적용 순서대로).
+ * @param {string[]} keys termKey 값들
+ * @param {string[] | undefined | null} cats
+ * @param {any[]} [list] 시험용 목록
+ */
+export async function findUserEntries(keys, cats, list) {
+  const all = list || await listUserDict();
+  const ks = new Set(keys.map(termKey).filter(Boolean));
+  return rankEntries(all.filter((e) => ks.has(e.term_key) && appliesTo(e, cats)), cats);
+}
+
+/**
+ * 문장 안에 나오는 사용자 사전 용어(맥락에 적용되는 것만, 표제어당 하나, 문장 등장 순).
+ * @param {string} text
+ * @param {string[] | undefined | null} cats
+ * @param {{ lemmaDict?: Map<string, any> | Record<string, any> | null, list?: any[] }} [opt]
+ * @returns {Promise<{ entry: any, at: number }[]>}
+ */
+export async function termsInText(text, cats, opt = {}) {
+  const all = (opt.list || await listUserDict()).filter((e) => appliesTo(e, cats));
+  if (!all.length) return [];
+  const norm = ` ${termKey(text)} `;
+  const tokens = wordTokens(text);
+  const tokenKeys = tokens.map((tk) => new Set([termKey(tk.text), ...(opt.lemmaDict ? lemmaCandidates(tk.text, opt.lemmaDict) : [])]));
+  const best = new Map();
+  for (const e of rankEntries(all, cats)) {
+    if (best.has(e.term_key)) continue;
+    let at = -1;
+    if (e.term_key.includes(' ')) at = norm.indexOf(` ${e.term_key} `);
+    else { const i = tokenKeys.findIndex((s) => s.has(e.term_key)); at = i < 0 ? -1 : tokens[i].start; }
+    if (at >= 0) best.set(e.term_key, { entry: e, at });
+  }
+  return [...best.values()].sort((a, b) => a.at - b.at);
+}

@@ -9,6 +9,7 @@ import { createFreeDictionary } from './freeDictionary.js';
 import { createDictionaryService } from './lookup.js';
 import { lemmaCandidates } from './lemma.js';
 import { registerDictionaryProvider, getDictionaryProvider, registerTranslationProvider, listTranslationProviders } from './provider.js';
+import { findUserEntries, termsInText } from './userDict.js';
 import { createBrowserTranslator, createMyMemoryTranslator, createTranslationService } from './translate.js';
 
 export { wordTokens, normalizeWord, lemmaCandidates, phraseCandidates, suffixCandidates } from './lemma.js';
@@ -73,6 +74,7 @@ export function getDictionary() {
       cache: dbCache,
       onlineEnabled: () => !!getSetting('dictionary.online'),
       getTranslator,
+      userEntries: (keys, cats) => findUserEntries(keys, cats).catch(() => []),
       wordKeys: () => data.wordKeys(),
       rank: () => data.rank(),
       // 사전 호출 수 집계(SRS-ITF-015)와 API 호출 로그(SRS-MNT-004). 실패해도 검색은 계속한다.
@@ -113,4 +115,19 @@ export async function getLemmaOf() {
   await bundled.ready();
   const dict = bundled.lemmaDict();
   return (w) => lemmaCandidates(w, dict);
+}
+
+export { USER_DICT_LIMITS, termKey, appliesTo, rankEntries, cleanEntry, listUserDict, saveUserEntry, deleteUserEntries, invalidateUserDict,
+  findUserEntries } from './userDict.js';
+
+/**
+ * 문장 안 사용자 사전 용어(문장 번역 아래 "내 사전" 줄, SRS-DIC-009).
+ * @param {string} text
+ * @param {string[] | undefined} categories 패키지 카테고리
+ */
+export async function userTermsIn(text, categories) {
+  getDictionary();
+  const bundled = /** @type {any} */ (getDictionaryProvider('bundled'));
+  await bundled.ready().catch(() => {});
+  return termsInText(text, categories, { lemmaDict: bundled.lemmaDict?.() || null });
 }

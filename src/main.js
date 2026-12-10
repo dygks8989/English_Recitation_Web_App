@@ -33,6 +33,7 @@ import { renderWords } from './ui/screens/words.js';
 import { renderWordStudy } from './ui/screens/wordStudy.js';
 import { renderWordDetail } from './ui/screens/wordDetail.js';
 import { renderLabels } from './ui/screens/labels.js';
+import { renderUserDict } from './ui/screens/userDict.js';
 
 const TOKENS_KEY = 'recitation.themeTokens';
 
@@ -101,6 +102,7 @@ async function main() {
     { pattern: '/settings/audio', render: () => { shell.setTab('settings'); return renderAudioManager(el); } },
     { pattern: '/words', render: () => { shell.setTab('words'); return renderWords(el); } },
     { pattern: '/words/study', render: () => { shell.setTab(null); return renderWordStudy(el); } },
+    { pattern: '/words/dict', render: () => { shell.setTab('words'); return renderUserDict(el); } },
     { pattern: '/words/labels', render: () => { shell.setTab('words'); return renderLabels(el); } },
     { pattern: '/word/:id', render: (p) => { shell.setTab('words'); return renderWordDetail(el, p.id); } },
     { pattern: '/review', render: () => { shell.setTab('review'); return renderReview(el); } },

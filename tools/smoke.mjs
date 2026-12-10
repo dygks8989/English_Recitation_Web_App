@@ -860,6 +860,55 @@ try {
   if (trCalls.length !== nTr) fail('VWR-011: 번역 캐시 미사용');
   await page.locator('.selbar').getByRole('button', { name: '번역' }).click();
   await page.locator('.selbar').getByRole('button', { name: '선택 해제' }).click();
+  // 4-3) 패키지 카테고리(PKG-015)·내 사전(DIC-009): 서재 카드 메뉴 → 카테고리 "역사" 지정
+  await page.goto(base + '#/');
+  await page.getByRole('button', { name: 'The Gettysburg Address 메뉴' }).click();
+  await page.getByRole('button', { name: '카테고리 설정' }).click();
+  const catDlg = page.getByRole('alertdialog');
+  await catDlg.locator('summary', { hasText: '학문' }).click();
+  await catDlg.getByRole('button', { name: '역사', exact: true }).click();
+  await catDlg.getByText('선택: 역사').waitFor();
+  await page.screenshot({ path: `${OUT}/03d-category-dialog.png` });
+  await catDlg.getByRole('button', { name: '저장', exact: true }).click();
+  await page.locator('.pkg-card', { hasText: 'The Gettysburg Address' }).locator('.cat-chip', { hasText: '역사' }).waitFor();
+  // 내 사전 화면: "nation"을 기독교 카테고리로(역사 패키지에는 적용 안 됨)
+  await page.goto(base + '#/words');
+  await page.getByRole('link', { name: '내 사전' }).click();
+  await page.getByText('아직 등록한 뜻이 없습니다').waitFor();
+  await page.getByRole('button', { name: '뜻 추가' }).click();
+  let udDlg = page.getByRole('alertdialog');
+  await udDlg.locator('#ud-term').fill('nation');
+  await udDlg.locator('#ud-meaning').fill('민족(교회)');
+  await udDlg.locator('summary', { hasText: '종교' }).click();
+  await udDlg.getByRole('button', { name: '기독교', exact: true }).click();
+  await udDlg.getByRole('button', { name: '저장', exact: true }).click();
+  await page.locator('.udict-row', { hasText: '민족(교회)' }).locator('.cat-chip', { hasText: '기독교' }).waitFor();
+  // 사전 팝업에서 바로 추가(기본 카테고리 = 패키지 카테고리 "역사")
+  await page.goto(base + `#/doc/${gid}`);
+  await page.locator('.reader .s').first().waitFor();
+  pt = await wordAt(0, 'nation');
+  await page.mouse.dblclick(pt.x, pt.y);
+  await dsheet.locator('.dict-term h2', { hasText: /^nation$/ }).waitFor();
+  if (await dsheet.locator('.dict-user').count()) fail('DIC-009: 다른 카테고리 뜻이 표시됨');
+  await dsheet.getByRole('button', { name: '내 사전에 뜻 추가' }).click();
+  udDlg = page.getByRole('alertdialog');
+  if ((await udDlg.locator('#ud-term').inputValue()) !== 'nation') fail('DIC-009: 표제어 기본값');
+  await udDlg.getByText('선택: 역사').waitFor();
+  await udDlg.locator('#ud-meaning').fill('국가(역사)');
+  await udDlg.getByRole('button', { name: '저장', exact: true }).click();
+  await dsheet.locator('.dict-user .dict-user-mean', { hasText: '국가(역사)' }).waitFor();
+  if (await dsheet.locator('.dict-user', { hasText: '민족(교회)' }).count()) fail('DIC-009: 카테고리 밖 뜻 표시');
+  await page.screenshot({ path: `${OUT}/03e-dict-user.png` });
+  await page.keyboard.press('Escape');
+  // 문장 번역 아래 "내 사전" 용어
+  await page.locator('.reader .s').nth(0).click();
+  await page.locator('.selbar').getByRole('button', { name: '번역' }).click();
+  await page.locator('.reader .s-tr .s-tr-terms', { hasText: 'nation 국가(역사)' }).waitFor();
+  await page.locator('.selbar').getByRole('button', { name: '번역' }).click();
+  await page.locator('.selbar').getByRole('button', { name: '선택 해제' }).click();
+  await page.goto(base + '#/words/dict');
+  await page.getByText('2개 / 전체 2개').waitFor();
+  await page.screenshot({ path: `${OUT}/03f-user-dict.png` });
   // 5) 검색 실패(E-DIC-002) → 다시 시도 → 결과 없음(E-DIC-001) + 유사 단어 → 이동
   await page.goto(base + '#/register');
   await page.locator('#reg-text').fill('The qwzlt nation was liberti.');
@@ -1963,7 +2012,7 @@ try {
     for (let i = 0; i < 1000; i++) {
       const d = `bulk-doc-${i}`, iso = new Date(Date.UTC(2025, 0, 1, 0, i)).toISOString();
       tx.objectStore('documents').put({ id: d, title: `Bulk ${String(i).padStart(4, '0')}`, author: i % 7 ? '' : 'Lincoln', description: '', category: i % 3 ? 'Bulk' : 'Speech', sentence_count: 3, created_at: iso, updated_at: iso });
-      tx.objectStore('packages').put({ id: `bulk-pkg-${i}`, document_id: d, name: `Bulk ${String(i).padStart(4, '0')}`, description: i === 500 ? 'needle description' : '', category: i % 3 ? 'Bulk' : 'Speech', tags: i === 700 ? ['needletag'] : [], settings_json: {}, created_at: iso, updated_at: iso, last_studied_at: null });
+      tx.objectStore('packages').put({ id: `bulk-pkg-${i}`, document_id: d, name: `Bulk ${String(i).padStart(4, '0')}`, description: i === 500 ? 'needle description' : '', categories: i % 3 ? ['p:arts'] : ['p:history'], tags: i === 700 ? ['needletag'] : [], settings_json: {}, created_at: iso, updated_at: iso, last_studied_at: null });
     }
     tx.oncomplete = () => res(true);
   }));
@@ -1984,7 +2033,7 @@ try {
   const extra = await page.evaluate(async () => {
     const M = await import('/src/document/index.js');
     const own = (await M.listPackages()).filter((x) => !x.pkg.id.startsWith('bulk-'));
-    return { lincoln: M.queryPackages(own, { q: 'lincoln' }).total, speech: M.queryPackages(own, { category: 'Speech' }).total };
+    return { lincoln: M.queryPackages(own, { q: 'lincoln' }).total, speech: M.queryPackages(own, { category: 'p:history' }).total };
   });
   const searchMs = [];
   for (const [q, n] of [['needle desc', 1], ['NEEDLETAG', 1], ['lincoln', 143 + extra.lincoln]]) {
@@ -2002,10 +2051,10 @@ try {
   }
   if (Math.max(...searchMs) > 500) fail('PKG-006: 검색 시간 ' + searchMs);
   await page.getByRole('searchbox', { name: '패키지 검색' }).fill('');
-  await page.getByRole('combobox', { name: '분류' }).selectOption('Speech');
+  await page.getByRole('combobox', { name: '카테고리' }).selectOption('p:history');
   await page.getByText(`${334 + extra.speech}개 찾음`).waitFor();
   await page.screenshot({ path: `${OUT}/74-library-1000.png` });
-  await page.getByRole('combobox', { name: '분류' }).selectOption('');
+  await page.getByRole('combobox', { name: '카테고리' }).selectOption('');
   await idb((db) => new Promise((res) => {
     const tx = db.transaction(['packages', 'documents'], 'readwrite');
     for (let i = 0; i < 1000; i++) { tx.objectStore('documents').delete(`bulk-doc-${i}`); tx.objectStore('packages').delete(`bulk-pkg-${i}`); }
@@ -2123,6 +2172,7 @@ try {
     ['#/review', 'review', () => page.getByRole('heading', { name: '복습' }).first().waitFor()],
     ['#/stats', 'stats', () => page.locator('.card').first().waitFor()],
     ['#/words', 'words', () => page.locator('.vocab-list').waitFor()],
+    ['#/words/dict', 'userDict', () => page.locator('.udict-list').waitFor()],
     ['#/register', 'register', () => page.locator('#reg-text').waitFor()],
     ['#/settings/data', 'erase', () => page.locator('.card').first().waitFor()],
     ['#/settings/audio', 'audio', () => page.locator('.page').first().waitFor()],

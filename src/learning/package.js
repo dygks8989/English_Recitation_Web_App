@@ -23,6 +23,7 @@
 import {
   transaction, promisify, newId, now, KeyedError, STORES, log, deleteFile, DB_VERSION,
   ZipWriter, openZipBlob, ZIP_LIMITS, safeEntryName, bytesSha256, opfsRead, opfsWrite, opfsRemove, APP_VERSION,
+  listAllCategories, categoryMap, resolveCategoriesInTx,
 } from '../data/index.js';
 import { selectHistory, readRawInTx, writeDerivedInTx, RAW_DERIVED_STORES } from './erase.js';
 
@@ -274,7 +275,11 @@ export async function exportPackage(packageId, opt = {}) {
     data[S.audio] = [];
     data[S.fileMeta] = [];
   }
-  const pkg = data[S.packages][0];
+  // 카테고리는 이 기기 ID라서 이름을 함께 넣어 가져오는 기기에서 이름으로 맞출 수 있게 한다(SRS-PKG-015).
+  const catMap = categoryMap(await listAllCategories());
+  const pkg = { ...data[S.packages][0] };
+  pkg.category_defs = (pkg.categories || []).filter((id) => catMap.has(id)).map((id) => ({ id, name: catMap.get(id).name }));
+  data[S.packages] = [pkg];
   const chunks = [];
   const zip = new ZipWriter({ write: (b) => { chunks.push(b); } });
   const files = [];
@@ -554,7 +559,7 @@ export async function inspectPackage(file) {
 /** 가져오기를 그만둘 때 임시 파일을 지운다. */
 export const discardImport = () => opfsRemove(PKG_TMP, true);
 
-const IMPORT_STORES = [...new Set([...PKG_DATA_STORES, ...PKG_HISTORY_STORES, ...RAW_DERIVED_STORES])];
+const IMPORT_STORES = [...new Set([...PKG_DATA_STORES, ...PKG_HISTORY_STORES, ...RAW_DERIVED_STORES, S.categories])];
 
 /**
  * 검사를 통과한 패키지를 반영한다(PKG-012/014). 실패하면 기존 데이터는 그대로이고 새로 쓴 파일·임시 파일은 지운다.
@@ -622,6 +627,9 @@ export async function importPackage(inspected, opt = {}) {
         if (await promisify(keys.count(a.cache_key))) skippedAudio.push(a.file_id); else keepAudio.push(a);
       }
       fail('inTx');
+      // 카테고리: 이 기기 ID로 맞춘다(같은 ID·같은 이름 → 기존, 없으면 사용자 정의로 추가).
+      st[S.packages] = await Promise.all(st[S.packages].map(async ({ category_defs: defs, ...p }) => ({ ...p,
+        categories: await resolveCategoriesInTx(tx, Array.isArray(defs) ? defs : (Array.isArray(p.categories) ? p.categories.map((id) => ({ id, name: '' })) : [])) })));
       for (const s of PKG_DATA_STORES) {
         const rows = s === S.audio ? keepAudio : s === S.fileMeta ? st[s].filter((m) => !skippedAudio.includes(m.id)) : st[s];
         for (const r of rows) os(s).put(r);

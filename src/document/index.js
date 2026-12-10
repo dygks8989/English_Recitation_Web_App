@@ -143,7 +143,8 @@ export async function registerText(input) {
 /**
  * 문서를 등록한다. 원본 파일이 있으면 OPFS originals/에 먼저 저장하고(SRS-DAT-009),
  * 문서·문단·문장·패키지는 단일 트랜잭션으로 저장한다(SRS-TXT-014, SRS-PKG-001).
- * @param {{ title: string, author?: string, description?: string, category?: string, source?: string }} meta
+ * @param {{ title: string, author?: string, description?: string, category?: string, source?: string, categories?: string[] }} meta
+ *   categories: 패키지 카테고리 ID(복수, SRS-PKG-015). category(문서 분류 문자열)는 화면이 카테고리 이름을 이어 채운다.
  * @param {StructParagraph[]} paragraphs
  * @param {{ file?: Blob, fileName?: string, fileHash?: string }} [origin]
  * @returns {Promise<{ documentId: string, packageId: string, sentenceCount: number }>}
@@ -166,7 +167,8 @@ export async function registerDocument(meta, paragraphs, origin = {}) {
       doc.original_file_id = f.id;
     } catch { /* OPFS 미지원·실패: 원본 없이 텍스트만 등록 */ }
   }
-  const pkg = { id: newId(), document_id: doc.id, name: doc.title, description: '', category: doc.category, tags: [], settings_json: {}, created_at: t, updated_at: t, last_studied_at: null };
+  const pkg = { id: newId(), document_id: doc.id, name: doc.title, description: '', category: doc.category, categories: cleanCategoryIds(meta.categories),
+    tags: [], settings_json: {}, created_at: t, updated_at: t, last_studied_at: null };
   const rec = toRecords(fromStructure(doc.id, paragraphs));
   await transaction([STORES.documents, STORES.chapters, STORES.paragraphs, STORES.sentences, STORES.packages], 'readwrite', async (tx) => {
     tx.objectStore(STORES.documents).put(doc);
@@ -241,6 +243,30 @@ export async function findDuplicates(input) {
     if (sim >= SIMILAR_THRESHOLD) out.push({ doc, kind: 'similar', similarity: sim });
   }
   return out.sort((a, b) => b.similarity - a.similarity);
+}
+
+/** 카테고리 ID 배열 정리(문자열만, 중복 제거, 최대 20개). */
+export const cleanCategoryIds = (ids) => [...new Set((Array.isArray(ids) ? ids : []).filter((x) => typeof x === 'string' && x))].slice(0, 20);
+
+/**
+ * 패키지 카테고리 설정(SRS-PKG-015, 복수). 문서·패키지의 분류 문자열(category)은 카테고리 이름을 이은 값으로 맞춘다.
+ * @param {string} packageId
+ * @param {string[]} ids
+ * @param {string} [label] 카테고리 이름을 ", "로 이은 문자열(검색·표시용)
+ */
+export async function setPackageCategories(packageId, ids, label = '') {
+  return transaction([STORES.packages, STORES.documents], 'readwrite', async (tx) => {
+    const ps = tx.objectStore(STORES.packages);
+    const pkg = await promisify(ps.get(packageId));
+    if (!pkg) throw new KeyedError('viewer.notFound');
+    const t = now();
+    const next = { ...pkg, categories: cleanCategoryIds(ids), category: label.slice(0, LIMITS.category), updated_at: t };
+    ps.put(next);
+    const ds = tx.objectStore(STORES.documents);
+    const doc = await promisify(ds.get(pkg.document_id));
+    if (doc) ds.put({ ...doc, category: next.category, updated_at: t });
+    return next;
+  });
 }
 
 /** 기존 분류 목록(SRS-DOC-006 분류 선택). */
@@ -426,7 +452,8 @@ export async function saveReadingPosition(documentId, sentenceId) {
 /**
  * 문서 정보 수정(SRS-DOC-006 ③). 학습 패키지 이름·분류가 문서와 같았으면 함께 바꾼다.
  * @param {string} documentId
- * @param {{ title: string, author?: string, description?: string, category?: string, source?: string }} meta
+ * @param {{ title: string, author?: string, description?: string, category?: string, source?: string, categories?: string[] }} meta
+ *   categories가 있으면 패키지 카테고리도 바꾼다(SRS-PKG-015).
  * @returns {Promise<any>} 바뀐 문서
  */
 export async function updateDocumentInfo(documentId, meta) {
@@ -443,6 +470,7 @@ export async function updateDocumentInfo(documentId, meta) {
     for (const pkg of await promisify(ps.index('document_id').getAll(documentId))) {
       if (pkg.name === doc.title) pkg.name = next.title;
       if ((pkg.category || '') === (doc.category || '')) pkg.category = next.category;
+      if (Array.isArray(meta.categories)) { pkg.categories = cleanCategoryIds(meta.categories); pkg.category = next.category; }
       pkg.updated_at = next.updated_at;
       await promisify(ps.put(pkg));
     }
@@ -475,4 +503,4 @@ export async function loadPackageText(packageId) {
   };
 }
 
-export { queryPackages, searchFields, categoryOf, PACKAGE_SORTS, PACKAGE_PAGE_SIZES, PACKAGE_SEARCH_DEBOUNCE } from './packageQuery.js';
+export { queryPackages, searchFields, categoryOf, categoriesOf, PACKAGE_SORTS, PACKAGE_PAGE_SIZES, PACKAGE_SEARCH_DEBOUNCE } from './packageQuery.js';

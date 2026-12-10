@@ -4,12 +4,13 @@
  */
 import { h } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
-import { getSetting, setSetting, storageStatus } from '../../data/index.js';
-import { listPackages, queryPackages, PACKAGE_SORTS, PACKAGE_PAGE_SIZES, PACKAGE_SEARCH_DEBOUNCE } from '../../document/index.js';
+import { getSetting, setSetting, storageStatus, listAllCategories, categoryMap } from '../../data/index.js';
+import { listPackages, queryPackages, setPackageCategories, PACKAGE_SORTS, PACKAGE_PAGE_SIZES, PACKAGE_SEARCH_DEBOUNCE } from '../../document/index.js';
 import { appBar } from '../components/shell.js';
 import { icon } from '../components/icons.js';
 import { reviewCounts, packageProgress } from '../../learning/index.js';
-import { openSheet } from '../components/feedback.js';
+import { openSheet, toast } from '../components/feedback.js';
+import { categoryChips, openCategoryDialog } from '../components/categoryUi.js';
 import { exportPackageFlow, deletePackageFlow, pickAndImport } from '../components/packageUi.js';
 import { openRecitationEntry } from './recitationEntry.js';
 import { runBackup, backupReminderDays } from '../components/backupUi.js';
@@ -19,7 +20,8 @@ const fmtDate = (iso) => new Date(iso).toLocaleDateString('ko-KR', { month: 'lon
 /** @param {HTMLElement} main */
 export async function renderLibrary(main) {
   const hash = location.hash;
-  const [items, due, progress, storage] = await Promise.all([listPackages(), reviewCounts().catch(() => null), packageProgress().catch(() => new Map()), storageStatus().catch(() => null)]);
+  const [items, due, progress, storage, cats] = await Promise.all([listPackages(), reviewCounts().catch(() => null), packageProgress().catch(() => new Map()),
+    storageStatus().catch(() => null), listAllCategories().catch(() => [])]);
   for (const it of items) it.progress = progress.get(it.pkg.id) ?? 0;
   // 읽는 동안 다른 화면으로 옮겼으면 그 화면을 덮어쓰지 않는다.
   if (location.hash !== hash) return;
@@ -52,7 +54,8 @@ export async function renderLibrary(main) {
           h('span', { class: 'small muted' }, t('home.storageBody', { pct: Math.round(storage.ratio * 100) }))),
         h('a', { class: 'btn primary small-btn', href: '#/settings/audio' }, t('home.storageGo'))))
     : null;
-  const list = items.length ? packageList(main, items) : h('div', { class: 'empty page' },
+  const catMap = categoryMap(cats);
+  const list = items.length ? packageList(main, items, catMap) : h('div', { class: 'empty page' },
     h('h2', null, t('library.empty.title')),
     h('p', { class: 'muted', style: 'margin: 0' }, t('library.empty.body')),
     // 최초 실행 안내(SRS-REL-007 ④): 사이트 데이터·앱 삭제 시 데이터도 삭제됨
@@ -84,8 +87,10 @@ const state = { q: '', category: '', page: 1 };
  * 패키지 목록 영역: 검색·분류 필터·정렬·보기·페이지 크기 + 목록 + 페이지 이동.
  * @param {HTMLElement} main
  * @param {{ pkg: any, doc: any, progress: number }[]} items
+ * @param {Map<string, any>} catMap 카테고리 ID → 카테고리(SRS-PKG-015)
  */
-function packageList(main, items) {
+function packageList(main, items, catMap) {
+  const names = new Map([...catMap].map(([id, c]) => [id, c.name]));
   let timer = 0;
   const body = h('div', { class: 'pkg-list-body' });
   const count = h('span', { class: 'muted' });
@@ -99,7 +104,7 @@ function packageList(main, items) {
   const select = (label, value, options, onChange) => h('label', { class: 'pkg-select' }, h('span', { class: 'visually-hidden' }, label),
     h('select', { class: 'select', 'aria-label': label, onChange: (e) => onChange(e.currentTarget.value) },
       options.map(([v, l]) => h('option', { value: v, selected: String(v) === String(value) }, l))));
-  const categories = [...new Set(items.map((it) => it.pkg.category || it.doc.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ko'));
+  const categories = queryPackages(items, { names }).categories;
   if (state.category && !categories.includes(state.category)) state.category = '';
   const view = () => getSetting('library.view');
   const viewBtn = h('button', { class: 'icon-btn', 'aria-label': t('pkg.viewToggle'), 'aria-pressed': String(view() === 'list'), onClick: () => {
@@ -110,7 +115,7 @@ function packageList(main, items) {
   const tools = h('div', { class: 'pkg-tools' },
     h('div', { class: 'row', style: 'gap: 8px' }, search, viewBtn),
     h('div', { class: 'row pkg-filters' },
-      categories.length ? select(t('pkg.category'), state.category, [['', t('pkg.allCategories')], ...categories.map((c) => [c, c])], (v) => { state.category = v; state.page = 1; paint(); }) : null,
+      categories.length ? select(t('pkg.category'), state.category, [['', t('pkg.allCategories')], ...categories.map((c) => [c, names.get(c)])], (v) => { state.category = v; state.page = 1; paint(); }) : null,
       select(t('pkg.sort'), getSetting('library.sort'), PACKAGE_SORTS.map((k) => [k, t(`pkg.sort.${k}`)]), (v) => { setSetting('library.sort', v); state.page = 1; paint(); }),
       select(t('pkg.pageSize'), getSetting('library.pageSize'), PACKAGE_PAGE_SIZES.map((n) => [n, t('pkg.perPage', { n })]), (v) => { setSetting('library.pageSize', Number(v)); state.page = 1; paint(); })));
   const card = ({ pkg, doc, progress }) => {
@@ -120,12 +125,19 @@ function packageList(main, items) {
         h('span', { class: 'pkg-name' }, pkg.name),
         list ? null : h('span', { class: 'muted small' }, t('library.meta', { count: doc.sentence_count, date: fmtDate(pkg.last_studied_at || pkg.updated_at) }),
           progress ? ` · ${t('pkg.progress', { pct: progress })}` : ''),
-        list || !(pkg.category || doc.category) ? null : h('span', null, h('span', { class: 'chip plain' }, pkg.category || doc.category))),
+        list ? null : categoryChips(pkg.categories, catMap, 3)),
       list ? null : h('button', { class: 'btn small-btn', onClick: () => openRecitationEntry({ pkg, title: doc.title }) }, icon('recite', 18), t('viewer.recitation')),
       h('button', { class: 'icon-btn', 'aria-label': t('pkg.menu', { name: pkg.name }), onClick: () => openSheet({
         title: pkg.name,
         items: [
           { label: t('viewer.recitation'), icon: icon('recite', 20), onSelect: () => openRecitationEntry({ pkg, title: doc.title }) },
+          { label: t('category.set'), icon: icon('label', 20), onSelect: async () => {
+            const r = await openCategoryDialog({ title: t('category.setFor', { name: pkg.name }), selected: pkg.categories || [], hint: t('category.pkgHint') });
+            if (!r) return;
+            await setPackageCategories(pkg.id, r.ids, r.names.join(', '));
+            toast(t('category.saved'));
+            renderLibrary(main);
+          } },
           { label: t('pkg.export'), icon: icon('download', 20), onSelect: () => exportPackageFlow(pkg) },
           { label: t('pkg.delete'), icon: icon('trash', 20), onSelect: async () => { if (await deletePackageFlow(pkg)) renderLibrary(main); } },
         ],
@@ -133,7 +145,7 @@ function packageList(main, items) {
   };
   const pager = h('nav', { class: 'row pkg-pager', 'aria-label': t('pkg.pages') });
   function paint() {
-    const r = queryPackages(items, { q: state.q, category: state.category, sort: getSetting('library.sort'), page: state.page, size: getSetting('library.pageSize') });
+    const r = queryPackages(items, { names, q: state.q, category: state.category, sort: getSetting('library.sort'), page: state.page, size: getSetting('library.pageSize') });
     state.page = r.page;
     count.textContent = (state.q || state.category) ? `${r.total} / ${items.length}` : String(items.length);
     status.textContent = state.q || state.category ? t('pkg.found', { n: r.total }) : '';

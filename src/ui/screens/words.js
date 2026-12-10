@@ -105,6 +105,7 @@ export async function renderWords(main) {
   main.replaceChildren(
     appBar({ title: t('wbk.title'), root: true, actions: [
       items.length ? h('a', { class: 'btn small-btn primary', href: '#/words/study', onClick: () => presetWordStudy(view.labels, view.mode) }, icon('play', 16), t('wqz.title')) : null,
+      h('a', { class: 'icon-btn', href: '#/words/dict', 'aria-label': t('udict.title') }, icon('book')),
       h('a', { class: 'icon-btn', href: '#/words/labels', 'aria-label': t('wbk.labels') }, icon('label')),
     ] }),
     h('div', { class: 'page vocab-page' },

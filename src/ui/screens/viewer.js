@@ -12,9 +12,9 @@
 import { h } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { loadDocument, getPackageByDocument, saveReadingPosition, structure, searchSentences, QUERY_MAX,
-  updateDocumentInfo, listCategories, LIMITS } from '../../document/index.js';
+  updateDocumentInfo, LIMITS } from '../../document/index.js';
 import { Player, getTTSProvider, bindMediaSession, normalizeRepeat, REPEAT_LIMITS } from '../../audio/index.js';
-import { AutoSaver, getSetting, setSetting } from '../../data/index.js';
+import { AutoSaver, getSetting, setSetting, listAllCategories, categoryMap } from '../../data/index.js';
 import { appBar } from '../components/shell.js';
 import { icon } from '../components/icons.js';
 import { openSheet, toast, confirmDialog } from '../components/feedback.js';
@@ -23,7 +23,8 @@ import { openRecitationEntry } from './recitationEntry.js';
 import { openMp3Dialog } from '../components/mp3Ui.js';
 import { attachWordPicker } from '../components/wordPick.js';
 import { openDictionaryForPick, openWordChooser } from '../components/dictPopup.js';
-import { wordTokens, getTranslator, TRANSLATE_MAX_TEXTS } from '../../words/index.js';
+import { wordTokens, getTranslator, userTermsIn, TRANSLATE_MAX_TEXTS } from '../../words/index.js';
+import { categoryPicker, categoryNames } from '../components/categoryUi.js';
 
 const { chapterLabel } = structure;
 const RATES = [0.5, 0.7, 0.8, 0.9, 1.0, 1.2, 1.5, 2.0];
@@ -49,7 +50,7 @@ export async function renderViewer(main, documentId, focusSid) {
   let doc = data.doc;
   const total = sentences.length;
   const indexOf = new Map(sentences.map((s, i) => [s.id, i]));
-  const pkg = await getPackageByDocument(documentId);
+  let pkg = await getPackageByDocument(documentId);
 
   // ---------- 상태 ----------
   /** @type {Set<number>} */
@@ -262,11 +263,15 @@ export async function renderViewer(main, documentId, focusSid) {
       toast(t(r.error === 'quota' ? 'translate.quota' : 'translate.unavailable'), 5000);
       return;
     }
+    const terms = await Promise.all(todo.map((i) => userTermsIn(sentences[i].text, pkg?.categories || []).catch(() => [])));
     todo.forEach((i, k) => {
       const el = trEls.get(i);
       if (!el) return;
       el.removeAttribute('aria-busy');
-      el.replaceChildren(h('span', { class: 's-tr-text' }, r.texts[k]), ' ', h('span', { class: 's-tr-src' }, t(`translate.provider.${r.provider}`)));
+      // 사용자 사전 용어(SRS-DIC-009): 기계 번역이 다르게 옮겨도 내가 정한 뜻을 함께 보인다.
+      const mine = terms[k].length ? h('span', { class: 's-tr-terms' }, h('span', { class: 's-tr-terms-h' }, t('udict.inSentence')),
+        terms[k].map(({ entry }, n) => [n ? ' · ' : ' ', h('b', { lang: 'en' }, entry.term), ` ${entry.meaning}`])) : null;
+      el.replaceChildren(h('span', { class: 's-tr-text' }, r.texts[k]), ' ', h('span', { class: 's-tr-src' }, t(`translate.provider.${r.provider}`)), mine);
     });
   }
 
@@ -379,7 +384,8 @@ export async function renderViewer(main, documentId, focusSid) {
   }
 
   // ---------- 단어·구 검색(SRS-DIC-001/008) ----------
-  const lookupOpts = (i) => ({ sentenceId: sentences[i].id, documentId });
+  // 사용자 사전은 이 패키지 카테고리에 맞는 항목만 쓴다(SRS-DIC-009).
+  const lookupOpts = (i) => ({ sentenceId: sentences[i].id, documentId, categories: pkg?.categories || [] });
   const picker = attachWordPicker(reader, {
     selector: '.s',
     getText: (el) => sentences[Number(el.dataset.i)].text,
@@ -673,7 +679,7 @@ export async function renderViewer(main, documentId, focusSid) {
 
   // ---------- 문서 정보 수정(SRS-DOC-006 ③) ----------
   async function editInfo() {
-    const cats = await listCategories();
+    const picker = await categoryPicker(pkg?.categories || [], { id: 'di-cats' });
     const field = (id, label, max, value, opt = {}) => h('div', { class: 'field' },
       h('label', { for: `di-${id}` }, label, opt.required ? null : h('span', { class: 'muted small' }, ` (${t('common.optional')})`)),
       h(opt.multiline ? 'textarea' : 'input', { id: `di-${id}`, class: opt.multiline ? 'textarea' : 'input', maxlength: max, required: !!opt.required,
@@ -681,18 +687,23 @@ export async function renderViewer(main, documentId, focusSid) {
     const box = h('div', { class: 'doc-info-form' },
       field('title', t('register.titleLabel'), LIMITS.title, null, { required: true }),
       field('author', t('register.author'), LIMITS.author),
-      field('category', t('register.category'), LIMITS.category),
       field('source', t('register.source'), LIMITS.source),
       field('desc', t('register.description'), LIMITS.description, doc.description || '', { multiline: true }),
-      h('datalist', { id: 'di-cats' }, cats.map((c) => h('option', { value: c }))));
+      pkg ? h('div', { class: 'field' }, h('span', { class: 'label' }, t('category.title')), h('span', { class: 'small muted' }, t('category.pkgHint')), picker.el) : null);
     const inp = (id) => /** @type {HTMLInputElement} */ (box.querySelector(`#di-${id}`));
-    inp('title').value = doc.title; inp('author').value = doc.author || ''; inp('category').value = doc.category || ''; inp('source').value = doc.source || '';
-    const read = () => ({ title: inp('title').value, author: inp('author').value, category: inp('category').value, source: inp('source').value, description: inp('desc').value });
+    inp('title').value = doc.title; inp('author').value = doc.author || ''; inp('source').value = doc.source || '';
+    const read = async () => {
+      const ids = picker.value();
+      const names = categoryNames(ids, categoryMap(await listAllCategories()));
+      return { title: inp('title').value, author: inp('author').value, category: names.join(', ').slice(0, LIMITS.category), categories: pkg ? ids : undefined,
+        source: inp('source').value, description: inp('desc').value };
+    };
     const ok = await confirmDialog({ title: t('viewer.docInfo'), content: box, confirmLabel: t('common.save'),
       onConfirm: () => { if (!inp('title').value.trim()) { inp('title').focus(); toast(t('register.err.title')); return false; } return true; } });
     if (!ok) return;
     try {
-      doc = await updateDocumentInfo(documentId, read());
+      doc = await updateDocumentInfo(documentId, await read());
+      pkg = await getPackageByDocument(documentId);
       titleEl.firstChild.nodeValue = doc.title;
       reader.setAttribute('aria-label', doc.title);
       toast(t('viewer.docInfoSaved'));
