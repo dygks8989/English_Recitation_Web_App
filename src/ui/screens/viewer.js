@@ -23,6 +23,7 @@ import { setViewerSelection } from '../selection.js';
 import { openRecitationEntry } from './recitationEntry.js';
 import { openMp3Dialog } from '../components/mp3Ui.js';
 import { attachWordPicker } from '../components/wordPick.js';
+import { createPageCurl } from '../components/pageCurl.js';
 import { openDictionaryForPick, openWordChooser } from '../components/dictPopup.js';
 import { wordTokens, getTranslator, TRANSLATE_MAX_TEXTS } from '../../words/index.js';
 import { categoryPicker, categoryNames } from '../components/categoryUi.js';
@@ -747,11 +748,12 @@ export async function renderViewer(main, documentId, focusSid) {
     nextPageBtn.disabled = pageIdx >= pages.length - 1;
   }
 
-  // ---------- 쪽 넘김 효과: 책장이 왼쪽 모서리를 축으로 넘어간다 ----------
+  // ---------- 쪽 넘김 효과: 종이 모서리가 말려 올라가며 넘어간다(ui/components/pageCurl.js) ----------
   /** @type {(() => void) | null} 진행 중인 넘김을 바로 끝내는 함수 */
   let flipDone = null;
-  /** 쪽 하나를 복제한 겹침 요소(그 쪽에 걸친 블록만 복제, ID 제거). */
-  function pageClone(p) {
+  const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  /** 쪽 하나를 복제한 말림 효과(그 쪽에 걸친 블록만 복제, ID 제거). */
+  function makeCurl(p) {
     const rr = reader.getBoundingClientRect();
     const base = reader.scrollTop - rr.top;
     const blocks = [...reader.children].filter((el) => {
@@ -765,45 +767,39 @@ export async function renderViewer(main, documentId, focusSid) {
       c.querySelectorAll('[id]').forEach((x) => x.removeAttribute('id'));
       inner.append(c);
     }
-    const sheet = h('div', { class: 'page-flip', 'aria-hidden': 'true', style: `top: ${rr.top}px; left: ${rr.left}px; width: ${rr.width}px; height: ${p.end - p.start}px` },
-      inner, h('div', { class: 'page-flip-shade' }));
-    viewer.append(sheet);
+    const curl = createPageCurl({ content: inner, rect: { left: rr.left, top: rr.top, width: rr.width, height: p.end - p.start }, host: viewer });
     // 첫 블록이 원래 자리(본문 좌표 - 쪽 시작)에 오도록 맞춘다.
     if (blocks.length) {
       const want = blocks[0].getBoundingClientRect().top + base - p.start;
       const got = inner.firstElementChild.getBoundingClientRect().top - rr.top;
-      inner.style.transform = `translateY(${want - got}px)`;
+      curl.setOffset(want - got);
     }
-    return sheet;
+    return curl;
   }
-  /** 쪽 넘김: d = +1 다음 쪽(지금 쪽이 넘어감), -1 이전 쪽(앞 쪽이 덮으며 돌아옴). */
+  /** 다 넘어간 모서리 위치(접힘선이 쪽 왼쪽 끝 너머). */
+  const turnedAway = (curl) => /** @type {[number, number]} */ ([-curl.W * 1.08, curl.corner[1]]);
+  /** 쪽 넘김: d = +1 다음 쪽(지금 쪽이 말려 넘어감), -1 이전 쪽(앞 쪽이 되돌아와 덮음). */
   function turnPage(d) {
     flipDone?.();
     ensurePages();
     const to = pageIdx + d;
     if (to < 0 || to >= pages.length) return;
-    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const finish = () => { showPage(to); syncPosition(true); };
-    if (reduce || !reader.animate) { finish(); return; }
-    const sheet = pageClone(d > 0 ? pages[pageIdx] : pages[to]);
-    const shade = /** @type {HTMLElement} */ (sheet.lastElementChild);
-    const open = 'perspective(2000px) rotateY(0deg)';
-    const shut = 'perspective(2000px) rotateY(-105deg)';
-    const opt = { duration: 480, easing: d > 0 ? 'cubic-bezier(.4,.1,.6,1)' : 'cubic-bezier(.2,.6,.4,1)', fill: 'forwards' };
-    if (d > 0) finish(); // 아래에는 새 쪽, 위의 복제 쪽이 넘어간다
-    const anim = sheet.animate(d > 0 ? [{ transform: open }, { transform: shut }] : [{ transform: shut }, { transform: open }], opt);
-    shade.animate(d > 0 ? [{ opacity: 0 }, { opacity: 0.45 }] : [{ opacity: 0.45 }, { opacity: 0 }], opt);
+    if (reduceMotion()) { finish(); return; }
+    const curl = makeCurl(d > 0 ? pages[pageIdx] : pages[to]);
+    curl.grab('bottom');
+    const lift = { lift: curl.H * 0.16, duration: 640 };
     let ended = false;
     const end = () => {
       if (ended) return;
       ended = true;
       flipDone = null;
-      anim.cancel();
-      sheet.remove();
+      curl.destroy();
       if (d < 0) finish();
     };
     flipDone = end;
-    anim.finished.then(end, end);
+    if (d > 0) { finish(); curl.set(curl.corner); curl.animateTo(turnedAway(curl), lift).then(end); }
+    else { curl.set(turnedAway(curl)); curl.animateTo(curl.corner, lift).then(end); }
   }
   /** 화면 맨 위에 보이는 첫 문장을 현재 위치로(이진 탐색: 10,000문장에서도 수십 번 측정). */
   function syncPosition(force = false) {
@@ -832,34 +828,65 @@ export async function renderViewer(main, documentId, focusSid) {
   reader.addEventListener('scroll', onScroll, { passive: true });
   addEventListener('resize', layout);
   // 끌어서 쪽 넘기기(페이지 모드): 손가락(어디서나) 또는 마우스(문장 밖 여백에서 시작 — 문장 위 끌기는 구 선택)로
-  // 가로로 끌면 본문이 따라 움직이고, 놓을 때 60px 이상·세로보다 크게 움직였으면 쪽을 넘긴다. 뒤따르는 클릭은 무시한다.
+  // 가로로 끌면 종이 모서리가 손가락을 따라 말려 올라간다(위쪽 절반에서 잡으면 위 모서리). 놓을 때 60px 이상 끌었으면
+  // 끝까지 넘기고, 아니면 제자리로 돌아간다. 뒤따르는 클릭은 무시한다.
   // 터치는 touch 이벤트로 받는다(포인터 이벤트는 브라우저가 가로 이동을 제스처로 가져가면 pointercancel로 끊긴다).
   let drag = null;
   let swallowClick = false;
   const SWIPE_PX = 60;
-  const dragStart = (x, y) => { if (paged) { drag = { x, y, dx: 0, horiz: null }; reader.style.transition = 'none'; } };
+  const dragStart = (x, y) => { if (paged) drag = { x, y, dx: 0, dy: 0, horiz: null, curl: null, dir: 0, from: pageIdx }; };
+  /** 끌기 시작: 넘길 방향의 쪽을 아래에 두고 말림 효과를 만든다. */
+  function beginCurl(dir) {
+    flipDone?.();
+    ensurePages();
+    const to = pageIdx + dir;
+    if (to < 0 || to >= pages.length || reduceMotion()) return null;
+    drag.from = pageIdx;
+    const rr = reader.getBoundingClientRect();
+    const curl = makeCurl(dir > 0 ? pages[pageIdx] : pages[to]);
+    curl.grab(drag.y - rr.top < curl.H / 2 ? 'top' : 'bottom');
+    if (dir > 0) { showPage(to); curl.set(curl.corner); } else curl.set(turnedAway(curl));
+    return curl;
+  }
   const dragMove = (x, y, e) => {
     if (!drag) return;
     const dx = x - drag.x, dy = y - drag.y;
-    if (drag.horiz == null && Math.hypot(dx, dy) > 10) drag.horiz = Math.abs(dx) > Math.abs(dy);
+    if (drag.horiz == null && Math.hypot(dx, dy) > 10) {
+      drag.horiz = Math.abs(dx) > Math.abs(dy);
+      if (drag.horiz) { drag.dir = dx < 0 ? 1 : -1; drag.curl = beginCurl(drag.dir); }
+    }
     if (!drag.horiz) return;
     if (e?.cancelable) e.preventDefault();
-    drag.dx = dx;
-    reader.style.transform = `translateX(${Math.round(dx * 0.6)}px)`;
-    reader.style.opacity = String(Math.max(0.4, 1 - Math.abs(dx) / 600));
+    drag.dx = dx; drag.dy = dy;
+    const c = drag.curl;
+    if (!c) return;
+    const [cx, cy] = c.corner;
+    const py = Math.max(-c.H * 0.25, Math.min(c.H * 1.25, cy + dy * 0.8));
+    // 다음 쪽: 모서리가 오른쪽 끝에서 손가락만큼(1.6배) 왼쪽으로, 이전 쪽: 왼쪽 밖에서 들어온다.
+    const px = drag.dir > 0 ? Math.min(cx, cx + dx * 1.6) : Math.min(cx, -c.W * 1.08 + Math.max(0, dx) * 1.6);
+    c.set([px, py]);
   };
   const dragEnd = () => {
     if (!drag) return;
-    const { dx, horiz } = drag;
+    const { dx, horiz, curl, dir, from } = drag;
     drag = null;
-    reader.style.transition = 'transform .18s ease, opacity .18s ease';
-    reader.style.transform = '';
-    reader.style.opacity = '';
-    if (horiz && Math.abs(dx) > SWIPE_PX) {
-      // 넘김 효과가 제자리에서 시작하도록 끌던 위치를 바로 되돌린다.
-      reader.style.transition = 'none';
-      swallowClick = true; turnPage(dx < 0 ? 1 : -1); setTimeout(() => { swallowClick = false; }, 0);
-    }
+    if (!horiz) return;
+    swallowClick = true; setTimeout(() => { swallowClick = false; }, 0);
+    if (!curl) { if (Math.abs(dx) > SWIPE_PX) turnPage(dx < 0 ? 1 : -1); return; } // 첫·끝 쪽 또는 움직임 줄이기
+    const commit = Math.abs(dx) > SWIPE_PX && Math.sign(-dx) === dir;
+    // 넘기면: 다음 쪽 = 마저 넘어감, 이전 쪽 = 덮으며 내려앉음. 취소하면 반대로 되돌아간다.
+    const target = (dir > 0) === commit ? turnedAway(curl) : curl.corner;
+    let ended = false;
+    const end = () => {
+      if (ended) return;
+      ended = true; flipDone = null;
+      curl.destroy();
+      if (dir > 0 && !commit) showPage(from);
+      if (dir < 0 && commit) showPage(from - 1);
+      syncPosition(true); paintPage();
+    };
+    flipDone = end;
+    curl.animateTo(target, { duration: commit ? 420 : 300 }).then(end);
   };
   reader.addEventListener('touchstart', (e) => { if (e.touches.length === 1) dragStart(e.touches[0].clientX, e.touches[0].clientY); else drag = null; }, { passive: true });
   reader.addEventListener('touchmove', (e) => { if (e.touches.length === 1) dragMove(e.touches[0].clientX, e.touches[0].clientY, e); }, { passive: false });

@@ -50,7 +50,7 @@ function barChart(points, unitLabel) {
   const slot = plotW / Math.max(1, points.length);
   const bw = Math.max(2, Math.min(28, slot - 2));
   const y = (v) => padT + plotH - (v / nice) * plotH;
-  const readout = h('p', { class: 'chart-readout small', 'aria-live': 'polite' }, t('stats.chartHint'));
+  const readout = h('p', { class: 'chart-readout small', 'aria-live': 'polite' });
   const bars = points.map((p, i) => {
     const v = p.value ?? 0;
     const x = padL + i * slot + (slot - bw) / 2;

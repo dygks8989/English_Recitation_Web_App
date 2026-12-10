@@ -101,8 +101,7 @@ export async function renderLearnList(main, packageId, initialTab) {
       tab === 'recitation' ? packageStatsCard(packageSummaryStats(extra.data, packageId, extra.sentenceIds)) : null,
       ...(list.length ? list.map(card) : [h('div', { class: 'empty' },
         h('h2', null, t('learn.empty')),
-        h('a', { class: 'btn', href: `#/pkg/${packageId}/edit` }, t('learn.goEdit')))]),
-      h('p', { class: 'small muted', style: 'margin: 0' }, t('learn.hint')));
+        h('a', { class: 'btn', href: `#/pkg/${packageId}/edit` }, t('learn.goEdit')))]));
   }
 
   main.replaceChildren(

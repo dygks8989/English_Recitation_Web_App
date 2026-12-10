@@ -8,7 +8,7 @@
 import { h } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { getSetting, setSetting } from '../../data/index.js';
-import { getTTSProvider, listTTSProviders } from '../../audio/index.js';
+import { getTTSProvider, listTTSProviders, shortVoiceName } from '../../audio/index.js';
 import { icon } from './icons.js';
 
 /** @type {{ key: string, handle: { cancel: () => void } } | null} */
@@ -118,7 +118,7 @@ export async function voicePicker(rerender) {
   };
 
   const item = (v) => {
-    const name = v.name;
+    const name = v.provider === 'webspeech' && v.id ? shortVoiceName(v.name) : v.name;
     const checked = isCurrent(v);
     return h('li', { class: 'voice-item' + (checked ? ' on' : '') },
       h('button', { class: 'voice-choose', role: 'radio', 'aria-checked': String(checked), onClick: () => pick(v) },

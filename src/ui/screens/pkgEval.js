@@ -148,7 +148,7 @@ function studyFrame(title, sub, closeHref) {
       h('div', { class: 'progress' }, h('div', { class: 'track' }, progressFill), progressText)),
     h('main', { class: 'study-main' }, host, status));
   const progress = (pos, total) => { progressFill.style.width = `${total ? Math.round((pos / total) * 100) : 0}%`; progressText.textContent = t('study.sentencePos', { m: pos, total }); };
-  return { el, host, status, titleEl, progress };
+  return { el, head: el.firstChild, host, status, titleEl, progress };
 }
 
 /** 평가·연습용 가상 단계(콘텐츠 없음). 평가는 통과 기준 0: 한 번 답하면 그 일치율이 점수가 된다. */
@@ -285,7 +285,7 @@ export async function renderPractice(main, packageId) {
   const clock = new ActivityClock();
   const f = studyFrame(t('pkgReview.title'), ctx.doc.title, back);
   const stageBar = h('ol', { class: 'practice-stages', 'aria-label': t('pkgReview.stages') });
-  f.titleEl.after(stageBar);
+  f.head.append(stageBar);
 
   const tts = () => getTTSProvider(getSetting('voice.provider'));
   const speak = (text) => {

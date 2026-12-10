@@ -129,7 +129,7 @@ try {
   await page.goto(base);
   await page.getByText('아직 등록한 문서가 없어요').waitFor();
   // REL-007 ④: 최초 실행 안내에 사이트 데이터·앱 삭제 시 데이터 삭제 고지
-  await page.getByText('브라우저의 사이트 데이터를 지우거나 앱을 삭제하면 함께 삭제되니', { exact: false }).waitFor();
+  await page.getByText('사이트 데이터를 지우거나 앱을 삭제하면 함께 지워지니', { exact: false }).waitFor();
   await page.screenshot({ path: `${OUT}/01-empty.png` });
 
   await page.getByRole('link', { name: '문서 등록' }).first().click();
@@ -810,8 +810,8 @@ try {
   if (!(await page.getByRole('button', { name: '이전 쪽' }).isDisabled())) fail('VWR-001: 첫 쪽 이전 버튼 활성');
   await page.getByRole('button', { name: '다음 쪽' }).click();
   await page.locator('.page-no', { hasText: /^2\// }).waitFor();
-  // 쪽 경계는 줄 단위: 보이는 영역(clip-path 아래쪽 제외)에 걸쳐 잘린 줄이 없어야 한다. 넘김 효과(.page-flip)는 끝나면 제거된다.
-  await page.locator('.page-flip').waitFor({ state: 'detached' });
+  // 쪽 경계는 줄 단위: 보이는 영역(clip-path 아래쪽 제외)에 걸쳐 잘린 줄이 없어야 한다. 넘김 효과(.page-curl)는 끝나면 제거된다.
+  await page.locator('.page-curl').waitFor({ state: 'detached' });
   const cutLines = await page.locator('.reader').evaluate((r) => {
     const rr = r.getBoundingClientRect(); const m = /inset\(0px 0px ([\d.]+)px/.exec(r.style.clipPath);
     const bottom = rr.bottom - (m ? +m[1] : 0); let n = 0;
@@ -825,10 +825,22 @@ try {
   const cdp = await page.context().newCDPSession(page);
   const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
   const ty = rbox.y + rbox.height / 2;
-  await touch('touchStart', rbox.x + rbox.width * 0.8, ty);
-  for (let k = 1; k <= 6; k++) await touch('touchMove', rbox.x + rbox.width * (0.8 - k * 0.08), ty + k);
+  // 짧게 끌면(60px 미만) 말렸던 종이가 제자리로 돌아가고 쪽은 그대로
+  await touch('touchStart', rbox.x + rbox.width * 0.8, ty + 40);
+  for (let k = 1; k <= 4; k++) await touch('touchMove', rbox.x + rbox.width * 0.8 - k * 10, ty + 40);
+  await page.locator('.page-curl').waitFor();
+  await touch('touchEnd');
+  await page.locator('.page-curl').waitFor({ state: 'detached' });
+  if (!/^1\//.test(await pageNo())) fail('VWR-001: 짧은 끌기에 쪽이 넘어감 ' + await pageNo());
+  // 끄는 동안 종이 모서리가 손가락을 따라 말려 올라간다(말림 효과 = 앞면·그림자·뒷면)
+  await touch('touchStart', rbox.x + rbox.width * 0.8, ty + 40);
+  for (let k = 1; k <= 6; k++) await touch('touchMove', rbox.x + rbox.width * (0.8 - k * 0.08), ty + 40 - k * 4);
+  await page.locator('.page-curl .curl-back').waitFor();
+  if (!(await page.locator('.page-curl .curl-front').evaluate((el) => el.style.clipPath.startsWith('polygon(')))) fail('VWR-001: 말림 효과 없음');
+  await page.screenshot({ path: `${OUT}/31b-page-curl.png` });
   await touch('touchEnd');
   await page.locator('.page-no', { hasText: /^2\// }).waitFor();
+  await page.locator('.page-curl').waitFor({ state: 'detached' });
   if (await page.locator('.reader .s.sel').count()) fail('VWR-001: 끌기 후 문장이 선택됨');
   await touch('touchStart', rbox.x + rbox.width * 0.2, ty);
   for (let k = 1; k <= 6; k++) await touch('touchMove', rbox.x + rbox.width * (0.2 + k * 0.08), ty);
@@ -1232,7 +1244,7 @@ try {
   await page.goto(base + '#/settings');
   const vlist = page.locator('.voice-list');
   const vItem = (name) => vlist.locator('.voice-item').filter({ hasText: name });
-  await vItem('Sonia').getByText('영국 억양 · 온라인(인터넷 필요) · 자연스러운 음성').waitFor();
+  await vItem('Sonia').getByText('영국 억양 · 온라인 · 자연스러운 음성').waitFor();
   await vItem('English India').getByText('인도 억양 · 오프라인').waitFor();
   await vItem('Test US').getByText('미국 억양 · 오프라인').waitFor();
   if (await vItem('français').count()) fail('VCE-004: 영어가 아닌 음성이 목록에 있음');
@@ -1962,7 +1974,7 @@ try {
   if (!['영구 저장', '일반 저장'].includes(stMode)) fail('REL-007 ①: 상태 ' + stMode);
   if (stMode === '일반 저장') await page.getByText('홈 화면에 설치하고 정기적으로 백업하세요', { exact: false }).waitFor(); // ②
   await page.locator('#storage-usage').filter({ hasText: /^사용 .+ \/ 할당 .+ \(\d+%\)$/ }).waitFor(); // ③
-  await page.getByText('브라우저의 사이트 데이터를 지우거나 앱을 삭제하면 이 기기의', { exact: false }).waitFor(); // ④
+  await page.getByText('사이트 데이터를 지우거나 앱을 삭제하면 학습 데이터도', { exact: false }).waitFor(); // ④
   const persistCalls = Number(await page.evaluate(() => localStorage.getItem('smoke.persistCalls')));
   if (persistCalls < 1) fail('REL-007 ①: 최초 실행 영구 저장 요청 없음');
   // ③ 80% 도달: 사용량을 85%로 바꿔 홈 카드와 설정 경고(음성 캐시 정리 제안)를 확인한다.
@@ -2314,7 +2326,7 @@ try {
   await page.locator('.pkg-stats').getByText('쓰기 암송율').waitFor();
   await page.getByRole('radio', { name: '범위 한 번에' }).click();
   await page.screenshot({ path: `${OUT}/77-eval-tab.png`, fullPage: true });
-  await page.getByRole('link', { name: '전체 쓰기 암송' }).click();
+  await page.getByRole('link', { name: '쓰기 평가', exact: true }).click();
   await page.locator('#eval-write').fill(pkgSents.slice(0, 2).map((x) => x.text).join(' ')); // 앞 절반만
   await page.getByRole('button', { name: '제출' }).click();
   await page.getByRole('button', { name: '단계 완료 ›', exact: true }).click();
@@ -2325,7 +2337,7 @@ try {
   const evScore = evRecs[0].score;
   const evPct = Math.round(evScore); // 목록·요약은 반올림 표시
   await page.getByRole('link', { name: '문장별 결과 보기' }).click();
-  await page.getByRole('heading', { name: '전체 쓰기 암송 결과' }).waitFor();
+  await page.getByRole('heading', { name: '쓰기 평가 결과' }).waitFor();
   await page.locator('.review-item .chip', { hasText: `${evScore}%` }).first().waitFor();
   await page.screenshot({ path: `${OUT}/78-eval-result.png`, fullPage: true });
   await page.goto(base + `#/pkg/${pkgId}/learn/eval`);
@@ -2466,7 +2478,7 @@ try {
   await page.getByRole('alertdialog').getByRole('button', { name: '내려받기' }).click();
   await kRow.getByText('설치됨').waitFor({ timeout: 180000 });
   await vItem('Kokoro Heart').locator('[aria-checked="true"]').waitFor();
-  await vItem('Kokoro Heart').getByText('여성 · 미국 억양 · 오프라인 · 사람처럼 자연스러운 억양').waitFor();
+  await vItem('Kokoro Heart').getByText('여성 · 미국 억양 · 오프라인 · 매우 자연스러운 억양').waitFor();
   await vItem('Kokoro George').getByText('남성 · 영국 억양', { exact: false }).waitFor();
   const kk = await page.evaluate(async () => {
     const a = await import('./src/audio/index.js');

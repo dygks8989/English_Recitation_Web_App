@@ -61,9 +61,9 @@ export async function translatorKeyBlock(rerender) {
       h('button', { class: 'btn', onClick: () => { editing = false; paint(); } }, t('common.cancel'))));
   const view = () => st.configured
     ? h('div', { class: 'row', style: 'gap: 8px; flex-wrap: wrap' },
-      h('span', { class: 'small', style: 'flex: 1', id: 'tr-key-masked' }, t('pron.keyMasked', { last4: st.last4, region: st.region })),
-      h('button', { class: 'btn', style: 'min-height: 36px', onClick: () => { editing = true; paint(); keyIn.focus(); } }, t('pron.keyReplace')),
-      h('button', { class: 'btn danger', style: 'min-height: 36px', onClick: remove }, t('pron.keyDelete')))
+      h('span', { class: 'small key-masked', id: 'tr-key-masked' }, t('pron.keyMasked', { last4: st.last4, region: st.region })),
+      h('button', { class: 'btn small-btn', onClick: () => { editing = true; paint(); keyIn.focus(); } }, t('pron.keyReplace')),
+      h('button', { class: 'btn small-btn danger', onClick: remove }, t('pron.keyDelete')))
     : h('button', { class: 'btn', style: 'align-self: flex-start; min-height: 36px', onClick: () => { editing = true; paint(); keyIn.focus(); } }, t('trKey.add'));
   const box = h('div', { class: 'stack', style: 'gap: 8px' });
   const paint = () => box.replaceChildren(editing ? form() : view());

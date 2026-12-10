@@ -100,7 +100,7 @@ svg { flex-shrink: 0; }
 .status-dot::before { content: ''; width: 6px; height: 6px; border-radius: 3px; background: var(--ok-ink); }
 
 /* 토스트·시트 */
-.toast { position: fixed; left: 50%; bottom: calc(96px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 50; max-width: calc(100% - 32px);
+.toast { position: fixed; left: 50%; bottom: calc(96px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 50; width: max-content; max-width: min(440px, calc(100% - 32px)); line-height: 1.45; text-wrap: pretty;
   background: var(--ink); color: var(--bg); padding: 12px 16px; border-radius: 12px; font-size: 14px; box-shadow: 0 6px 20px rgba(0,0,0,.2); }
 .sheet-scrim { position: fixed; inset: 0; z-index: 40; background: var(--scrim); display: flex; align-items: flex-end; justify-content: center; }
 .sheet { width: 100%; max-width: 560px; background: var(--surface); border-radius: 24px 24px 0 0; padding: 10px 16px calc(20px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 4px; }
@@ -170,6 +170,7 @@ svg { flex-shrink: 0; }
 /* ---------- 공통 추가: 시트 항목 설명·대화상자·칩 ---------- */
 .app.no-tabs .fab { bottom: calc(16px + env(safe-area-inset-bottom)); }
 .small-btn { min-height: 40px; padding: 0 12px; font-size: 13px; flex-shrink: 0; }
+.key-masked { flex: 1 1 100%; font-variant-numeric: tabular-nums; }
 .btn.danger { background: var(--err-ink); border-color: var(--err-ink); color: var(--surface); font-weight: 700; }
 .chip.ok { background: var(--ok-bg); color: var(--ok-ink); }
 .chip.warn { background: var(--warn-bg); color: var(--warn-ink); }
@@ -200,6 +201,11 @@ svg { flex-shrink: 0; }
 /* ---------- 패키지 카드(라이브러리) ---------- */
 .pkg-card { display: flex; align-items: center; gap: 12px; }
 .pkg-card .card-link { flex: 1; min-width: 0; }
+/* 카드 보기: 제목·정보는 폭 전체, 메뉴는 오른쪽 위, 암송 콘텐츠 버튼은 아래 줄(제목이 버튼 때문에 접히지 않게) */
+.pkg-card:not(.compact) { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "link more" "go go"; gap: 8px 4px; align-items: start; }
+.pkg-card:not(.compact) > .card-link { grid-area: link; }
+.pkg-card:not(.compact) > .icon-btn { grid-area: more; margin: -6px -8px 0 0; }
+.pkg-card:not(.compact) > .btn { grid-area: go; justify-self: start; }
 
 /* ---------- 편집 모드: 콘텐츠 목록·단계 편집(SRS-CNT) ---------- */
 .content-card { display: flex; align-items: center; gap: 8px; padding-right: 6px; }
@@ -511,10 +517,16 @@ span.block { display: block; }
 .page-btn:disabled { opacity: .35; }
 .viewer.paged .reader { touch-action: pinch-zoom; }
 .viewer:not(.paged) .page-ind { display: none; }
-/* 책장 넘김 효과: 복제한 쪽이 왼쪽 모서리를 축으로 넘어간다(prefers-reduced-motion이면 효과 없음) */
-.page-flip { position: fixed; z-index: 25; overflow: hidden; background: var(--bg); transform-origin: left center; backface-visibility: hidden; will-change: transform; box-shadow: 6px 0 22px rgba(0,0,0,.22); pointer-events: none; }
-.page-flip .page-clone { height: auto; overflow: visible; }
-.page-flip-shade { position: absolute; inset: 0; background: linear-gradient(to left, rgba(0,0,0,.35), rgba(0,0,0,0) 65%); opacity: 0; pointer-events: none; }
+/* 책장 말림 넘김(ui/components/pageCurl.js): 앞면(평평한 부분)·들린 자리 그림자·뒷면(반사, 비침·곡면 음영). 움직임 줄이기면 효과 없음 */
+.page-curl { position: fixed; z-index: 25; overflow: hidden; pointer-events: none; }
+.page-curl .page-clone { height: auto; overflow: visible; }
+.curl-front { position: absolute; inset: 0; overflow: hidden; background: var(--bg); }
+.curl-under { position: absolute; inset: 0; }
+.curl-back-wrap { position: absolute; inset: 0; filter: drop-shadow(0 0 7px rgba(0,0,0,.28)); }
+.curl-back { position: absolute; left: 0; top: 0; width: 100%; height: 100%; transform-origin: 0 0; overflow: hidden;
+  background: color-mix(in srgb, var(--bg) 93%, var(--ink)); }
+.curl-bleed { opacity: .05; }
+.curl-back-shade { position: absolute; inset: 0; }
 mark.hit { background: #FDE68A; color: #18181B; border-radius: 2px; }
 mark.hit.cur { background: #F59E0B; box-shadow: 0 0 0 2px #B45309; }
 .searchbar[hidden] { display: none; }
@@ -817,8 +829,8 @@ label.vocab-item input { grid-area: chk; width: 22px; height: 22px; accent-color
 .eval-hist a { display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 6px 0; color: inherit; text-decoration: none; border-top: 1px solid var(--line); }
 .eval-hist li:first-child a { border-top: 0; }
 .eval-hist-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.practice-stages { list-style: none; display: flex; gap: 4px; margin: 0 0 4px; padding: 0 12px; }
-.practice-stages li { flex: 1; text-align: center; font-size: 12px; padding: 4px 0; border-radius: 8px; background: var(--surface-2); color: var(--sub); display: flex; align-items: center; justify-content: center; gap: 2px; }
+.practice-stages { list-style: none; display: flex; gap: 4px; margin: 6px 0 2px; padding: 0 16px; }
+.practice-stages li { flex: 1; white-space: nowrap; min-width: 0; text-align: center; font-size: 12px; padding: 4px 0; border-radius: 8px; background: var(--surface-2); color: var(--sub); display: flex; align-items: center; justify-content: center; gap: 2px; }
 .practice-stages li.now { background: var(--accent-soft); color: var(--accent-ink); font-weight: 700; }
 .practice-stages li.done { color: var(--ink-2); }
 .practice-card { display: flex; flex-direction: column; gap: 16px; padding: 16px; text-align: center; }

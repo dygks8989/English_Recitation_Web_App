@@ -428,7 +428,7 @@ export function mountEval(p) {
     const input = st.phase === 'input';
     hintEl.textContent = hintMsg;
     return h('section', { class: 'study-text eval-cue', 'aria-label': t('study.text') },
-      h('div', { class: 'small muted' }, range, ' · ', t('blank.hintKeys')),
+      h('div', { class: 'small muted' }, range),
       blankBox(!input),
       input ? hintEl : null,
       h('div', { class: 'cue-actions' },

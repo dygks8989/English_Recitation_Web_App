@@ -81,7 +81,7 @@ export async function renderUserDict(main) {
   }
 
   main.replaceChildren(
-    appBar({ title: t('udict.title'), sub: t('udict.sub'), back: '#/words', actions: [
+    appBar({ title: t('udict.title'), back: '#/words', actions: [
       h('button', { class: 'icon-btn', 'aria-label': t('category.manage'), onClick: manageCategories }, icon('label')),
     ] }),
     h('div', { class: 'page stack' },

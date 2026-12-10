@@ -45,3 +45,21 @@ export function normalizeLocale(lang) {
   const region = m[2] ? (m[2].length === 3 ? ({ USA: 'US', GBR: 'GB', AUS: 'AU', IND: 'IN', CAN: 'CA', IRL: 'IE', NZL: 'NZ', ZAF: 'ZA' }[m[2].toUpperCase()] || '') : m[2].toUpperCase()) : '';
   return region ? `en-${region}` : 'en';
 }
+
+/**
+ * 목록에 보일 짧은 음성 이름. 브라우저 음성 이름의 공급사·"Online"·"(Natural)"·"- English (…)" 같은 꼬리를 뗀다
+ * (억양·온라인 여부·자연스러움은 설명 줄에 따로 나온다). 남는 것이 없으면 원래 이름을 그대로 쓴다.
+ * 예: 'Microsoft Sonia Online (Natural) - English (United Kingdom)' → 'Sonia'.
+ * @param {string} name
+ */
+export function shortVoiceName(name) {
+  const full = String(name || '').trim();
+  const s = full
+    .replace(/^(microsoft|google|apple)\s+/i, '')
+    .replace(/\s+-\s+(english|영어).*$/i, '')
+    .replace(/\((natural|enhanced|premium)\)/ig, '')
+    .replace(/\bonline\b/ig, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  return s || full;
+}

@@ -98,7 +98,6 @@ export async function renderReview(main) {
       h('h2', { id: 'rv-due', class: 'section-title', style: 'margin: 0' }, t('review.dueTitle'), ' ', h('span', { class: 'muted' }, data.due.length))),
     data.due.length
       ? [
-        h('p', { class: 'small muted', style: 'margin: 0' }, t('review.dueBody')),
         modePick,
         h('button', { class: 'btn primary', onClick: () => start(data.due, 'due') }, icon('recite', 18),
           t('review.start', { n: Math.min(REVIEW_BATCH, data.due.length) })),

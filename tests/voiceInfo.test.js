@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { guessGender, isEnglishVoice, normalizeLocale } from '../src/audio/tts/voiceInfo.js';
+import { guessGender, isEnglishVoice, normalizeLocale, shortVoiceName } from '../src/audio/tts/voiceInfo.js';
 import { createWebSpeechProvider } from '../src/audio/tts/webspeech.js';
 
 test('VCE-004: 음성 이름으로 성별 추정', () => {
@@ -32,4 +32,12 @@ test('VCE-004: 브라우저 음성 목록 — 억양 구분 없이 영어 전체
   const list = await p.listVoices();
   assert.deepEqual(list.map((v) => [v.id, v.locale, v.gender, v.local, v.natural]),
     [['a', 'en-US', 'female', false, false], ['b', 'en-IN', 'unknown', true, false], ['c', 'en-GB', 'female', false, true]]);
+});
+
+test('목록용 짧은 음성 이름: 공급사·Online·(Natural)·언어 꼬리를 뗀다', () => {
+  assert.equal(shortVoiceName('Microsoft Sonia Online (Natural) - English (United Kingdom)'), 'Sonia');
+  assert.equal(shortVoiceName('Microsoft Zira - English (United States)'), 'Zira');
+  assert.equal(shortVoiceName('Google UK English Female'), 'UK English Female');
+  assert.equal(shortVoiceName('Samantha'), 'Samantha');
+  assert.equal(shortVoiceName('Microsoft'), 'Microsoft');
 });
