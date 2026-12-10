@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
   DictData, createBundledDictionary, createDictionaryService, createFreeDictionary, parseFreeDictionary, lemmaCandidates,
-  phraseCandidates, wordTokens, normalizeWord, editDistance, firstMeaning, DictError, normalizePos, SUGGEST_MAX,
+  phraseCandidates, wordTokens, normalizeWord, editDistance, firstMeaning, glossPhrase, DictError, normalizePos, SUGGEST_MAX,
 } from '../src/words/index.js';
 
 const fsLoader = async (path) => JSON.parse(await readFile(new URL(`../vendor/dict/${path}`, import.meta.url), 'utf8'));
@@ -88,7 +88,7 @@ test('DIC-008: 활용형 숙어 원형 대조(brought forth → bring forth), �
   assert.ok(miss.length <= 3, `숙어 미표시 ${miss.length}건: ${miss.join(', ')}`);
 });
 
-test('DIC-008 ③④: 비숙어 구는 가장 긴 숙어 + 단어별 뜻 이어 붙인 직역(번역 어댑터 없음)', async () => {
+test('DIC-008 ③④: 비숙어 구는 가장 긴 숙어 + 숙어를 반영한 직역(번역 어댑터 없음)', async () => {
   const r = await svc().lookupPhrase(['we', 'gave', 'up', 'the', 'fight']);
   assert.equal(r.idiom, null);
   assert.equal(r.inner?.entry.term, 'give up');
@@ -96,11 +96,29 @@ test('DIC-008 ③④: 비숙어 구는 가장 긴 숙어 + 단어별 뜻 이어 
   assert.equal(r.wordList.length, 5);
   assert.equal(r.wordList[1].lemma, 'give');
   assert.equal(r.literal.machine, false);
-  assert.equal(r.literal.text, r.wordList.map((x) => x.meaning || x.surface).join(' '));
-  // 번역 어댑터가 있으면 직역 = 번역 결과(기계 번역 표시)
+  // 숙어 구간(gave up)은 숙어 뜻 하나로, 관사(the)는 뺀다.
+  const giveUp = firstMeaning(r.inner.entry.senses.find((x) => x.ko).ko);
+  assert.equal(r.literal.text, [r.wordList[0].meaning, giveUp, r.wordList[4].meaning].join(' '));
+  // 목적어 자리 숙어(...에 따르면)는 뒤 단어를 앞에 넣는다(한국어 어순).
+  const acc = await svc().lookupPhrase(['but', 'according', 'to', 'the', 'Spirit']);
+  assert.equal(acc.inner?.entry.term, 'according to');
+  assert.match(acc.literal.text, /^그러나 \S+에 따르면$/);
+  // 번역 어댑터가 있으면 직역 대신 번역 결과(기계 번역 표시·공급자)
   const tr = { id: 'fake', labelKey: '', isAvailable: () => true, translate: async (xs) => xs.map(() => '우리는 싸움을 포기했다') };
   const r2 = await svc({ getTranslator: () => tr }).lookupPhrase(['we', 'gave', 'up', 'the', 'fight']);
-  assert.deepEqual(r2.literal, { text: '우리는 싸움을 포기했다', machine: true });
+  assert.deepEqual(r2.literal, { text: '우리는 싸움을 포기했다', machine: true, provider: 'fake' });
+  // 번역이 실패하면 직역으로 대체
+  const bad = { ...tr, translate: async () => { throw new Error('x'); } };
+  assert.equal((await svc({ getTranslator: () => bad }).lookupPhrase(['we', 'gave', 'up', 'the', 'fight'])).literal.machine, false);
+});
+
+test('glossPhrase: 관사 제거, 숙어 구간, 목적어 자리 표시', () => {
+  const W = (surface, meaning) => ({ surface, lemma: surface, meaning });
+  const ws = [W('but', '그러나'), W('according', '협정'), W('to', '...으로'), W('the', '그'), W('Spirit', '정신')];
+  assert.equal(glossPhrase(ws, []), '그러나 협정 ...으로 정신');
+  assert.equal(glossPhrase(ws, [{ start: 1, end: 3, meaning: '...에 따르면' }]), '그러나 정신에 따르면');
+  assert.equal(glossPhrase(ws.slice(0, 3), [{ start: 1, end: 3, meaning: '...에 따르면' }]), '그러나 ...에 따르면');
+  assert.equal(glossPhrase([W('gave', '주다'), W('up', '위에')], [{ start: 0, end: 2, meaning: '포기하다…' }]), '포기하다');
 });
 
 test('구 후보: 소유격 대명사 → one\'s, 재귀대명사 → oneself', async () => {

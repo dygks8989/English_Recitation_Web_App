@@ -1,6 +1,8 @@
 /**
  * 문서 뷰어(SRS-VWR-001~010)와 재생(SRS-AUD-002~007/009~014: 반복 재생, 잠금 화면 제어).
- * 선택: 탭=단일+액션 시트, Shift+클릭·"범위 선택"=범위, Ctrl/Cmd+클릭·"다중 선택"=비연속.
+ * 선택(SRS-VWR-005~007): 문장 탭 = 선택에 추가·해제(점선 밑줄, 화면을 가리는 메뉴 없음), Shift+클릭·Shift+↑/↓·더보기 "범위로 채우기" = 범위.
+ *   선택이 있으면 앱바 자리에 아이콘 선택 막대(개수·재생·번역·단어 찾기·암송 콘텐츠·MP3·더보기·닫기)가 겹쳐 뜬다(본문이 밀리지 않음).
+ * 문장 번역(SRS-VWR-011): 선택 막대 "번역" = 선택 문장 아래에 한국어 번역을 펼친다(다시 누르면 접기).
  * 키보드: Space 재생/일시정지, ←/→ 이전·다음 문장(페이지 모드에서는 이전·다음 쪽), Esc 선택 해제→정지,
  *         문장에서 Enter=선택, Shift+↑/↓ 범위 확장, Ctrl+F 검색.
  * 목차(장·절 3단계, 접기/펼치기, 현재 장·절 강조), 문서 내 검색, 스크롤/페이지 모드, 원문 표시 설정, 문서 정보 수정.
@@ -21,7 +23,7 @@ import { openRecitationEntry } from './recitationEntry.js';
 import { openMp3Dialog } from '../components/mp3Ui.js';
 import { attachWordPicker } from '../components/wordPick.js';
 import { openDictionaryForPick, openWordChooser } from '../components/dictPopup.js';
-import { wordTokens } from '../../words/index.js';
+import { wordTokens, getTranslator, TRANSLATE_MAX_TEXTS } from '../../words/index.js';
 
 const { chapterLabel } = structure;
 const RATES = [0.5, 0.7, 0.8, 0.9, 1.0, 1.2, 1.5, 2.0];
@@ -53,8 +55,9 @@ export async function renderViewer(main, documentId, focusSid) {
   /** @type {Set<number>} */
   let selection = new Set();
   let anchor = null;
-  /** @type {'normal'|'range'|'multi'} */
-  let mode = 'normal';
+  /** 펼친 문장 번역(문장 위치 → 번역 요소). */
+  /** @type {Map<number, HTMLElement>} */
+  const trEls = new Map();
   let current = indexOf.get(focusSid) ?? indexOf.get(pkg?.last_position?.sentence_id) ?? 0;
   let playingIdx = null;
 
@@ -86,13 +89,21 @@ export async function renderViewer(main, documentId, focusSid) {
     ]));
 
   // ---------- 선택 바·상태 표시 ----------
-  const selText = h('span', { style: 'flex: 1' });
-  const selbar = h('div', { class: 'selbar', hidden: true },
+  // 아이콘 선택 막대: 글자는 선택 개수만, 이름은 aria-label·title로(SRS-VWR-005, USA-004)
+  const selText = h('span', { class: 'sel-count', 'aria-live': 'polite' });
+  const selBtn = (name, key, onClick, extra = {}) => h('button', { class: 'icon-btn', 'aria-label': t(key), title: t(key), onClick, ...extra }, icon(name, 22));
+  const trBtn = selBtn('translate', 'viewer.translate', () => translateSelection(), { 'aria-pressed': 'false' });
+  const moreSelBtn = selBtn('more', 'viewer.selMore', () => openSelMore(), { 'aria-haspopup': 'menu', 'aria-expanded': 'false' });
+  const selbar = h('div', { class: 'selbar vsel', hidden: true, role: 'toolbar', 'aria-label': t('viewer.selTools') },
+    selBtn('close', 'viewer.clear', () => clearSelection()),
     selText,
-    h('button', { class: 'btn', style: 'min-height: 36px; padding: 0 12px', onClick: () => playSelection() }, icon('play', 16), t('viewer.play')),
-    h('button', { class: 'btn', style: 'min-height: 36px; padding: 0 12px', disabled: !pkg, onClick: () => openEntry() }, icon('recite', 16), t('viewer.recitation')),
-    h('button', { class: 'icon-btn', 'aria-label': t('mp3.title'), title: t('mp3.title'), onClick: () => makeMp3(sortedSelection()) }, icon('download', 20)),
-    h('button', { class: 'icon-btn', 'aria-label': t('viewer.clear'), onClick: () => clearSelection() }, icon('close', 20)));
+    h('span', { class: 'spacer' }),
+    selBtn('play', 'viewer.play', () => playSelection()),
+    trBtn,
+    selBtn('book', 'viewer.lookup', () => chooseWord(anchor ?? sortedSelection()[0])),
+    selBtn('recite', 'viewer.recitation', () => openEntry(), { disabled: !pkg }),
+    selBtn('download', 'mp3.title', () => makeMp3(sortedSelection())),
+    moreSelBtn);
   const status = h('span', { class: 'sub' });
 
   // ---------- 재생기 ----------
@@ -171,8 +182,10 @@ export async function renderViewer(main, documentId, focusSid) {
       el.classList.toggle('sel', selection.has(i));
       el.classList.toggle('now', i === playingIdx);
     });
-    selbar.hidden = selection.size === 0 && mode === 'normal';
-    selText.textContent = mode === 'range' ? t('viewer.rangeHint') : mode === 'multi' && selection.size === 0 ? t('viewer.multiHint') : t('viewer.selected', { count: selection.size });
+    selbar.hidden = selection.size === 0;
+    selText.textContent = String(selection.size);
+    selText.setAttribute('aria-label', t('viewer.selected', { count: selection.size }));
+    trBtn.setAttribute('aria-pressed', String(selection.size > 0 && [...selection].every((i) => trEls.has(i))));
     const pct = Math.round(((current + 1) / total) * 100);
     const ch = chapterById.get(chapterOf[current]);
     status.textContent = ch ? t('viewer.statusChapter', { chapter: chapterLabel(ch), index: current + 1, total, percent: pct })
@@ -199,11 +212,67 @@ export async function renderViewer(main, documentId, focusSid) {
     openMp3Dialog({ title: doc.title, documentId, sentences: idxs.map((k) => ({ id: sentences[k].id, text: sentences[k].text, seq: k + 1 })) });
   }
 
-  function clearSelection() { selection = new Set(); anchor = null; mode = 'normal'; paint(); }
+  function clearSelection() { selection = new Set(); anchor = null; closeSelMore(); paint(); }
+
+  // ---------- 선택 막대 더보기(작은 메뉴, 화면을 덮지 않음) ----------
+  let selMenu = null;
+  function closeSelMore() {
+    if (!selMenu) return;
+    selMenu.remove(); selMenu = null;
+    moreSelBtn.setAttribute('aria-expanded', 'false');
+    document.removeEventListener('pointerdown', onMenuOutside, true);
+  }
+  function onMenuOutside(e) { if (selMenu && !selMenu.contains(e.target) && !moreSelBtn.contains(e.target)) closeSelMore(); }
+  function openSelMore() {
+    if (selMenu) { closeSelMore(); return; }
+    const idxs = sortedSelection();
+    const gaps = idxs.length > 1 && idxs.at(-1) - idxs[0] + 1 > idxs.length;
+    const first = idxs[0];
+    const item = (name, key, onClick, disabled = false) => h('button', { class: 'menu-item', role: 'menuitem', disabled,
+      onClick: () => { closeSelMore(); onClick(); } }, icon(name, 20), t(key));
+    selMenu = h('div', { class: 'sel-menu', role: 'menu', 'aria-label': t('viewer.selMore') },
+      item('next', 'viewer.playFromHere', () => { const from = first; clearSelection(); playItems(sentences.map((_, k) => k).slice(from)); }),
+      item('range', 'viewer.fillRange', () => { selectRange(idxs[0], idxs.at(-1)); paint(); }, !gaps),
+      item('edit', 'viewer.editStructure', () => { location.hash = `#/doc/${doc.id}/structure/${sentences[anchor ?? first].id}`; }));
+    selbar.append(selMenu);
+    moreSelBtn.setAttribute('aria-expanded', 'true');
+    document.addEventListener('pointerdown', onMenuOutside, true);
+    /** @type {HTMLElement} */ (selMenu.querySelector('button:not([disabled])'))?.focus();
+  }
+
+  // ---------- 문장 번역(SRS-VWR-011): 선택 문장 아래에 펼친다 ----------
+  function removeTr(i) { trEls.get(i)?.remove(); trEls.delete(i); }
+  async function translateSelection() {
+    const idxs = sortedSelection();
+    if (!idxs.length) return;
+    // 모두 펼쳐져 있으면 접는다.
+    if (idxs.every((i) => trEls.has(i))) { idxs.forEach(removeTr); paint(); return; }
+    let todo = idxs.filter((i) => !trEls.has(i));
+    if (todo.length > TRANSLATE_MAX_TEXTS) { toast(t('translate.tooMany', { n: TRANSLATE_MAX_TEXTS })); todo = todo.slice(0, TRANSLATE_MAX_TEXTS); }
+    for (const i of todo) {
+      const el = h('span', { class: 's-tr', lang: 'ko', role: 'note', 'aria-busy': 'true' }, h('span', { class: 's-tr-text muted' }, t('translate.loading')));
+      spans[i].after(el);
+      trEls.set(i, el);
+    }
+    paint();
+    const r = await getTranslator().translateDetailed(todo.map((i) => sentences[i].text)).catch(() => ({ texts: null, error: 'unavailable' }));
+    if (!r.texts) {
+      todo.forEach(removeTr);
+      paint();
+      toast(t(r.error === 'quota' ? 'translate.quota' : 'translate.unavailable'), 5000);
+      return;
+    }
+    todo.forEach((i, k) => {
+      const el = trEls.get(i);
+      if (!el) return;
+      el.removeAttribute('aria-busy');
+      el.replaceChildren(h('span', { class: 's-tr-text' }, r.texts[k]), ' ', h('span', { class: 's-tr-src' }, t(`translate.provider.${r.provider}`)));
+    });
+  }
 
   function selectRange(a, b) {
     selection = new Set();
-    for (let i = Math.min(a, b); i <= Math.max(a, b); i++) selection.add(i);
+    for (let i = Math.min(a, b); i <= Math.max(a, b) && selection.size < SELECT_MAX; i++) selection.add(i);
   }
 
   function playItems(idxs) {
@@ -274,43 +343,39 @@ export async function renderViewer(main, documentId, focusSid) {
     });
   }
 
-  function openActions(i) {
-    openSheet({
-      title: t('viewer.sentenceLabel', { n: i + 1 }),
-      items: [
-        { label: t('viewer.play'), icon: icon('play', 20), onSelect: () => playItems([i]) },
-        { label: t('viewer.playFromHere'), icon: icon('next', 20), onSelect: () => { clearSelection(); playItems(sentences.map((_, k) => k).slice(i)); } },
-        { label: t('viewer.lookup'), icon: icon('search', 20), onSelect: () => chooseWord(i) },
-        { label: t('viewer.mp3One'), icon: icon('download', 20), onSelect: () => makeMp3([i]) },
-        { label: t('viewer.selectRange'), onSelect: () => { mode = 'range'; anchor = i; paint(); } },
-        { label: t('viewer.selectMulti'), onSelect: () => { mode = 'multi'; paint(); } },
-        { label: t('viewer.editStructure'), icon: icon('edit', 20), onSelect: () => { location.hash = `#/doc/${doc.id}/structure/${sentences[i].id}`; } },
-      ],
-    });
-  }
-
   let actionTimer = 0;
+  /** 마우스 클릭으로 미뤄 둔 토글의 문장 위치(-1 = 없음). */
+  let pendingIdx = -1;
+  /** 최대 선택 문장 수(SRS-VWR-007 ②). */
+  const SELECT_MAX = 1000;
   function onSentence(i, e) {
     clearTimeout(actionTimer);
-    const single = !(mode === 'range' && anchor !== null) && !(mode === 'multi' || e.ctrlKey || e.metaKey) && !(e.shiftKey && anchor !== null);
-    // 마우스 단일 클릭은 더블클릭(단어 검색)과 구분하려고 선택·메뉴를 잠시 미룬다.
-    // 선택 바가 먼저 나타나면 본문이 밀려 두 번째 클릭이 다른 곳에 떨어지기 때문이다. 더블클릭이면 단어 선택이 타이머를 취소한다.
-    if (single && e.pointerType === 'mouse') { actionTimer = setTimeout(() => selectOne(i), 260); return; }
-    if (single) { selectOne(i); return; }
-    if (mode === 'range') { selectRange(anchor, i); mode = 'normal'; }
-    else if (mode === 'multi' || e.ctrlKey || e.metaKey) { selection.has(i) ? selection.delete(i) : selection.add(i); anchor = i; }
-    else selectRange(anchor, i);
-    setCurrent(i, false);
-    paint();
+    // 다른 문장을 빨리 이어 누르면 미뤄 둔 토글을 바로 적용한다(같은 문장이면 더블클릭일 수 있어 다시 미룸).
+    if (pendingIdx >= 0 && pendingIdx !== i) toggleOne(pendingIdx);
+    pendingIdx = -1;
+    if (e.shiftKey && anchor !== null) { selectRange(anchor, i); setCurrent(i, false); paint(); return; }
+    // 마우스 단일 클릭은 더블클릭(단어 검색)과 구분하려고 잠시 미룬다. 더블클릭이면 단어 선택이 타이머를 취소한다.
+    if (e.pointerType === 'mouse' && !(e.ctrlKey || e.metaKey)) {
+      pendingIdx = i;
+      actionTimer = setTimeout(() => { pendingIdx = -1; toggleOne(i); }, 260);
+      return;
+    }
+    toggleOne(i);
   }
 
-  /** 단일 선택 + 문장 메뉴. */
-  function selectOne(i) {
-    selection = new Set([i]);
-    anchor = i;
+  /** 탭한 문장을 선택에 추가하거나 해제한다(SRS-VWR-005/007). */
+  function toggleOne(i) {
+    if (selection.has(i)) {
+      selection.delete(i);
+      if (anchor === i) anchor = selection.size ? sortedSelection().at(-1) : null;
+    } else {
+      if (selection.size >= SELECT_MAX) { toast(t('viewer.selectMax', { n: SELECT_MAX })); return; }
+      selection.add(i);
+      anchor = i;
+    }
+    if (!selection.size) closeSelMore();
     setCurrent(i, false);
     paint();
-    openActions(i);
   }
 
   // ---------- 단어·구 검색(SRS-DIC-001/008) ----------
@@ -318,7 +383,7 @@ export async function renderViewer(main, documentId, focusSid) {
   const picker = attachWordPicker(reader, {
     selector: '.s',
     getText: (el) => sentences[Number(el.dataset.i)].text,
-    onPick: (pick) => { clearTimeout(actionTimer); openDictionaryForPick(pick, lookupOpts(Number(pick.el.dataset.i))); },
+    onPick: (pick) => { clearTimeout(actionTimer); pendingIdx = -1; openDictionaryForPick(pick, lookupOpts(Number(pick.el.dataset.i))); },
   });
   function chooseWord(i) {
     const text = sentences[i].text;
@@ -355,7 +420,8 @@ export async function renderViewer(main, documentId, focusSid) {
     else if (e.key === 'ArrowRight' || (paged && e.key === 'PageDown')) { e.preventDefault(); paged ? turnPage(1) : stepSentence(1); }
     else if (e.key === 'Escape') {
       if (tocOpen && !wideToc()) closeToc();
-      else if (selection.size || mode !== 'normal') clearSelection(); else player.stop();
+      else if (selMenu) { closeSelMore(); moreSelBtn.focus(); }
+      else if (selection.size) clearSelection(); else player.stop();
     }
   };
   document.addEventListener('keydown', onKey);
@@ -674,6 +740,7 @@ export async function renderViewer(main, documentId, focusSid) {
     clearTimeout(searchTimer);
     clearTimeout(actionTimer);
     picker.dispose();
+    closeSelMore();
     player.stop();
     media.dispose();
     position.dispose();

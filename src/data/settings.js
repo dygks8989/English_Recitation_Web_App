@@ -40,6 +40,7 @@ export const DEFAULTS = Object.freeze({
   'learning.recordingDays': 30, // n일 후 삭제의 n(7~365)
   'learning.wordRetry': 3, // 단어 학습 오답 말미 재출제 횟수 0~3(SRS-WQZ-010)
   'dictionary.online': true, // 온라인 사전 보강(영영 풀이·예문, SRS-ITF-012). 끄면 내장 사전만 쓴다.
+  'dictionary.translateOnline': true, // 온라인 번역(MyMemory, VWR-011·DIC-008). 끄면 브라우저 내장 번역기만, 없으면 단어별 직역.
   'pron.monthlyMinutes': 300, // 발음 평가 월 한도(분). 공급자 무료 한도 5시간 이하로만(SRS-ITF-015, P-24)
   'document.maxFileMB': 20, // 단일 파일 최대 크기 5~50MB(SRS-DOC-005)
   'backup.remindDays': 7, // 백업 알림 주기 1~30일(SRS-REL-004, P-23)
@@ -50,6 +51,7 @@ export const DEFAULTS = Object.freeze({
   'notice.lastBackupAt': null, // 마지막 백업 시각(기기별, 백업·복원 대상 아님)
   'notice.installedAt': null, // 첫 실행 시각(백업한 적이 없을 때 알림 기준)
   'notice.pronConsent': false, // 발음 평가 외부 전송 동의(SRS-SEC-003). 기본값 복원 대상 아님.
+  'notice.translateConsent': false, // 온라인 번역 외부 전송 동의(SRS-SEC-003). 기본값 복원 대상 아님.
   'notice.copyrightAck': false, // 저작권 고지 최초 확인(SRS-DOC-008). GROUPS에 넣지 않아 기본값 복원 대상이 아니다.
 });
 

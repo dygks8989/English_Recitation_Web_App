@@ -15,7 +15,7 @@
 - **무료 원칙**: 사용자 비용이 생기는 유료 API는 쓰지 않는다(SRS DEC-002).
 - **음성**: TTS·STT는 브라우저 Web Speech 기본 + 무료 라이선스 기기 내 모델(선택 다운로드 → OPFS, 오프라인, SRS-ITF-016). 발음 평가만 무료 등급 온라인 API(Azure AI Speech F0, 본인 무료 키, 앱 내부 한도 ≤ 월 5시간). 무료 등급에서 안 되면 발음 평가는 제외. 공급자 어댑터(TTSProvider 등)로 추상화.
 - **API 키**(발음 평가용): 사용자가 본인 키 입력 → Web Crypto(non-extractable AES-GCM)로 암호화해 기기에만 저장. 소스·백업·로그에 포함 금지.
-- **사전**: 내장 영한 사전(`vendor/dict/`, CC BY-SA 4.0, 오프라인 기본) + 외부 사전 API(Free Dictionary, 무료·키 없음, 설정에서 끔 가능)·번역 어댑터 보강. 출처 표시 필수.
+- **사전·번역**: 내장 영한 사전(`vendor/dict/`, CC BY-SA 4.0, 오프라인 기본) + 외부 사전 API(Free Dictionary, 무료·키 없음, 설정에서 끔 가능). 번역은 브라우저 내장 번역기(Chrome Translator API) → MyMemory(무료·키 없음, 하루 5,000자, 첫 전송 전 동의, 설정에서 끔) → 숙어 반영 단어별 직역. 출처 표시 필수.
 - **기타**: HWPX만 지원, OCR 미적용(이미지 PDF는 안내만), 자동 백업 불가 → 백업 알림 + 1탭 백업.
 - **콘텐츠 모델**: 암송 콘텐츠(단계 유형 9종을 추가 순서대로 진행) / 퀴즈 콘텐츠(문항 7종, 자동 생성·직접 제작). 편집은 초안으로 자동 저장, "저장" 시 완료되고 완료본만 학습 모드에 노출. 진입: "암송 콘텐츠" 버튼 → 학습/편집 모드 선택.
 - **화면**: 메인 테마 색(프리셋 8 + 사용자 지정, 대비 자동 보정), 다크 모드(시스템/라이트/다크), 자동 저장.
@@ -36,12 +36,13 @@
 - 빈칸은 `learning/blanks.js`(토큰 위치 [s,e], 시드 난수 → 같은 시드 = 같은 문제), 품사는 `pos.js`, 퀴즈 생성·채점은 `quiz.js`. 퀴즈 문항과 ⑨ 단계 빈칸 문제는 같은 `quizzes` 저장소(⑨는 step_id, ID = `단계ID:문장ID`), 결과는 `quiz_results`. 편집본 문항은 `source_quiz_id`로 원래 ID를 유지한다.
 - 파일 등록: `document/extract/`(sniff 검증 → txt·docx·hwpx·pdf 추출 → 블록 중간 구조) → `structureBlocks` → `registerDocument`. 검증(크기·확장자·시그니처)을 통과하기 전에는 파서를 부르지 않는다. ZIP·XML은 자체 구현(DecompressionStream), PDF만 `vendor/pdfjs/`(pdfjs-dist legacy 빌드, 수정 금지, 필요 시에만 동적 import)를 쓴다. 오류는 `DocError(code, cause)` → ko.json `doc.err.*`/`doc.cause.*`/`doc.action.*`.
 - 문서 구조: 장·절은 `chapters`(최대 3단계), 문단은 `parent_id/parent_type`로 장·절에 속한다. 구조 편집은 `document/structure.js`의 평면 모델(문서 순 chapter/para 항목)에서 조작하고 `toRecords`로 부모·순서를 계산, `saveStructure`가 바뀐 레코드만 한 트랜잭션으로 쓴다. 문장 ID는 병합 시 첫 ID 유지(`merged_into`), 수정·병합·분리는 `sentence_revisions`.
-- 사전: `vendor/dict/`는 npm `@langle/en-ko`·`@langle/en` 파일 원본(수정 금지, 형식·버전은 그 README). 검색은 `words/lookup.js` `createDictionaryService`(원형 복원 `lemma.js` → 내장 `bundled.js` → 온라인 보강 `freeDictionary.js`, 결과 30일 `dict_cache`)로만 한다. 단어·구 선택은 `ui/components/wordPick.js`(길게 누르기·더블클릭·끌기, CSS Highlight로 표시해 DOM 불변), 팝업은 `dictPopup.js`. 시험은 vendor 파일을 fs로 읽어 실제 데이터로 한다.
+- 사전: `vendor/dict/`는 npm `@langle/en-ko`·`@langle/en` 파일 원본(수정 금지, 형식·버전은 그 README). 검색은 `words/lookup.js` `createDictionaryService`(원형 복원 `lemma.js` → 내장 `bundled.js` → 온라인 보강 `freeDictionary.js`, 결과 30일 `dict_cache`)로만 한다. 번역은 `words/translate.js`(공급자 연쇄·캐시 `tr:` 키·하루 한도)를 `getTranslator()`로만 쓰고, 외부 전송 동의는 `ui/components/translateConsent.js`를 `setTranslateConsentHandler`로 등록. 단어·구 선택은 `ui/components/wordPick.js`(길게 누르기·더블클릭·끌기, CSS Highlight로 표시해 DOM 불변), 팝업은 `dictPopup.js`. 시험은 vendor 파일을 fs로 읽어 실제 데이터로 한다.
 - 단어장 쓰기는 `words/vocab.js`, 단어 학습 출제·채점·세션은 `words/wordQuiz.js`(순수 함수). 퀴즈 콘텐츠 ②③(wordBased)도 이 채점을 쓰고, 문항에 표제어·뜻을 복사해 둔다(sentence_ids 빈 배열, payload.vocabulary_id).
 - 기기 내 음성 모델: 목록은 `audio/models/catalog.js`(무료·상업 이용 가능 라이선스만, URL·크기·SHA-256 고정), 내려받기·검증·삭제는 `manager.js`(OPFS `models/<id>/`, `voice_models`). TTS는 `tts/piper.js` 공급자 + `piperWorker.js`(classic 워커: `vendor/piper-phonemize` espeak-ng WASM(GPL-3.0, 영어 데이터만) + `vendor/onnxruntime-web`, 둘 다 수정 금지). 오디오 생성형 공급자의 합성 결과는 `tts/cache.js` 캐시 키로 `audio` 저장소 + OPFS `audio/`에 재사용하고, speak 핸들의 pause/resume으로 위치를 유지한다.
 - MP3: `audio/mp3/export.js`(문장 MP3 = 기기 내 TTS WAV → `mp3Worker.js`(classic, `vendor/lamejs` LGPL-3.0, 수정 금지) 64kbps 모노 → `audio` 캐시 형식 'mp3', 범위 = `frames.js`로 프레임 연결 + 무음 프레임, 결과도 `sentence_ids`와 캐시). 화면은 `ui/components/mp3Ui.js`, 저장·공유·위치 선택은 `saveFile.js`(백업과 공용). 음성 캐시 목록·삭제는 `audio/manage.js`(문서별 묶음, 원문 해시로 오래된 음성 판정)로만 한다(파일·레코드 함께 삭제).
 - 사용자 데이터 삭제(SEC-009): 이력은 `learning/erase.js` `deleteHistory`(한 트랜잭션에서 숙련도 `replayMastery`·stat_daily 재작성), 전체 초기화는 `data/reset.js`(`closeDb` → DB·OPFS·`recitation.*` 키 삭제).
 - 패키지(문서 1:1) 삭제·내보내기·가져오기는 `learning/package.js`로만 한다. `.rpkg` = `manifest.json`(파일별 SHA-256) + `data.json` + 선택 `audio/`·`history.json`(원본 파일·녹음 제외). 가져오기는 `checkPackage` 5항목(구조·버전·해시·스키마·참조) 통과 후 한 트랜잭션, 음성은 OPFS `tmp/rpkg-import`에 두었다가 새 파일 ID로 옮긴다. 이력을 함께 지우는 경로는 `erase.js` `writeDerivedInTx`로 숙련도·요약을 재작성한다. 목록 검색·정렬·페이지는 `document/packageQuery.js`(순수 함수).
+- 뷰어 문장 선택: 탭 = 추가·해제(점선 밑줄), 액션 시트 없음. 선택 도구는 앱바 위에 겹치는 아이콘 막대(`.selbar.vsel`, 본문 안 밀림)와 그 더보기 작은 메뉴(`.sel-menu`), 문장 번역은 문장 뒤 `.s-tr`로 펼친다.
 - 반복 재생은 `audio/player.js` `nextPosition`(문장별/범위 전체, 0 = 무한), 잠금 화면 정보는 `audio/mediaSession.js`. 저장소 영구 보호·사용량은 `data/storage.js`. 취약 부분(오류 단어) 선별은 `learning/weakSpots.js`, 화면은 `ui/screens/weakStudy.js`.
 - 숙련도·복습·통계: 규칙은 `learning/mastery.js`·`stats.js`(순수 함수), 저장은 `review.js`. 문장·단어 숙련도와 일별 요약(`stat_daily`)은 `addHistory`·`recordWordResults`와 같은 트랜잭션에서 갱신하므로 학습 결과는 반드시 이 둘로 저장한다. 통계 화면은 `stat_daily`만 집계하고, `_built` 행이 없으면 원자료로 `rebuildDaily()`.
 - 음성 인식은 `STTProvider`(live: Web Speech / file: 기기 내 모델) 어댑터로만 쓴다. 기기 내 인식은 `stt/device.js`(녹음 → `decodeTo16k` 16kHz 모노 → `sttWorker.js` 모듈 워커, Moonshine tiny + vendor onnxruntime-web, `stt/engine/`의 디코딩·토크나이저). 평가 시도는 단계 완료 시 이력과 한 트랜잭션(`addHistory(records, attempts)`)으로 저장한다.
@@ -58,7 +59,7 @@
 
 ## 문서
 - SSRS 원문: `docs/ssrs/SSRS_v1.1.txt`(수정 금지, 필요한 ID만 grep). 추적용 ID 목록: `docs/srs_src/ssrs_ids.txt`.
-- SRS: `docs/SRS_영어발음암송학습웹앱_v1.7.docx`는 생성 산출물이므로 직접 편집 금지. 원본은 `docs/srs_src/reqs_1~4.txt`(DSL)와 `build_srs.js`(1~3장·5장 이후 표·부록).
+- SRS: `docs/SRS_영어발음암송학습웹앱_v1.8.docx`는 생성 산출물이므로 직접 편집 금지. 원본은 `docs/srs_src/reqs_1~4.txt`(DSL)와 `build_srs.js`(1~3장·5장 이후 표·부록).
   - DSL 한 줄: `ID | 명칭 | 상세 | 합격기준(①②…) | 검증(T/A/I/D) | 상위 SSRS ID(쉼표) | [우선순위]`. 절 헤더는 `## 4.x 제목 (SRS-XXX)`, `@ 우선순위`는 기본 우선순위. 본문에 `|` 사용 금지.
   - 빌드 시 ID 중복, 상위 ID 존재, SSRS 전 항목 추적을 검증한다(실패 시 빌드 중단).
 - UI 시안: claude.ai 디자인 캔버스 https://claude.ai/artifact/E45aToYNUuV65nnXkkDNeg (저장소 밖. 화면을 추가·변경하면 함께 갱신).

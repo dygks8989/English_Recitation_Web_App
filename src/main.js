@@ -9,6 +9,8 @@ import {
 } from './data/index.js';
 import { toast } from './ui/components/feedback.js';
 import { initAudio } from './audio/index.js';
+import { setTranslateConsentHandler } from './words/index.js';
+import { askTranslateConsent } from './ui/components/translateConsent.js';
 import { applyTheme, computeTheme } from './ui/theme.js';
 import { createShell } from './ui/components/shell.js';
 import { renderLibrary } from './ui/screens/library.js';
@@ -56,6 +58,7 @@ async function main() {
     return;
   }
   refreshTheme();
+  setTranslateConsentHandler(askTranslateConsent);
   onSettingChange((key) => { if (key.startsWith('display.')) refreshTheme(); });
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', refreshTheme);
 

@@ -32,6 +32,7 @@ export async function pronSettingsBody(rerender) {
   const usage = await listApiUsage().catch(() => []);
   const used = usage.find((r) => r.provider === AZURE_ID && r.kind === 'pron')?.amount || 0;
   const dictCalls = usage.filter((r) => r.kind === 'dict').reduce((n, r) => n + r.amount, 0);
+  const trChars = usage.filter((r) => r.kind === 'translate').reduce((n, r) => n + r.amount, 0);
   const level = usageLevel(used, limit);
   const reason = prov?.unavailableReason();
 
@@ -97,7 +98,8 @@ export async function pronSettingsBody(rerender) {
         h('span', { style: `width: ${ratio * 100}%` })),
       level === 'warn' ? h('p', { class: 'small hint-box', style: 'margin: 0' }, t('pron.usageWarn')) : null,
       level === 'blocked' ? h('p', { class: 'small hint-box', style: 'margin: 0' }, t('error.api.quota', { provider: 'Microsoft Azure', date: nextMonthStart().toLocaleDateString('ko-KR') })) : null,
-      h('span', { class: 'small muted' }, t('pron.dictCalls', { n: dictCalls }))),
+      h('span', { class: 'small muted' }, t('pron.dictCalls', { n: dictCalls })),
+      h('span', { class: 'small muted' }, t('pron.translateChars', { n: trChars.toLocaleString('ko-KR') }))),
     h('details', { class: 'small' },
       h('summary', null, t('pron.guideTitle')),
       h('ol', { style: 'margin: 8px 0; padding-left: 18px' }, [1, 2, 3, 4, 5].map((n) => h('li', null, t(`pron.guide${n}`)))),

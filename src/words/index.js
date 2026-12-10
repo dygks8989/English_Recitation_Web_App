@@ -8,15 +8,18 @@ import { createBundledDictionary } from './bundled.js';
 import { createFreeDictionary } from './freeDictionary.js';
 import { createDictionaryService } from './lookup.js';
 import { lemmaCandidates } from './lemma.js';
-import { registerDictionaryProvider, getDictionaryProvider, getTranslationProvider } from './provider.js';
+import { registerDictionaryProvider, getDictionaryProvider, registerTranslationProvider, listTranslationProviders } from './provider.js';
+import { createBrowserTranslator, createMyMemoryTranslator, createTranslationService } from './translate.js';
 
 export { wordTokens, normalizeWord, lemmaCandidates, phraseCandidates, suffixCandidates } from './lemma.js';
 export { POS_KEYS, normalizePos, DictError, DICT_TIMEOUT_MS, registerDictionaryProvider, registerTranslationProvider,
-  getTranslationProvider, listDictionaryProviders } from './provider.js';
+  getTranslationProvider, listDictionaryProviders, listTranslationProviders } from './provider.js';
+export { createTranslationService, createBrowserTranslator, createMyMemoryTranslator, createDailyMeter, parseMyMemory, splitForLimit,
+  decodeEntities, TranslateError, TRANSLATE_MAX_TEXTS, MYMEMORY_DAILY_CHARS } from './translate.js';
 export { DictData } from './data.js';
 export { createBundledDictionary } from './bundled.js';
 export { createFreeDictionary, parseFreeDictionary } from './freeDictionary.js';
-export { createDictionaryService, editDistance, firstMeaning, DICT_CACHE_DAYS, SUGGEST_MAX, SUGGEST_MAX_DISTANCE, PHRASE_MIN, PHRASE_MAX } from './lookup.js';
+export { createDictionaryService, editDistance, firstMeaning, glossPhrase, DICT_CACHE_DAYS, SUGGEST_MAX, SUGGEST_MAX_DISTANCE, PHRASE_MIN, PHRASE_MAX } from './lookup.js';
 
 /** IndexedDB 사전 캐시(dict_cache). */
 const dbCache = {
@@ -26,6 +29,35 @@ const dbCache = {
 
 /** @type {ReturnType<typeof createDictionaryService> | null} */
 let service = null;
+/** @type {ReturnType<typeof createTranslationService> | null} */
+let translator = null;
+/** 외부 번역 전송 동의 확인(SRS-SEC-003). 화면이 대화상자 함수로 바꾼다. 기본은 저장된 동의만 인정. */
+let translateConsent = async () => !!getSetting('notice.translateConsent');
+
+/**
+ * 외부 번역 공급자에 원문을 처음 보내기 전에 부를 동의 함수를 정한다(ui가 대화상자로 등록).
+ * @param {() => Promise<boolean>} fn
+ */
+export function setTranslateConsentHandler(fn) { translateConsent = fn; }
+
+/**
+ * 앱 번역 서비스: 브라우저 내장 번역기(기기 안) → MyMemory(설정 dictionary.translateOnline, 하루 5,000자) 순.
+ * 결과는 dict_cache에 30일 둔다. 외부 호출은 월 사용량(글자)과 로그에 남긴다(SRS-ITF-015, MNT-004).
+ */
+export function getTranslator() {
+  if (!translator) {
+    registerTranslationProvider(createBrowserTranslator());
+    registerTranslationProvider(createMyMemoryTranslator({
+      enabled: () => !!getSetting('dictionary.translateOnline'),
+      onCall: ({ provider, ms, status, chars }) => {
+        if (status === 200) addApiUsage(provider, 'translate', chars, 'char').catch(() => {});
+        log(typeof status === 'number' && status < 400 ? 'INFO' : 'WARN', 'api', 'translate request', { provider, ms: Math.round(ms), status, chars });
+      },
+    }));
+    translator = createTranslationService({ providers: listTranslationProviders, cache: dbCache, allowOnline: () => translateConsent() });
+  }
+  return translator;
+}
 
 /**
  * 앱 사전 서비스(내장 사전 + 온라인 보강 + 캐시). 처음 부를 때 공급자를 등록한다.
@@ -40,7 +72,7 @@ export function getDictionary() {
       online: getDictionaryProvider('freedictionary'),
       cache: dbCache,
       onlineEnabled: () => !!getSetting('dictionary.online'),
-      getTranslator: getTranslationProvider,
+      getTranslator,
       wordKeys: () => data.wordKeys(),
       rank: () => data.rank(),
       // 사전 호출 수 집계(SRS-ITF-015)와 API 호출 로그(SRS-MNT-004). 실패해도 검색은 계속한다.
@@ -62,6 +94,7 @@ export async function dictCacheCount() {
 export async function clearDictCache() {
   await transaction([STORES.dictCache], 'readwrite', (tx) => promisify(tx.objectStore(STORES.dictCache).clear()));
   service?.clearMemory();
+  translator?.clearMemory();
 }
 
 export { VOCAB_LIMITS, LABEL_COLORS, lemmaKey, findVocab, addFavorite, removeFavorites, updateVocab, removeContext, saveLabel, deleteLabel,

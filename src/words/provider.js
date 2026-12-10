@@ -15,9 +15,10 @@
  * @property {(term: string, opt?: { signal?: AbortSignal }) => Promise<DictEntry | null>} lookup
  *   결과 없음(빈 결과·404)은 null, 호출 실패는 DictError를 던진다(SRS-ITF-014).
  *
- * @typedef {object} TranslationProvider 한국어 뜻·구 직역용 번역 어댑터(SRS-DIC-003/008). 클라우드 키 어댑터는 S7에서 등록한다.
+ * @typedef {object} TranslationProvider 한국어 뜻·구·문장 번역 어댑터(SRS-DIC-003/008, VWR-011). 구현은 translate.js.
  * @property {string} id
  * @property {string} labelKey
+ * @property {boolean} [online] 외부 전송 여부
  * @property {() => boolean} isAvailable
  * @property {(texts: string[], opt: { from: string, to: string, signal?: AbortSignal }) => Promise<string[]>} translate
  */
@@ -62,6 +63,8 @@ export const listDictionaryProviders = () => [...dictionaries.values()];
 export function registerTranslationProvider(p) { translators.set(p.id, p); }
 /** 사용 가능한 첫 번역 어댑터(없으면 null). */
 export const getTranslationProvider = () => [...translators.values()].find((p) => p.isAvailable()) || null;
+/** 등록 순서대로의 번역 어댑터 목록(번역 서비스가 이 순서로 시도한다). */
+export const listTranslationProviders = () => [...translators.values()];
 
 /**
  * 타임아웃이 걸린 fetch. 네트워크 오류·타임아웃·서버 오류를 DictError로 바꾼다. 404는 그대로 돌려준다.

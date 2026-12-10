@@ -9,7 +9,7 @@ const {
 } = require('docx');
 
 const SRC = __dirname;
-const OUT = path.join(SRC, '..', 'SRS_영어발음암송학습웹앱_v1.7.docx');
+const OUT = path.join(SRC, '..', 'SRS_영어발음암송학습웹앱_v1.8.docx');
 const FONT = '맑은 고딕';
 const DOC_TITLE = '영어 발음·암송 학습 웹 애플리케이션';
 
@@ -120,7 +120,7 @@ const LANDSCAPE_W = 16838 - 2 * 1134; // 14570
 
 function headerFooter() {
   return {
-    headers: { default: new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [run(`${DOC_TITLE} 소프트웨어 요구사항 명세서(SRS) v1.7`, { size: 16, color: '7F7F7F' })] })] }) },
+    headers: { default: new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [run(`${DOC_TITLE} 소프트웨어 요구사항 명세서(SRS) v1.8`, { size: 16, color: '7F7F7F' })] })] }) },
     footers: { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ children: ['- ', PageNumber.CURRENT, ' -'], font: FONT, size: 18 })] })] }) },
   };
 }
@@ -132,7 +132,7 @@ front.push(para(DOC_TITLE, { size: 40, bold: true, align: AlignmentType.CENTER, 
 front.push(para('소프트웨어 요구사항 명세서', { size: 48, bold: true, align: AlignmentType.CENTER, after: 120 }));
 front.push(para('(Software Requirements Specification, SRS)', { size: 24, align: AlignmentType.CENTER, after: 1600 }));
 front.push(table(['항목', '내용'], [
-  ['문서 버전', '1.7'],
+  ['문서 버전', '1.8'],
   ['작성일', '2026-12-07'],
   ['상위 문서', '시스템 요구사항 명세서(SSRS) v1.1'],
   ['문서 목적', 'SSRS 요구사항의 소프트웨어 수준 구체화, 정량적 합격 기준 정의 및 시험평가 기준 수립'],
@@ -150,6 +150,7 @@ front.push(table(['버전', '일자', '변경 내용', '작성'], [
   ['1.5', '2026-12-09', '무료 원칙 확정: 사용자 비용이 발생하는 유료 API 미사용. TTS·STT는 브라우저 내장 기능 기본 + 무료 기기 내 음성 모델 선택 다운로드(오프라인), 발음 평가는 무료 등급 온라인 API(본인 무료 키, 한도 초과 시 차단·과금 없음)로 한정(DEC-002~005·012, SRS-ITF-001/004/005/006/007/009/015 수정, SRS-ITF-016 추가, SRS-MP3-001/006·SPK-010·MNT-003·SEC-001/003/007·SYS-001/010·AUD-014 수정). VoiceModel·StatDaily 엔터티 추가. 백업 구성에서 기기 내 음성 모델 제외, 복원 시 데이터 보존 방식(단일 트랜잭션 교체 + 덮어쓰는 파일 스냅샷)·스키마 마이그레이션 명시(SRS-DAT-011, SRS-REL-005)', '개발팀'],
   ['1.6', '2026-12-09', '오픈 소스 고지 요구사항 추가(SRS-MNT-005: 제3자 라이브러리·사전 데이터·음성 모델의 라이선스·출처·원본 위치 고지, 라이선스 전문 열람, GPL·LGPL 소스 위치·LAME 링크). 사용자 데이터 삭제 시 숙련도·복습 일정·일별 통계를 남은 기록으로 다시 계산하도록 명확화(SRS-SEC-009)', '개발팀'],
   ['1.7', '2026-12-09', 'MP3 생성 시 예상 소요 시간(시작 전)과 남은 시간·전체 진행률(생성 중) 표시 추가, 100문장 30초 기준은 음성 생성 완료 후 병합 시간임을 합격 기준에 명시(SRS-MP3-003 ②~④)', '개발팀'],
+  ['1.8', '2026-12-10', '뷰어 문장 선택 개편: 탭으로 추가·해제(점선 밑줄), 액션 시트 대신 아이콘 선택 도구 막대(VWR-005~007). 문장 번역 추가(VWR-011). 번역 어댑터 확정: 브라우저 내장 번역기 → 무료 온라인 번역(MyMemory, 동의 후, 하루 5,000자) → 숙어 반영 직역(DIC-008, ITF-012/015). 번역 타임아웃·한도 파라미터(P-17, P-32)'],
 ], [1000, 1500, 5638, 1500], { center: [0, 1, 3] }));
 front.push(gap());
 front.push(para('목차', { size: 28, bold: true, after: 120 }));
@@ -315,7 +316,7 @@ front.push(table(['No', '파라미터', '기본값', '설정 범위 / 기준', '
   ['P-14', '빈칸 개수', '설정값', '1~10개 또는 10~100%', 'SRS-BLK-003'],
   ['P-15', '최대 녹음 시간', '120초', '10~300초', 'SRS-SPK-002'],
   ['P-16', '무음 자동 종료', '−50dBFS 미만 3초', '설정 가능', 'SRS-SPK-003'],
-  ['P-17', '처리 타임아웃', 'TTS 합성 15초 / STT·발음 평가 30초 / 사전 5초', '-', 'SRS-ITF-003/008/012'],
+  ['P-17', '처리 타임아웃', 'TTS 합성 15초 / STT·발음 평가 30초 / 사전 5초 / 번역 8초', '-', 'SRS-ITF-003/008/012, SRS-VWR-011'],
   ['P-18', '자동 재시도', '3회(1·2·4초 백오프)', '-', 'SRS-ITF-005/011'],
   ['P-19', '캐시', '음성 1GB(LRU) / 사전 30일 / 음성 목록 24시간', '음성 200MB~5GB (할당량 50% 이하)', 'SRS-PRF-005'],
   ['P-20', '단어장 규모', '레이블 100개, 단어당 레이블 20개·문맥 20개', '-', 'SRS-WBK-004/005/008'],
@@ -330,6 +331,7 @@ front.push(table(['No', '파라미터', '기본값', '설정 범위 / 기준', '
   ['P-29', '저장소 사용량 경고', '할당량의 80%', '-', 'SRS-REL-007'],
   ['P-30', 'MP3 출력 규격', '모노, 24kHz 이상, 48kbps 이상(1분 약 0.36MB)', '-', 'SRS-MP3-001'],
   ['P-31', '퀴즈 자동 생성', '문제 수 설정값, 난이도 중', '1~200문항, 하/중/상', 'SRS-CNT-017'],
+  ['P-32', '온라인 번역 한도', '하루 5,000자(공급자 무료 한도), 요청당 500바이트, 한 번에 20문장', '-', 'SRS-ITF-012/015, SRS-VWR-011'],
   ['P-32', '메인 테마 색', '인디고 #2F4FD0', '프리셋 8종 또는 사용자 지정(대비 4.5:1 자동 보정)', 'SRS-USA-006'],
   ['P-33', '화면 모드', '시스템 설정 따름', '시스템 / 라이트 / 다크', 'SRS-USA-007'],
 ], [700, 2300, 2900, 1838, 1900], { center: [0], size: 17 }));

@@ -219,6 +219,7 @@ export async function renderSettings(main) {
   const cacheN = await dictCacheCount().catch(() => 0);
   const dictGroup = group('settings.dictionary', 'dictionary', rerender,
     toggle('dictionary.online', 'settings.dictOnline', t('settings.dictOnlineHint')),
+    toggle('dictionary.translateOnline', 'settings.translateOnline', t('settings.translateOnlineHint')),
     h('div', { class: 'row' }, h('span', { class: 'small', style: 'flex: 1' }, t('settings.dictCache', { n: cacheN })),
       h('button', { class: 'btn', style: 'min-height: 36px', disabled: !cacheN, onClick: async () => { await clearDictCache(); toast(t('settings.dictCacheCleared')); rerender(); } }, t('settings.dictCacheClear'))),
     h('p', { class: 'small muted', style: 'margin: 0' }, t('settings.dictSource')));

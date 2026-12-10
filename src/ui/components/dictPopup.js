@@ -178,8 +178,11 @@ export function openDictionary(query, opt = {}) {
       return [head(res.idiom.term, res.idiom.phonetic, res, h('span', { class: 'chip ok' }, t('dict.idiom'))),
         senseList(res.idiom.senses, 'ko'), sourceNote(res.idiom, null)];
     }
-    const out = [head(res.query, '', res, h('span', { class: 'chip plain' }, t('dict.literal')))];
-    out.push(h('p', { class: 'dict-literal' }, res.literal.text, res.literal.machine ? h('span', { class: 'chip warn small-chip' }, t('dict.machine')) : null));
+    // 기계 번역(번역 어댑터)이면 "기계 번역" + 공급자, 아니면 숙어를 반영한 단어별 "직역"(SRS-DIC-003/008)
+    const lit = res.literal;
+    const out = [head(res.query, '', res, h('span', { class: 'chip plain' }, t(lit.machine ? 'dict.machine' : 'dict.literal')))];
+    out.push(h('p', { class: 'dict-literal', lang: 'ko' }, lit.text));
+    out.push(h('p', { class: 'small muted dict-tr-source' }, lit.machine ? t('translate.by', { provider: t(`translate.provider.${lit.provider}`) }) : t('dict.literalHint')));
     if (res.inner) {
       const e = res.inner.entry;
       out.push(h('button', { class: 'dict-inner', onClick: () => go({ kind: 'phrase', words: res.words.slice(res.inner.start, res.inner.end) }) },

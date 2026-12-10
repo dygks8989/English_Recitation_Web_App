@@ -126,8 +126,24 @@ svg { flex-shrink: 0; }
 .reader p.tr { padding: 6px 10px; border-left: 3px solid var(--line); background: var(--surface); border-radius: 6px; }
 .s { border-radius: 4px; cursor: pointer; padding: 1px 0; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .s:hover, .s:focus-visible { background: var(--surface-2); outline: none; }
-.s.sel { background: var(--accent-soft); }
+.s.sel { text-decoration: underline dotted var(--accent-ink); text-decoration-thickness: 2px; text-underline-offset: 5px; text-decoration-skip-ink: none; }
 .s.now { background: var(--accent); color: #fff; }
+.s.now.sel { text-decoration-color: #fff; }
+/* 문장 번역(SRS-VWR-011): 선택 문장 바로 아래 펼침 */
+.s-tr { display: block; margin: 4px 0 8px; padding: 2px 0 2px 10px; border-left: 3px solid var(--accent); font-family: var(--font-ui); font-size: .86em; line-height: 1.55; color: var(--ink); }
+.s-tr-src { font-size: 11px; color: var(--sub); white-space: nowrap; }
+/* 선택 막대(아이콘): 앱바 자리에 겹쳐 떠서 본문을 밀지 않는다 */
+.selbar.vsel { position: fixed; top: 0; left: 0; right: 0; z-index: 30; height: 56px; min-height: 0; padding: 0 4px; gap: 0; background: var(--accent); color: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.12); font-size: 16px; }
+.selbar.vsel .icon-btn { color: #fff; flex: none; }
+.selbar.vsel .icon-btn:disabled { opacity: .45; }
+.selbar.vsel .icon-btn[aria-pressed='true'] { background: rgba(255,255,255,.22); color: #fff; }
+.selbar.vsel .sel-count { font-weight: 700; padding: 0 6px; min-width: 24px; }
+.selbar.vsel .spacer { flex: 1; }
+@media (min-width: 768px) { .selbar.vsel { left: 220px; } }
+.sel-menu { position: absolute; top: 52px; right: 6px; min-width: 220px; background: var(--surface); color: var(--ink); border-radius: 14px; box-shadow: 0 8px 28px rgba(0,0,0,.2); padding: 6px; display: flex; flex-direction: column; }
+.sel-menu .menu-item { min-height: var(--tap); border: 0; background: none; border-radius: 10px; text-align: left; padding: 0 12px; font-size: 15px; display: flex; align-items: center; gap: 12px; color: inherit; }
+.sel-menu .menu-item:hover:not(:disabled), .sel-menu .menu-item:focus-visible { background: var(--surface-2); outline: none; }
+.sel-menu .menu-item:disabled { opacity: .45; }
 .playerbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: var(--surface); border-top: 1px solid var(--line); padding: 10px 12px calc(12px + env(safe-area-inset-bottom));
   display: flex; flex-direction: column; gap: 6px; box-shadow: 0 -4px 16px rgba(0,0,0,.05); }
 @media (min-width: 768px) { .playerbar { left: 220px; } }

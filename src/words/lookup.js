@@ -11,8 +11,9 @@
  *
  * 구 검색 처리 로직(2~5단어):
  * 1. 구 전체의 원형 조합(phraseCandidates)이 숙어 표제어와 맞으면 "숙어".
- * 2. 아니면 구간 안에서 가장 긴(같으면 앞쪽) 숙어를 찾아 함께 보이고, 구 전체는 번역 어댑터로 직역
- *    (없으면 단어별 첫 뜻을 순서대로 이어 붙임), 단어별 뜻 목록을 만든다.
+ * 2. 아니면 구간 안에서 가장 긴(같으면 앞쪽) 숙어를 찾아 함께 보이고, 구 전체는 번역 어댑터(translate.js)로 기계 번역한다.
+ * 3. 번역 어댑터를 쓸 수 없으면 직역: 왼쪽부터 가장 긴 숙어 구간은 숙어 뜻으로, 나머지 단어는 첫 뜻으로 바꾸고
+ *    관사(a·an·the)는 뺀 뒤 이어 붙인다(glossPhrase). 단어별 뜻 목록을 함께 만든다.
  */
 import { lemmaCandidates, normalizeWord, phraseCandidates } from './lemma.js';
 import { DictError } from './provider.js';
@@ -49,6 +50,35 @@ export function editDistance(a, b, max = Infinity) {
 /** 뜻 문자열의 첫 뜻("달리다, 뛰다" → "달리다"). */
 export const firstMeaning = (ko) => String(ko || '').split(/[,;]/)[0].trim();
 
+/** 직역에서 빼는 관사. */
+const ARTICLES = new Set(['a', 'an', 'the']);
+
+/**
+ * 단어별 직역(번역 어댑터가 없을 때). 숙어 구간은 숙어 뜻 하나로, 관사는 빼고, 나머지는 단어 첫 뜻(없으면 원문).
+ * 숙어 뜻이 "...에 따르면"처럼 목적어 자리(앞쪽 "..."·"…")로 시작하면, 뒤따르는 단어들(다음 숙어 전까지)의 직역을
+ * 그 자리에 넣는다(한국어 어순: according to the Spirit → "정신에 따르면"). 끝의 자리 표시는 지운다.
+ * @param {PhraseWord[]} wordList
+ * @param {{ start: number, end: number, meaning: string }[]} spans 겹치지 않는 숙어 구간(앞에서부터)
+ */
+export function glossPhrase(wordList, spans) {
+  const PH = /^(\.{2,}|…)\s*/;
+  const word = (w) => (ARTICLES.has(w.surface.toLowerCase()) ? '' : w.meaning || w.surface);
+  const out = [];
+  for (let i = 0; i < wordList.length;) {
+    const sp = spans.find((x) => x.start === i);
+    if (!sp) { out.push(word(wordList[i++])); continue; }
+    let meaning = sp.meaning.replace(/\s*(\.{2,}|…)$/, '');
+    i = sp.end;
+    if (PH.test(meaning)) {
+      const next = spans.find((x) => x.start >= i)?.start ?? wordList.length;
+      const obj = wordList.slice(i, next).map(word).filter(Boolean).join(' ');
+      if (obj) { meaning = obj + meaning.replace(PH, ''); i = next; }
+    }
+    out.push(meaning);
+  }
+  return out.filter(Boolean).join(' ');
+}
+
 /**
  * @typedef {{ get: (key: string) => Promise<{ result: any, at: number } | undefined>, put: (key: string, value: { result: any, at: number }) => Promise<void> }} DictCache
  * @typedef {import('./provider.js').DictEntry} DictEntry
@@ -56,7 +86,9 @@ export const firstMeaning = (ko) => String(ko || '').split(/[,;]/)[0].trim();
  *   phonetic: string, status: 'ok'|'notFound'|'failed', error?: string, suggestions: string[] }} WordResult
  * @typedef {{ surface: string, lemma: string, meaning: string }} PhraseWord
  * @typedef {{ type: 'phrase', query: string, words: string[], status: 'ok', idiom: DictEntry | null,
- *   inner: { entry: DictEntry, start: number, end: number } | null, literal: { text: string, machine: boolean } | null, wordList: PhraseWord[] }} PhraseResult
+ *   inner: { entry: DictEntry, start: number, end: number } | null, literal: { text: string, machine: boolean, provider?: string } | null,
+ *   wordList: PhraseWord[] }} PhraseResult
+ *   literal.machine: 번역 어댑터 결과(provider = 공급자 id)면 true, 단어별 직역이면 false
  */
 
 /**
@@ -196,10 +228,28 @@ export function createDictionaryService(deps) {
       res.wordList.push({ surface: w, lemma: e?.term || cands[0] || normalizeWord(w), meaning: firstMeaning(e?.senses.find((x) => x.ko)?.ko) });
     }
     const tr = deps.getTranslator?.();
-    if (tr) {
-      try { res.literal = { text: (await tr.translate([res.query], { from: 'en', to: 'ko', signal: opt.signal }))[0] || '', machine: true }; } catch { /* 아래 대체 */ }
+    if (tr?.isAvailable()) {
+      try {
+        const r = tr.translateDetailed ? await tr.translateDetailed([res.query], { from: 'en', to: 'ko', signal: opt.signal })
+          : { texts: await tr.translate([res.query], { from: 'en', to: 'ko', signal: opt.signal }), provider: tr.id };
+        if (r.texts?.[0]) res.literal = { text: r.texts[0], machine: true, provider: r.provider };
+      } catch (err) { if (opt.signal?.aborted) throw err; /* 아래 직역으로 대체 */ }
     }
-    if (!res.literal?.text) res.literal = { text: res.wordList.map((x) => x.meaning || x.surface).join(' '), machine: false };
+    if (!res.literal?.text) {
+      // 왼쪽부터 가장 긴 숙어 구간(겹치지 않게)을 숙어 뜻으로 묶는다.
+      const spans = [];
+      for (let s = 0; s < ws.length - 1;) {
+        let found = null;
+        for (let len = Math.min(PHRASE_MAX, ws.length - s); len >= PHRASE_MIN && !found; len--) {
+          const k = len === ws.length ? null : matchIdiom(ws.slice(s, s + len));
+          const e = k ? await bundled.lookup(k) : null;
+          const meaning = firstMeaning(e?.senses.find((x) => x.ko)?.ko);
+          if (meaning) found = { start: s, end: s + len, meaning };
+        }
+        if (found) { spans.push(found); s = found.end; } else s++;
+      }
+      res.literal = { text: glossPhrase(res.wordList, spans), machine: false };
+    }
     return res;
   }
 

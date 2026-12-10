@@ -48,7 +48,18 @@ try {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   page.on('pageerror', (e) => errors.push(String(e)));
   // 온라인 사전의 404·차단 응답은 의도한 것이므로 콘솔 오류에서 뺀다.
-  page.on('console', (m) => { if (m.type() === 'error' && !m.location().url?.includes('dictionaryapi')) errors.push(m.text()); });
+  page.on('console', (m) => { if (m.type() === 'error' && !/dictionaryapi|mymemory/.test(m.location().url || '')) errors.push(m.text()); });
+  // 온라인 번역(MyMemory) 가짜 응답: "[번역] 원문", trDown이면 네트워크 실패. 브라우저 내장 번역기는 지워 MyMemory 경로를 시험한다.
+  let trDown = false;
+  const trCalls = [];
+  await page.route('https://api.mymemory.translated.net/**', (route) => {
+    const q = new URL(route.request().url()).searchParams.get('q');
+    trCalls.push(q);
+    if (trDown) return route.abort('internetdisconnected');
+    return route.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: { responseStatus: 200, responseData: { translatedText: '메모리 일부', match: 0.6 },
+      matches: [{ translation: '메모리 일부', 'created-by': 'tm' }, { translation: `[번역] ${q}`, 'created-by': 'MT!' }] } });
+  });
+  await page.addInitScript(() => { delete self.Translator; });
   // 온라인 사전(Free Dictionary API) 가짜 응답: endure = 예문 포함, window.__dictDown이면 네트워크 실패, 그 밖은 404.
   let dictDown = false;
   await page.route('https://api.dictionaryapi.dev/**', (route) => {
@@ -125,15 +136,27 @@ try {
   await page.locator('.reader .s').first().waitFor();
   const n = await page.locator('.reader .s').count();
   if (n !== 4) fail(`문장 수 ${n} (기대 4)`);
+  // VWR-005: 문장 탭 = 선택(점선 밑줄, 메뉴 시트 없음) → 아이콘 선택 막대 "재생"
+  const selPlay = () => page.locator('.selbar').getByRole('button', { name: '재생', exact: true }).click();
+  const selCount = (n) => page.locator('.selbar .sel-count', { hasText: new RegExp(`^${n}$`) }).waitFor();
   await page.locator('.reader .s').nth(1).click();
-  await page.getByRole('dialog').getByRole('button', { name: '재생', exact: true }).click();
+  await selCount(1);
+  if (await page.locator('.sheet-scrim').count()) fail('VWR-005: 문장 탭에 화면을 가리는 메뉴가 열림');
+  if (!(await page.locator('.reader .s').nth(1).evaluate((el) => getComputedStyle(el).textDecorationStyle === 'dotted'))) fail('VWR-005: 선택 문장 점선 밑줄 아님');
+  await selPlay();
   await page.waitForFunction(() => window.__spoken.length >= 1, null, { timeout: 4000 }).catch(async () => fail('재생 안 됨: ' + errors.join(' / ') + ' spoken=' + JSON.stringify(await page.evaluate(() => [window.__spoken, typeof speechSynthesis, document.querySelector('.toast')?.textContent]))));
-  await page.locator('.reader .s').nth(1).click();
-  await page.getByRole('dialog').getByRole('button', { name: '범위 선택' }).click();
+  // VWR-007: 다른 문장 탭 = 추가, 다시 탭 = 해제 / VWR-006: 더보기 "사이 문장까지 범위로 선택"
   await page.locator('.reader .s').nth(3).click();
-  await page.getByText('3문장 선택됨').waitFor();
+  await selCount(2);
+  await page.locator('.reader .s').nth(2).click();
+  await selCount(3);
+  await page.locator('.reader .s').nth(2).click();
+  await selCount(2);
+  await page.locator('.selbar').getByRole('button', { name: '선택한 문장 더보기' }).click();
+  await page.getByRole('menuitem', { name: '사이 문장까지 범위로 선택' }).click();
+  await selCount(3);
   await page.screenshot({ path: `${OUT}/03-viewer.png` });
-  await page.locator('.selbar').getByRole('button', { name: '재생' }).click();
+  await selPlay();
   await page.waitForFunction(() => window.__spoken.length >= 4, null, { timeout: 5000 });
   const spoken = await page.evaluate(() => window.__spoken);
   if (!spoken.at(-1).startsWith('We have come')) fail('범위 재생 순서 오류: ' + spoken.join(' | '));
@@ -155,7 +178,8 @@ try {
   };
   const playOne = async (i) => {
     await page.locator('.reader .s').nth(i).click();
-    await page.getByRole('dialog').getByRole('button', { name: '재생', exact: true }).click();
+    await selPlay();
+    await page.locator('.selbar').getByRole('button', { name: '선택 해제' }).click();
   };
   const idle = () => page.waitForFunction(() => document.querySelector('.playbtn')?.getAttribute('aria-label') === '재생', null, { timeout: 15000 });
   // AUD-009: 문장 3회, 회차 표시
@@ -174,9 +198,9 @@ try {
   const playRange = async () => {
     await page.evaluate(() => { window.__spoken = []; });
     await page.locator('.reader .s').nth(1).click();
-    await page.getByRole('dialog').getByRole('button', { name: '범위 선택' }).click();
     await page.locator('.reader .s').nth(2).click();
-    await page.locator('.selbar').getByRole('button', { name: '재생' }).click();
+    await selCount(2);
+    await selPlay();
     await page.waitForFunction(() => window.__spoken.length >= 1);
     await idle();
     await page.keyboard.press('Escape');
@@ -227,9 +251,8 @@ try {
   const dialog = page.getByRole('dialog');
   // 뷰어에서 문장 1~2 범위 선택 → 암송 콘텐츠 → 편집 모드
   await page.locator('.reader .s').nth(0).click();
-  await dialog.getByRole('button', { name: '범위 선택' }).click();
   await page.locator('.reader .s').nth(1).click();
-  await page.getByText('2문장 선택됨').waitFor();
+  await page.locator('.selbar .sel-count', { hasText: /^2$/ }).waitFor();
   await page.locator('.selbar').getByRole('button', { name: '암송 콘텐츠' }).click();
   await dialog.getByText('선택한 2문장이 새 단계에 미리 채워져요').waitFor();
   await page.screenshot({ path: `${OUT}/07-mode-select.png` });
@@ -312,8 +335,8 @@ try {
   await page.goto(base);
   await page.getByText('The Gettysburg Address').click();
   await page.locator('.reader .s').nth(0).click();
-  await dialog.getByRole('button', { name: '범위 선택' }).click();
   await page.locator('.reader .s').nth(1).click();
+  await page.locator('.selbar .sel-count', { hasText: /^2$/ }).waitFor();
   await page.locator('.selbar').getByRole('button', { name: '암송 콘텐츠' }).click();
   await dialog.getByRole('button', { name: /^편집 모드/ }).click();
   await page.getByRole('link', { name: /Gettysburg 전체/ }).click();
@@ -784,26 +807,59 @@ try {
   await page.keyboard.press('Escape');
   // 3) 문장 메뉴 "단어 찾기" → endure: 내장 한국어 뜻 + 온라인 영영 풀이·예문
   await page.locator('.reader .s').nth(1).click();
-  await page.getByRole('dialog').getByRole('button', { name: '단어 찾기' }).click();
+  await page.locator('.selbar').getByRole('button', { name: '단어 찾기' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'endure', exact: true }).click();
   await dsheet.locator('.dict-term h2', { hasText: 'endure' }).waitFor();
   await dsheet.locator('.dict-online summary').click();
   await dsheet.locator('.dict-online .ex', { hasText: 'Can a nation so conceived long endure?' }).waitFor();
   await page.screenshot({ path: `${OUT}/33-dict-word.png` });
   await page.keyboard.press('Escape');
-  // 4) 구(비숙어) → 직역(단어별 첫 뜻) + 단어별 뜻 → 단어 탭 이동 → 뒤로
-  await page.locator('.reader .s').nth(1).click();
-  await page.getByRole('dialog').getByRole('button', { name: '단어 찾기' }).click();
+  // 4) 구(비숙어) → 직역(번역 어댑터 차단 → 숙어 반영 단어별 직역) + 단어별 뜻 → 단어 탭 이동 → 뒤로
+  trDown = true;
+  await page.locator('.selbar').getByRole('button', { name: '단어 찾기' }).click();
   await page.getByRole('dialog').getByText('구 선택(2~5단어)').click();
   await page.getByRole('dialog').getByRole('button', { name: 'great', exact: true }).first().click();
   await page.getByRole('dialog').getByRole('button', { name: 'war', exact: true }).first().click();
+  // SEC-003: 온라인 번역은 처음 보내기 전에 동의를 묻고, 동의 전 요청 0건
+  const trConsent = page.getByRole('alertdialog').filter({ hasText: '번역을 위해 외부로 전송할까요?' });
+  await trConsent.getByText('공급자: MyMemory').waitFor();
+  if (trCalls.length) fail('SEC-003: 번역 동의 전 외부 요청 ' + trCalls.length);
+  await trConsent.getByRole('button', { name: '동의하고 번역' }).click();
   await dsheet.locator('.chip', { hasText: '직역' }).waitFor();
+  if (!trCalls.length) fail('SEC-003: 동의 후 번역 요청 없음');
   if ((await dsheet.locator('.dict-words li').count()) !== 3) fail('DIC-008: 단어별 뜻 목록');
   await dsheet.locator('.dict-words button', { hasText: 'civil' }).click();
   await dsheet.locator('.dict-term h2', { hasText: 'civil' }).waitFor();
   await dsheet.getByRole('button', { name: '뒤로' }).click();
   await dsheet.locator('.chip', { hasText: '직역' }).waitFor();
   await page.keyboard.press('Escape');
+  // 4-1) 번역 가능 → 같은 구가 기계 번역(공급자 표시)으로
+  trDown = false;
+  await page.locator('.selbar').getByRole('button', { name: '단어 찾기' }).click();
+  await page.getByRole('dialog').getByText('구 선택(2~5단어)').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'great', exact: true }).first().click();
+  await page.getByRole('dialog').getByRole('button', { name: 'war', exact: true }).first().click();
+  await dsheet.locator('.chip', { hasText: '기계 번역' }).waitFor();
+  await dsheet.locator('.dict-literal', { hasText: '[번역] great civil war' }).waitFor();
+  await dsheet.locator('.dict-tr-source', { hasText: 'MyMemory 번역' }).waitFor();
+  await page.keyboard.press('Escape');
+  // 4-2) 문장 번역(VWR-011): 선택 막대 "번역" → 문장 아래 펼침 → 다시 누르면 접힘, 캐시 재사용(추가 요청 0)
+  await page.locator('.reader .s').nth(0).click();
+  await page.locator('.selbar .sel-count', { hasText: /^2$/ }).waitFor();
+  await page.locator('.selbar').getByRole('button', { name: '번역' }).click();
+  await page.locator('.reader .s-tr', { hasText: '[번역] Four score' }).waitFor();
+  await page.locator('.reader .s-tr', { hasText: '[번역] Now we are' }).waitFor();
+  if ((await page.locator('.reader .s-tr .s-tr-src', { hasText: 'MyMemory 번역' }).count()) !== 2) fail('VWR-011: 번역 공급자 표시');
+  if (await page.locator('.sheet-scrim').count()) fail('VWR-011: 문장 번역이 화면을 가림');
+  await page.screenshot({ path: `${OUT}/03c-viewer-translate.png` });
+  await page.locator('.selbar').getByRole('button', { name: '번역' }).click();
+  if (await page.locator('.reader .s-tr').count()) fail('VWR-011: 번역 접기');
+  const nTr = trCalls.length;
+  await page.locator('.selbar').getByRole('button', { name: '번역' }).click();
+  await page.locator('.reader .s-tr', { hasText: '[번역] Four score' }).waitFor();
+  if (trCalls.length !== nTr) fail('VWR-011: 번역 캐시 미사용');
+  await page.locator('.selbar').getByRole('button', { name: '번역' }).click();
+  await page.locator('.selbar').getByRole('button', { name: '선택 해제' }).click();
   // 5) 검색 실패(E-DIC-002) → 다시 시도 → 결과 없음(E-DIC-001) + 유사 단어 → 이동
   await page.goto(base + '#/register');
   await page.locator('#reg-text').fill('The qwzlt nation was liberti.');
@@ -1004,7 +1060,7 @@ try {
   // ---------- S7 MP3-001 ②: 기기 내 음성 없이 MP3 → 모델 내려받기 안내 ----------
   await page.goto(base + `#/doc/${gid}`);
   await page.locator('.reader .s').first().click();
-  await page.getByRole('button', { name: 'MP3로 저장' }).click();
+  await page.locator('.selbar').getByRole('button', { name: 'MP3 만들기' }).click();
   await page.getByRole('alertdialog').getByText('기기 내 음성이 필요합니다').waitFor();
   await page.screenshot({ path: `${OUT}/58-mp3-need-model.png` });
   await page.getByRole('alertdialog').getByRole('button', { name: '취소' }).click();
@@ -1137,8 +1193,10 @@ try {
   // 단일 문장(MP3-002 ①) + 캐시 재사용(MP3-006): 새 레코드 없음
   const recCount = async () => idb((db) => new Promise((res) => { db.transaction('audio').objectStore('audio').count().onsuccess = (e) => res(e.target.result); }));
   const mp3Before = await recCount();
+  await page.keyboard.press('Escape');
   await page.locator('.reader .s').nth(1).click();
-  await page.getByRole('button', { name: 'MP3로 저장' }).click();
+  await page.locator('.selbar .sel-count', { hasText: /^1$/ }).waitFor();
+  await page.locator('.selbar').getByRole('button', { name: 'MP3 만들기' }).click();
   await page.getByRole('alertdialog').filter({ hasText: 'MP3 만들기' }).getByRole('button', { name: '만들기' }).click();
   const onePath = await saveMp3();
   if (!onePath.endsWith('/The Gettysburg Address_0002_LJSpeech.mp3')) fail('MP3-002 ②: 이름 ' + onePath);
