@@ -9,7 +9,7 @@ const {
 } = require('docx');
 
 const SRC = __dirname;
-const OUT = path.join(SRC, '..', 'SRS_영어발음암송학습웹앱_v1.11.docx');
+const OUT = path.join(SRC, '..', 'SRS_영어발음암송학습웹앱_v1.12.docx');
 const FONT = '맑은 고딕';
 const DOC_TITLE = '영어 발음·암송 학습 웹 애플리케이션';
 
@@ -120,7 +120,7 @@ const LANDSCAPE_W = 16838 - 2 * 1134; // 14570
 
 function headerFooter() {
   return {
-    headers: { default: new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [run(`${DOC_TITLE} 소프트웨어 요구사항 명세서(SRS) v1.11`, { size: 16, color: '7F7F7F' })] })] }) },
+    headers: { default: new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [run(`${DOC_TITLE} 소프트웨어 요구사항 명세서(SRS) v1.12`, { size: 16, color: '7F7F7F' })] })] }) },
     footers: { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ children: ['- ', PageNumber.CURRENT, ' -'], font: FONT, size: 18 })] })] }) },
   };
 }
@@ -132,7 +132,7 @@ front.push(para(DOC_TITLE, { size: 40, bold: true, align: AlignmentType.CENTER, 
 front.push(para('소프트웨어 요구사항 명세서', { size: 48, bold: true, align: AlignmentType.CENTER, after: 120 }));
 front.push(para('(Software Requirements Specification, SRS)', { size: 24, align: AlignmentType.CENTER, after: 1600 }));
 front.push(table(['항목', '내용'], [
-  ['문서 버전', '1.11'],
+  ['문서 버전', '1.12'],
   ['작성일', '2026-12-07'],
   ['상위 문서', '시스템 요구사항 명세서(SSRS) v1.1'],
   ['문서 목적', 'SSRS 요구사항의 소프트웨어 수준 구체화, 정량적 합격 기준 정의 및 시험평가 기준 수립'],
@@ -152,6 +152,7 @@ front.push(table(['버전', '일자', '변경 내용', '작성'], [
   ['1.7', '2026-12-09', 'MP3 생성 시 예상 소요 시간(시작 전)과 남은 시간·전체 진행률(생성 중) 표시 추가, 100문장 30초 기준은 음성 생성 완료 후 병합 시간임을 합격 기준에 명시(SRS-MP3-003 ②~④)', '개발팀'],
   ['1.8', '2026-12-10', '뷰어 문장 선택 개편: 탭으로 추가·해제(점선 밑줄), 액션 시트 대신 아이콘 선택 도구 막대(VWR-005~007). 문장 번역 추가(VWR-011). 번역 어댑터 확정: 브라우저 내장 번역기 → 무료 온라인 번역(MyMemory, 동의 후, 하루 5,000자) → 숙어 반영 직역(DIC-008, ITF-012/015). 번역 타임아웃·한도 파라미터(P-17, P-32)'],
   ['1.9', '2026-12-10', '사용자 사전 추가(DIC-009): 단어·구 뜻을 직접 정하고 카테고리별로 적용, 검색 결과·직역·문장 번역에 우선 표시. 패키지 카테고리 추가(PKG-015): 학문·종교·직무 기본 카테고리 + 사용자 정의, 복수 지정, 서재 필터·내보내기 연동(PKG-004/006/009 분류 → 카테고리). 엔터티 Category·UserDictEntry 추가, Package.categories 추가', '개발팀'],
+  ['1.12', '2026-12-10', '구조 편집 선택 개선(떨어진 문장 선택 불가, 적용 후 자동 해제, 한 줄 아이콘 바: TXT-005), 뒤로 가기 기록 규칙(SYS-006)', '개발팀'],
   ['1.11', '2026-12-10', '사전 뜻 품질: 문맥 품사에 따른 뜻·표제어 선택, 메타 설명 정리, 고빈도어 대표 뜻(DIC-002, DIC-003)', '개발팀'],
   ['1.10', '2026-12-10', '페이지 넘김 모드에 이전·다음 쪽 버튼과 손가락·마우스 끌기 추가(VWR-001). 원형 복원 시 원래 형태가 표제어면 추측 원형보다 우선(DIC-002). 내장 사전에 없는 숙어·접속 표현 보충 목록(DIC-008)', '개발팀'],
 ], [1000, 1500, 5638, 1500], { center: [0, 1, 3] }));

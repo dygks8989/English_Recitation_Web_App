@@ -42,7 +42,9 @@ export function createShell(root) {
  */
 export function appBar(opt) {
   return h('header', { class: 'appbar' + (opt.root ? ' root' : '') },
-    opt.back && h('a', { class: 'icon-btn', href: opt.back, 'aria-label': t('common.back') }, icon('back')),
+    // ← = 실제 뒤로 가기(앞 화면이 목적지면 기록을 되돌린다). 떠난 화면이 기록에 남지 않게 한다.
+    typeof opt.back === 'function' ? h('button', { class: 'icon-btn', 'aria-label': t('common.back'), onClick: opt.back }, icon('back'))
+      : opt.back && h('a', { class: 'icon-btn', href: opt.back, 'aria-label': t('common.back'), dataset: { back: '' } }, icon('back')),
     h('h1', null, opt.title, opt.sub && h('span', { class: 'sub' }, opt.sub)),
     ...(opt.actions || []),
   );

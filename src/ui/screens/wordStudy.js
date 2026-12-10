@@ -67,7 +67,7 @@ export async function renderWordStudy(main) {
 
   if (!items.length) {
     main.replaceChildren(appBar({ title: t('wqz.title'), back: '#/words' }),
-      h('div', { class: 'empty page' }, h('h2', null, t('wqz.noWords')), h('p', { class: 'muted' }, t('wbk.empty.body')), h('a', { class: 'btn', href: '#/words' }, t('wbk.title'))));
+      h('div', { class: 'empty page' }, h('h2', null, t('wqz.noWords')), h('p', { class: 'muted' }, t('wbk.empty.body')), h('a', { class: 'btn', href: '#/words', dataset: { back: '' } }, t('wbk.title'))));
     return () => {};
   }
 
@@ -264,7 +264,7 @@ export async function renderWordStudy(main) {
           t('wqz.retryWrong', { n: s.wrong.length })) : null,
         h('button', { class: 'btn', onClick: () => start(lastWords, false) }, t('study.againAll')),
         h('button', { class: 'btn', onClick: () => { session = null; paint(); } }, t('wqz.toSetup')),
-        h('a', { class: 'btn', href: '#/words' }, t('wbk.title'))));
+        h('a', { class: 'btn', href: '#/words', dataset: { back: '' } }, t('wbk.title'))));
   }
 
   function paint() {

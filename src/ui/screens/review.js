@@ -198,7 +198,7 @@ export async function renderReviewStudy(main) {
             h('div', { class: 'row small muted', style: 'gap: 8px' }, a ? [t('review.change', { from: b, to: a.mastery, rate: a.last_rate }), a.is_weak ? h('span', { class: 'chip weak' }, t('review.weakMark')) : null] : null)));
       })),
       h('div', { class: 'row', style: 'gap: 8px; flex-wrap: wrap; justify-content: center' },
-        h('a', { class: 'btn primary', href: '#/review' }, t('review.backToList')))));
+        h('a', { class: 'btn primary', href: '#/review', dataset: { back: '' } }, t('review.backToList')))));
   }
 
   /** @type {ReturnType<typeof mountEval> | null} */
@@ -221,7 +221,7 @@ export async function renderReviewStudy(main) {
   main.replaceChildren(h('div', { class: 'study' },
     h('header', { class: 'study-head' },
       h('div', { class: 'appbar' },
-        h('a', { class: 'icon-btn', href: '#/review', 'aria-label': t('study.close') }, icon('close')),
+        h('a', { class: 'icon-btn', href: '#/review', dataset: { back: '' }, 'aria-label': t('study.close') }, icon('close')),
         titleEl),
       h('div', { class: 'progress' }, h('div', { class: 'track' }, progressFill), progressText)),
     h('main', { class: 'study-main' }, evalHost, statusBox)));

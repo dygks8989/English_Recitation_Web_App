@@ -8,7 +8,7 @@
  */
 import { h } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
-import { navigate, setLeaveGuard } from '../../core/router.js';
+import { goBack, setLeaveGuard } from '../../core/router.js';
 import { AutoSaver } from '../../data/index.js';
 import { loadPackageText } from '../../document/index.js';
 import {
@@ -311,7 +311,7 @@ export async function renderEditor(main, contentId) {
       const doneId = await commitComposition(comp, order);
       committed = true;
       toast(t('editor.committed'));
-      navigate(`/pkg/${packageId}/edit`);
+      goBack(`/pkg/${packageId}/edit`); // 저장 완료: 편집 화면을 기록에서 뺀다
       return doneId;
     } catch (err) {
       if (err.key === 'error.cnt001') {

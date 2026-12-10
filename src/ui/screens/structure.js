@@ -75,7 +75,8 @@ export async function renderStructure(main, documentId, focusId) {
 
   // ---------- 목록 ----------
   const list = h('ol', { class: 'struct-list', 'aria-label': t('struct.title') });
-  const bar = h('div', { class: 'struct-bar', hidden: true });
+  const bar = h('div', { class: 'struct-bar', role: 'toolbar', 'aria-label': t('struct.selBar'), hidden: true });
+  const page = h('div', { class: 'page struct' });
   const trashBtn = h('button', { class: 'btn small-btn', onClick: () => openTrash() });
   const suspectBtn = h('button', { class: 'btn small-btn', onClick: () => jumpSuspect() });
   const undoBtn = h('button', { class: 'icon-btn', 'aria-label': t('struct.undo'), 'aria-keyshortcuts': 'Control+Z', onClick: doUndo }, icon('replay'));
@@ -118,6 +119,7 @@ export async function renderStructure(main, documentId, focusId) {
         const v = ta.value.replace(/\s+/g, ' ').trim();
         if (!v) { toast(t('struct.err.empty')); return; }
         editing = null;
+        sel = new Set(); // 적용하면 할 일이 끝났으므로 선택을 푼다(다시 눌러 해제할 필요 없음).
         if (v === s.text) { render(); return; }
         apply(() => S.editSentence(m, s.id, v));
       };
@@ -138,11 +140,27 @@ export async function renderStructure(main, documentId, focusId) {
         apply(() => { const [x] = para.sentences.splice(from, 1); para.sentences.splice(to, 0, x); });
       }) }, icon('drag', 16)),
       h('button', { class: 'st-s-btn', 'aria-pressed': String(sel.has(s.id)), lang: 'en',
-        onClick: () => { sel.has(s.id) ? sel.delete(s.id) : sel.add(s.id); render(); },
+        onClick: () => { toggleSelect(s.id); render(); },
         onKeydown: (e) => { if (altArrowMove(e, 0, (_f, to) => apply(() => S.moveSentence(m, s.id, to < 0 ? -1 : 1)))) focusSentence(s.id); } },
       h('span', { class: 'st-no', lang: 'ko' }, n), s.text,
       suspect ? h('span', { class: 'chip warn', lang: 'ko' }, t('struct.suspect')) : null));
     return li;
+  }
+
+  /**
+   * 선택 토글. 떨어진 문장은 함께 할 수 있는 일이 없으므로 선택은 항상 이어진 한 구간으로 유지한다:
+   * 구간에 붙지 않은 문장을 누르면 그 문장으로 새로 선택하고, 구간 가운데를 해제하면 앞쪽만 남긴다.
+   */
+  function toggleSelect(id) {
+    const order = S.liveSentences(m).map((x) => x.s.id);
+    if (sel.has(id)) {
+      const k = order.indexOf(id);
+      const before = [...sel].filter((x) => order.indexOf(x) < k);
+      sel = new Set(before.length ? before : [...sel].filter((x) => order.indexOf(x) > k));
+      return;
+    }
+    const next = [...sel, id];
+    sel = new Set(next.length === 1 || S.canMerge(m, next) ? next : [id]);
   }
 
   const focusSentence = (id) => queueMicrotask(() => list.querySelector(`[data-id="${id}"] .st-s-btn`)?.focus());
@@ -152,18 +170,27 @@ export async function renderStructure(main, documentId, focusId) {
     const ids = S.liveSentences(m).map((x) => x.s.id).filter((id) => sel.has(id));
     sel = new Set(ids);
     bar.hidden = !ids.length || !!editing;
+    page.classList.toggle('has-bar', !bar.hidden);
     if (bar.hidden) return;
     const one = ids.length === 1;
-    const b = (label, ic, enabled, fn, cls = '') => h('button', { class: `btn small-btn ${cls}`, disabled: !enabled, onClick: fn }, ic ? icon(ic, 16) : null, label);
-    bar.replaceChildren(
-      h('span', { class: 'small', style: 'font-weight: 600' }, t('struct.selected', { n: ids.length })),
-      b(t('struct.merge'), null, S.canMerge(m, ids), () => { const keep = apply(() => S.mergeSentences(m, ids)); sel = new Set([keep]); render(); toast(t('struct.merged', { n: ids.length })); }),
-      b(t('struct.split'), null, one, () => splitDialog(ids[0])),
-      b(t('struct.edit'), 'edit', one, () => { editing = ids[0]; render(); }),
-      h('button', { class: 'icon-btn sm', 'aria-label': t('struct.up'), disabled: !one, onClick: () => { apply(() => S.moveSentence(m, ids[0], -1)); focusSentence(ids[0]); } }, icon('up', 18)),
-      h('button', { class: 'icon-btn sm', 'aria-label': t('struct.down'), disabled: !one, onClick: () => { apply(() => S.moveSentence(m, ids[0], 1)); focusSentence(ids[0]); } }, icon('down', 18)),
-      b(t('struct.delete'), null, true, () => deleteSelected(ids), 'danger-text'),
-      h('button', { class: 'icon-btn sm', 'aria-label': t('struct.clear'), onClick: () => { sel = new Set(); render(); } }, icon('close', 18)));
+    // 좁은 화면에서도 한 줄: 아이콘 + 작은 이름, 쓸 수 없는 동작은 숨긴다.
+    const b = (label, ic, fn, cls = '') => h('button', { class: `bar-btn ${cls}`, title: label, onClick: fn }, icon(ic, 20), h('span', null, label));
+    const merge = S.canMerge(m, ids);
+    bar.replaceChildren(...[
+      h('span', { class: 'sel-count', 'aria-label': t('struct.selected', { n: ids.length }) }, String(ids.length)),
+      h('span', { class: 'spacer' }),
+      merge ? b(t('struct.merge'), 'merge', () => { apply(() => S.mergeSentences(m, ids)); sel = new Set(); render(); toast(t('struct.merged', { n: ids.length })); }) : null,
+      one ? b(t('struct.split'), 'split', () => splitDialog(ids[0])) : null,
+      one ? b(t('struct.edit'), 'edit', () => { editing = ids[0]; render(); }) : null,
+      one ? b(t('struct.moveMenu'), 'drag', () => openSheet({
+        title: t('struct.moveMenu'),
+        items: [
+          { label: t('struct.up'), icon: icon('up', 20), onSelect: () => { apply(() => S.moveSentence(m, ids[0], -1)); focusSentence(ids[0]); } },
+          { label: t('struct.down'), icon: icon('down', 20), onSelect: () => { apply(() => S.moveSentence(m, ids[0], 1)); focusSentence(ids[0]); } },
+        ],
+      })) : null,
+      b(t('struct.delete'), 'trash', () => deleteSelected(ids), 'danger-text'),
+      b(t('struct.clear'), 'close', () => { sel = new Set(); render(); })].filter(Boolean));
   }
 
   async function deleteSelected(ids) {
@@ -206,8 +233,8 @@ export async function renderStructure(main, documentId, focusId) {
       onConfirm: () => { if (!cuts.size) { toast(t('struct.splitNone')); return false; } return true; },
     });
     if (!ok) return;
-    const out = apply(() => S.splitSentence(m, id, [...cuts]));
-    sel = new Set(out);
+    apply(() => S.splitSentence(m, id, [...cuts]));
+    sel = new Set();
     render();
   }
 
@@ -332,16 +359,17 @@ export async function renderStructure(main, documentId, focusId) {
   };
   document.addEventListener('keydown', onKey);
 
+  page.append(
+    h('p', { class: 'small muted', style: 'margin: 0' }, doc.title, ' · ', t('struct.hint')),
+    h('div', { class: 'row', style: 'flex-wrap: wrap' },
+      h('button', { class: 'btn small-btn', onClick: autoDetect }, t('struct.detect')),
+      h('button', { class: 'btn small-btn', onClick: () => addChapterDialog(m.items[0]?.id ?? null) }, icon('plus', 16), t('struct.addChapter')),
+      suspectBtn, trashBtn),
+    list);
   main.replaceChildren(
     appBar({ title: t('struct.title'), sub: statusEl, back: `#/doc/${documentId}`,
       actions: [undoBtn, h('button', { class: 'btn primary small-btn', 'aria-keyshortcuts': 'Control+S', onClick: saveNow }, t('common.save'))] }),
-    h('div', { class: 'page struct' },
-      h('p', { class: 'small muted', style: 'margin: 0' }, doc.title, ' · ', t('struct.hint')),
-      h('div', { class: 'row', style: 'flex-wrap: wrap' },
-        h('button', { class: 'btn small-btn', onClick: autoDetect }, t('struct.detect')),
-        h('button', { class: 'btn small-btn', onClick: () => addChapterDialog(m.items[0]?.id ?? null) }, icon('plus', 16), t('struct.addChapter')),
-        suspectBtn, trashBtn),
-      list),
+    page,
     bar,
   );
   render();

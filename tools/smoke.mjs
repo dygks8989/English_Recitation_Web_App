@@ -646,17 +646,23 @@ try {
   await page.locator('.struct-bar').getByRole('button', { name: '병합' }).click();
   await sbtn('Abraham Lincoln gave a short speech. It became famous.').waitFor();
   if ((await page.locator('.st-s').count()) !== 3) fail('TXT-005: 병합 후 문장 수');
+  if (!(await page.locator('.struct-bar').isHidden())) fail('TXT-005: 병합 후 선택이 풀려야 함');
+  // 떨어진 문장은 함께 선택되지 않는다(이어진 구간만): 1번 선택 후 3번 탭 → 3번만 선택
+  await page.locator('.st-s-btn').nth(0).click();
+  await page.locator('.st-s-btn').nth(2).click();
+  if ((await page.locator('.st-s.selected').count()) !== 1 || !(await page.locator('.st-s').nth(2).evaluate((e) => e.classList.contains('selected')))) fail('TXT-005: 떨어진 문장 선택');
+  await page.locator('.struct-bar').getByRole('button', { name: '선택 해제' }).click();
+  await sbtn('Abraham Lincoln gave a short speech. It became famous.').click();
   await page.locator('.struct-bar').getByRole('button', { name: '분리' }).click();
   await page.locator('.split-word', { hasText: /^It$/ }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: '분리' }).click();
   await sbtn(/^\d+It became famous\.$/).waitFor();
-  await page.getByRole('button', { name: '선택 해제' }).click();
   await sbtn('It became famous.').click();
   await page.locator('.struct-bar').getByRole('button', { name: '수정' }).click();
   await page.locator('.st-edit').fill('It became very famous.');
   await page.locator('.st-edit').press('Enter');
   await sbtn('It became very famous.').waitFor();
-  await page.getByRole('button', { name: '선택 해제' }).click();
+  if (!(await page.locator('.struct-bar').isHidden())) fail('TXT-007: 수정 적용 후 선택이 풀려야 함');
   await sbtn('Source: public domain.').click();
   await page.locator('.struct-bar').getByRole('button', { name: '삭제' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: '삭제' }).click();
@@ -682,6 +688,11 @@ try {
   await page.locator('.appbar a[aria-label="뒤로"]').click();
   await page.locator('.reader .s', { hasText: 'It became very famous.' }).waitFor();
   if (await page.locator('.reader .s', { hasText: 'Source: public domain.' }).count()) fail('TXT-012: 삭제 문장 표시됨');
+  // 뒤로 가기: 앱 바 ←로 구조 편집을 떠나면 기록에서 빠져, 기기 뒤로 가기가 구조 편집으로 돌아가지 않는다.
+  await page.goBack();
+  await page.waitForFunction(() => !/structure/.test(location.hash) && !/^#\/doc\//.test(location.hash));
+  await page.goForward();
+  await page.locator('.reader .s', { hasText: 'It became very famous.' }).waitFor();
   // 5-2) 뷰어: 목차(접기·이동·현재 장·절), 검색(옵션·이동), 표시 설정·페이지 모드(재실행 유지), 문서 정보 수정
   await page.getByRole('button', { name: '목차' }).click();
   const toc = page.locator('.toc-panel');

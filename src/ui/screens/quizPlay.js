@@ -331,7 +331,7 @@ export async function renderQuizPlay(main, contentId, from) {
       h('div', { class: 'row', style: 'gap: 8px; flex-wrap: wrap' },
         wrong.length ? h('button', { class: 'btn primary', onClick: () => restart(wrong, true) }, t('quiz.retryWrong', { count: wrong.length })) : null,
         h('button', { class: 'btn', onClick: () => restart(allItems, false) }, t('study.againAll')),
-        h('a', { class: 'btn', href: listHref }, t('study.toList'))));
+        h('a', { class: 'btn', href: listHref, dataset: { back: '' } }, t('study.toList'))));
   }
 
   // ---------- 그리기 ----------
@@ -363,12 +363,12 @@ export async function renderQuizPlay(main, contentId, from) {
   }
 
   if (!items.length) {
-    main.replaceChildren(h('div', { class: 'empty page' }, h('h2', null, t('quiz.noItems')), h('a', { class: 'btn', href: listHref }, t('study.toList'))));
+    main.replaceChildren(h('div', { class: 'empty page' }, h('h2', null, t('quiz.noItems')), h('a', { class: 'btn', href: listHref, dataset: { back: '' } }, t('study.toList'))));
     return () => {};
   }
   main.replaceChildren(h('div', { class: 'study' },
     h('header', { class: 'study-head' },
-      h('div', { class: 'appbar' }, h('a', { class: 'icon-btn', href: listHref, 'aria-label': t('study.close') }, icon('close')), titleEl),
+      h('div', { class: 'appbar' }, h('a', { class: 'icon-btn', href: listHref, dataset: { back: '' }, 'aria-label': t('study.close') }, icon('close')), titleEl),
       h('div', { class: 'progress' }, h('div', { class: 'track' }, progressFill), progressText)),
     body, foot));
   savePos();

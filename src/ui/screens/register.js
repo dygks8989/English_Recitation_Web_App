@@ -6,7 +6,7 @@
  */
 import { h } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
-import { navigate } from '../../core/router.js';
+import { navigate, replaceTo } from '../../core/router.js';
 import { getSetting, setSetting } from '../../data/index.js';
 import {
   registerText, registerDocument, structureText, structureBlocks, suggestTitle, LIMITS,
@@ -132,7 +132,7 @@ export async function renderRegister(main, mode = 'text') {
         const r = await registerText({ text: text.value, ...meta.read() });
         await markAcked();
         toast(t('register.done', { count: r.sentenceCount }));
-        navigate(`/doc/${r.documentId}`);
+        replaceTo(`/doc/${r.documentId}`); // 등록 완료: 뒤로 가기가 빈 등록 화면으로 가지 않게
       } catch (err) {
         error.textContent = err.key ? t(err.key, err.params) : t('error.save');
         refresh();
@@ -226,7 +226,7 @@ export async function renderRegister(main, mode = 'text') {
     running = false;
     const ok = queue.filter((i) => i.status === 'done');
     const failed = queue.some((i) => i.status === 'error');
-    if (queue.length === 1 && ok.length === 1) { navigate(`/doc/${ok[0].docId}`); return; }
+    if (queue.length === 1 && ok.length === 1) { replaceTo(`/doc/${ok[0].docId}`); return; }
     stage.replaceChildren(
       queue.length > 1 ? h('p', { class: 'note', role: 'status' }, t('file.summaryDone', { total: queue.length, ok: ok.length })) : null,
       failed ? h('div', { class: 'row', style: 'flex-wrap: wrap' },

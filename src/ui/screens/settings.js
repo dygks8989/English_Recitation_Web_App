@@ -41,10 +41,14 @@ function group(titleKey, groupId, rerender, ...body) {
     ...body);
 }
 
-/** @param {HTMLElement} main */
-export async function renderSettings(main) {
+/**
+ * @param {HTMLElement} main
+ * @param {string} [focus] 처음에 보여 줄 그룹 ID(예: 'voice' — 뷰어 더보기 "음성 설정"에서 옴). 주면 ←로 온 화면에 돌아간다.
+ * @param {boolean} [again] 설정 변경 후 다시 그리기(스크롤 유지)
+ */
+export async function renderSettings(main, focus, again = false) {
   const current = renderTicket();
-  const rerender = () => renderSettings(main);
+  const rerender = () => renderSettings(main, focus, true);
   const set = async (key, value) => { await setSetting(key, value); rerender(); };
 
   // ---------- 화면 ----------
@@ -241,7 +245,8 @@ export async function renderSettings(main) {
 
   if (!current()) return; // 그리는 동안 다른 화면으로 이동함
   main.replaceChildren(
-    appBar({ title: t('settings.title'), root: true, actions: [h('span', { class: 'status-dot', style: 'padding-right: 8px' }, t('settings.autosave'))] }),
+    appBar({ title: t('settings.title'), root: !focus, back: focus ? () => history.back() : undefined, actions: [h('span', { class: 'status-dot', style: 'padding-right: 8px' }, t('settings.autosave'))] }),
     h('div', { class: 'page' }, display, voice, viewer, learning, pronGroup, backupGroup, storageGroup, docGroup, dictGroup, logGroup, aboutGroup),
   );
+  if (focus && !again) main.querySelector(`#g-${CSS.escape(focus)}`)?.closest('section')?.scrollIntoView({ block: 'start' });
 }

@@ -749,6 +749,7 @@ export async function renderViewer(main, documentId, focusSid) {
       items: [
         { label: t('viewer.docInfo'), icon: icon('file', 20), onSelect: editInfo },
         { label: t('viewer.display'), icon: icon('settings', 20), onSelect: openDisplay },
+        { label: t('viewer.voiceSettings'), icon: icon('volume', 20), onSelect: () => { location.hash = '#/settings/g/voice'; } },
         { label: t('viewer.mp3All'), icon: icon('download', 20), onSelect: () => makeMp3(sentences.map((_, k) => k)) },
         { label: t(paged ? 'viewer.toScroll' : 'viewer.toPage'), onSelect: () => setMode(paged ? 'scroll' : 'page') },
         { label: t('viewer.editStructure'), icon: icon('edit', 20), onSelect: () => { location.hash = `#/doc/${doc.id}/structure`; } },

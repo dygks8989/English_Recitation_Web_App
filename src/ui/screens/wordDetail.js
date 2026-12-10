@@ -4,6 +4,7 @@
  */
 import { h } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
+import { goBack } from '../../core/router.js';
 import { AutoSaver, getSetting } from '../../data/index.js';
 import { getTTSProvider } from '../../audio/index.js';
 import { getVocabDetail, updateVocab, removeFavorites, removeContext, VOCAB_LIMITS, wordTokens } from '../../words/index.js';
@@ -114,7 +115,7 @@ export async function renderWordDetail(main, id) {
     await saver.dispose();
     await removeFavorites([id]);
     toast(t('wbk.removed', { term: v.display }));
-    location.hash = '#/words';
+    goBack('/words');
   }
 
   main.replaceChildren(

@@ -100,6 +100,7 @@ async function main() {
     { pattern: '/settings/licenses', render: () => { shell.setTab('settings'); return renderLicenses(el); } },
     { pattern: '/settings/data', render: () => { shell.setTab('settings'); return renderDataErase(el); } },
     { pattern: '/settings/audio', render: () => { shell.setTab('settings'); return renderAudioManager(el); } },
+    { pattern: '/settings/g/:group', render: (p) => { shell.setTab(null); return renderSettings(el, p.group); } },
     { pattern: '/words', render: () => { shell.setTab('words'); return renderWords(el); } },
     { pattern: '/words/study', render: () => { shell.setTab(null); return renderWordStudy(el); } },
     { pattern: '/words/dict', render: () => { shell.setTab('words'); return renderUserDict(el); } },

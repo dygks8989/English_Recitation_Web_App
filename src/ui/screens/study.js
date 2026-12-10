@@ -228,7 +228,7 @@ export async function renderStudy(main, contentId, from) {
       h('div', { class: 'row', style: 'gap: 8px; flex-wrap: wrap; justify-content: center' },
         h('button', { class: 'btn', onClick: () => goStep(stepIndex) }, t('study.againStep')),
         last
-          ? [h('a', { class: 'btn', href: `#/study/${contentId}/restart` }, t('study.againAll')), h('a', { class: 'btn primary', href: listHref }, t('study.toList'))]
+          ? [h('a', { class: 'btn', href: `#/study/${contentId}/restart`, dataset: { replace: '' } }, t('study.againAll')), h('a', { class: 'btn primary', href: listHref, dataset: { back: '' } }, t('study.toList'))]
           : h('button', { class: 'btn primary', onClick: () => goStep(stepIndex + 1) }, t('study.nextStep'), ' ›')));
   }
 
@@ -347,7 +347,7 @@ export async function renderStudy(main, contentId, from) {
   main.replaceChildren(h('div', { class: 'study' },
     h('header', { class: 'study-head' },
       h('div', { class: 'appbar' },
-        h('a', { class: 'icon-btn', href: listHref, 'aria-label': t('study.close') }, icon('close')),
+        h('a', { class: 'icon-btn', href: listHref, dataset: { back: '' }, 'aria-label': t('study.close') }, icon('close')),
         titleEl),
       h('div', { class: 'progress' }, h('div', { class: 'track' }, progressFill), progressText)),
     stepStrip,
