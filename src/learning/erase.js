@@ -16,8 +16,8 @@ const kindOf = (store, a) => store || (a.quiz_type ? 'quiz' : 'blank');
 export const REVIEW_KEY = '__review';
 
 /**
- * @typedef {{ all?: boolean, contentIds?: string[], from?: string, to?: string }} HistoryFilter
- *   all = 전체, contentIds = 콘텐츠별(복습은 REVIEW_KEY), from/to = 기간(YYYY-MM-DD, 기기 시간대, 양 끝 포함)
+ * @typedef {{ all?: boolean, contentIds?: string[], packageId?: string, from?: string, to?: string }} HistoryFilter
+ *   all = 전체, contentIds = 콘텐츠별(복습·패키지 평가는 REVIEW_KEY), packageId = 그 패키지의 평가·복습 이력도 포함, from/to = 기간(YYYY-MM-DD, 기기 시간대, 양 끝 포함)
  */
 
 /**
@@ -32,7 +32,9 @@ export function selectHistory(data, f) {
   const r = f.from || f.to ? dayRange(f.from || '', f.to || '') : { from: null, to: null };
   const inR = (iso) => (!r.from || iso >= r.from) && (!r.to || iso < r.to);
   const ids = f.contentIds ? new Set(f.contentIds) : null;
-  const hit = (h) => f.all || (ids ? ids.has(h.content_id ?? REVIEW_KEY) : (r.from || r.to) ? inR(h.started_at) : false);
+  // packageId: 그 패키지의 평가·복습 이력(콘텐츠 없음)도 함께 고른다.
+  const hit = (h) => f.all || (f.packageId && !h.content_id && h.package_id === f.packageId)
+    || (ids ? ids.has(h.content_id ?? REVIEW_KEY) : (r.from || r.to) ? inR(h.started_at) : false);
   const history = new Set(data.history.filter(hit).map((h) => h.id));
   const attempts = new Set(data.attempts.filter((a) => history.has(a.history_id)).map((a) => a.id));
   const wordResults = new Set(ids ? [] : data.wordResults.filter((w) => f.all || ((r.from || r.to) && inR(w.created_at))).map((w) => w.id));

@@ -9,7 +9,7 @@ const {
 } = require('docx');
 
 const SRC = __dirname;
-const OUT = path.join(SRC, '..', 'SRS_영어발음암송학습웹앱_v1.15.docx');
+const OUT = path.join(SRC, '..', 'SRS_영어발음암송학습웹앱_v1.16.docx');
 const FONT = '맑은 고딕';
 const DOC_TITLE = '영어 발음·암송 학습 웹 애플리케이션';
 
@@ -120,7 +120,7 @@ const LANDSCAPE_W = 16838 - 2 * 1134; // 14570
 
 function headerFooter() {
   return {
-    headers: { default: new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [run(`${DOC_TITLE} 소프트웨어 요구사항 명세서(SRS) v1.15`, { size: 16, color: '7F7F7F' })] })] }) },
+    headers: { default: new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [run(`${DOC_TITLE} 소프트웨어 요구사항 명세서(SRS) v1.16`, { size: 16, color: '7F7F7F' })] })] }) },
     footers: { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ children: ['- ', PageNumber.CURRENT, ' -'], font: FONT, size: 18 })] })] }) },
   };
 }
@@ -132,7 +132,7 @@ front.push(para(DOC_TITLE, { size: 40, bold: true, align: AlignmentType.CENTER, 
 front.push(para('소프트웨어 요구사항 명세서', { size: 48, bold: true, align: AlignmentType.CENTER, after: 120 }));
 front.push(para('(Software Requirements Specification, SRS)', { size: 24, align: AlignmentType.CENTER, after: 1600 }));
 front.push(table(['항목', '내용'], [
-  ['문서 버전', '1.15'],
+  ['문서 버전', '1.16'],
   ['작성일', '2026-12-07'],
   ['상위 문서', '시스템 요구사항 명세서(SSRS) v1.1'],
   ['문서 목적', 'SSRS 요구사항의 소프트웨어 수준 구체화, 정량적 합격 기준 정의 및 시험평가 기준 수립'],
@@ -153,6 +153,7 @@ front.push(table(['버전', '일자', '변경 내용', '작성'], [
   ['1.8', '2026-12-10', '뷰어 문장 선택 개편: 탭으로 추가·해제(점선 밑줄), 액션 시트 대신 아이콘 선택 도구 막대(VWR-005~007). 문장 번역 추가(VWR-011). 번역 어댑터 확정: 브라우저 내장 번역기 → 무료 온라인 번역(MyMemory, 동의 후, 하루 5,000자) → 숙어 반영 직역(DIC-008, ITF-012/015). 번역 타임아웃·한도 파라미터(P-17, P-32)'],
   ['1.9', '2026-12-10', '사용자 사전 추가(DIC-009): 단어·구 뜻을 직접 정하고 카테고리별로 적용, 검색 결과·직역·문장 번역에 우선 표시. 패키지 카테고리 추가(PKG-015): 학문·종교·직무 기본 카테고리 + 사용자 정의, 복수 지정, 서재 필터·내보내기 연동(PKG-004/006/009 분류 → 카테고리). 엔터티 Category·UserDictEntry 추가, Package.categories 추가', '개발팀'],
   ['1.15', '2026-12-10', '기기 뒤로 가기로 시트·대화상자·선택 닫기(SYS-006), 장·절 단계별 글자 크기·문장 앞 들여쓰기(TXT-009), 목차 이동 시 제목을 맨 위로·페이지 모드 장·절 새 쪽(VWR-004), 선택 복사(VWR-005), 읽는 문장 글자 파랑 표시(AUD-012), 브라우저 TTS 간격 보정(AUD-003), 자동 진행 기본 꺼짐(LRN-007), 구 선택 최대 20단어(DIC-001/008), 문장 번역에 내 사전 미표시(DIC-009), 쓰기 암송 단서는 조건을 켤 때만·단어 맞춤 대조(WRT-001). 데이터 사전 Sentence.indent 추가', '개발팀'],
+  ['1.16', '2026-12-10', '음성 목록을 공급자·억양 구분 없이 영어 음성 전체로(이름·성별·억양 나라·오프라인 여부 표시, 목록 변경 시 다시 표시, VCE-001~004), 미리 듣기 1회 누름 = 1회 재생·다시 누르면 정지(VCE-005), 호주 억양은 OS 음성으로 대체 충족(VCE-003), 기기 내 음성에 Kokoro-82M 다중 목소리 모델 추가·교차 출처 격리 시 멀티스레드 합성(ITF-016, DEC-003), 설정 음성 그룹 항목 정리(SYS-010). 학습 모드에 평가 탭(전체 쓰기·말하기 암송 평가, 지난 평가, STA-009)·복습 탭(자주 틀리는 문장 보기·듣기·말하기·쓰기, STA-011) 추가, 패키지 학습 시간·쓰기/말하기 암송율(STA-010), CNT-015 탭 구성. 데이터 사전 LearningHistory.package_id·eval_id·eval_kind(DB v13 package_id 색인)', '개발팀'],
   ['1.14', '2026-12-10', '페이지 넘김 모드의 쪽 경계를 줄 단위로 정해 잘린 줄 제거, 책장 넘김 효과 추가(VWR-001)', '개발팀'],
   ['1.13', '2026-12-10', '장·절 자유 배치(임의 문장 앞·뒤 삽입, 선택 후 버튼·끌어 놓기 이동, 기울임 표시)와 문장 앞 간격(TXT-009), 문단 첫 줄 들여쓰기(VWR-010), 문장 하이라이트·메모 추가(VWR-012). 엔터티 SentenceNote 추가, Paragraph.cont·Sentence.gap_before 추가', '개발팀'],
   ['1.12', '2026-12-10', '구조 편집 선택 개선(떨어진 문장 선택 불가, 적용 후 자동 해제, 한 줄 아이콘 바: TXT-005), 뒤로 가기 기록 규칙(SYS-006)', '개발팀'],
@@ -275,7 +276,7 @@ front.push(para('SSRS 14장의 설계 검토 항목(DEC-001~012)을 다음과 �
 const decRows = [
   ['DEC-001', '실행 환경', '서버 없는 PWA. HTTPS 정적 호스팅으로 배포하고 모든 처리를 사용자 기기 브라우저에서 수행. Android Chrome 우선, PC Chrome/Edge 지원, iOS 미지원. SSRS CON-003의 로컬 백엔드 권장은 모바일 우선 요구로 채택하지 않으며, 그 목적(로컬 저장·API 키 보호)은 SRS-REL-007, SRS-SEC-001로 대체 충족'],
   ['DEC-002', 'AI 처리 방식', '무료 원칙. 사용자에게 비용이 발생하는 유료 API는 사용하지 않는다. TTS·STT는 브라우저 내장 기능(Web Speech API)을 기본으로 하고, 무료 라이선스의 기기 내 음성 모델을 사용자가 선택해 한 번 내려받아 오프라인으로 쓴다(SRS-ITF-016). 발음 평가만 무료 등급 온라인 API를 사용자 본인 무료 키로 브라우저에서 직접 호출한다(DEC-005). SSRS의 외부 TTS·STT API 연동(IF-001~008)은 기기 내 모델 어댑터로 대체 충족한다. 공급자 추상화 인터페이스로 교체 가능. 단어 사전은 공개 라이선스 영한 사전 데이터를 앱에 내장해 오프라인 기본 공급자로 쓰고, 외부 사전 API·번역 어댑터는 보강용으로 사용(SRS-ITF-012)'],
-  ['DEC-003', 'TTS 공급자', '브라우저 Web Speech API를 기본 어댑터로 적용(Android는 OS 설정의 무료 오프라인 영어 음성 설치 안내). 상업 이용 제한이 없는 무료 라이선스의 기기 내 신경망 TTS 모델(예: Piper 계열 영어 음성)을 선택 다운로드 어댑터로 적용. 기기 내 모델이 없는 억양은 브라우저 음성으로 대체'],
+  ['DEC-003', 'TTS 공급자', '브라우저 Web Speech API를 기본 어댑터로 적용(Android는 OS 설정의 무료 오프라인 영어 음성 설치 안내). 상업 이용 제한이 없는 무료 라이선스의 기기 내 신경망 TTS 모델(Piper 계열 영어 음성, 자연스러운 억양의 Kokoro-82M 다중 목소리 모델)을 선택 다운로드 어댑터로 적용. 설정은 공급자·억양 구분 없이 쓸 수 있는 음성 전체를 한 목록으로 보여 준다. 기기 내 모델이 없는 억양은 브라우저 음성으로 대체'],
   ['DEC-004', 'STT 공급자', '브라우저 Web Speech API(실시간 인식, 브라우저에 따라 외부 서버 경유, 사용자 비용 없음)를 기본, 무료 라이선스의 기기 내 영어 음성 인식 모델(예: Whisper·Moonshine 계열 소형 모델)을 선택 다운로드 어댑터(녹음 파일 인식·오프라인)로 적용'],
   ['DEC-005', '발음 평가', '"암송 일치율"(내부 텍스트 비교 알고리즘)과 "발음 평가"(외부 발음 평가 API: 정확도·유창성·완전성·운율)를 별도 항목으로 구분. 발음 평가는 무료 등급 온라인 API(예: Microsoft Azure AI Speech F0 — 월 무료 한도를 넘으면 요청이 거부될 뿐 과금되지 않음)에 사용자가 본인 무료 키를 등록한 경우에만 활성. 유료 등급·유료 공급자는 지원하지 않으며, 무료 등급에서 발음 평가가 제공되지 않는 것으로 확인되면 기능을 제외한다'],
   ['DEC-006', '파일 저장', 'DB 서버·SQLite를 사용하지 않음. 구조화 데이터는 브라우저 IndexedDB, 파일은 OPFS에 저장하고, 영구 저장 요청·사용량 감시·백업 파일 내보내기(다운로드·공유)로 브라우저 저장소 삭제 위험에 대응'],
@@ -389,7 +390,7 @@ back.push(table(['엔터티', '구분', '설명', '주요 속성 (FK: 참조 속
   ['VocabularyContext', '추가', '단어 문맥 문장', 'id, vocabulary_id(FK,NN), sentence_id(FK, 삭제 시 NULL), sentence_snapshot(NN), created_at', 'WBK-004'],
   ['VocabularyLabel', 'SSRS', '단어 레이블', 'id, name(UNIQUE,NN), description, color', 'WBK-005~007'],
   ['VocabularyLabelMap', 'SSRS', '단어-레이블 연결', 'vocabulary_id(FK), label_id(FK) — 복합 PK', 'WBK-008'],
-  ['LearningHistory', 'SSRS', '학습 이력', 'id, target_type, target_id, content_id, step_id, method, target_snapshot, content_name_snapshot, started_at, ended_at, active_seconds, score, result_json', 'STA-001, DAT-010'],
+  ['LearningHistory', 'SSRS', '학습 이력', 'id, target_type, target_id, content_id, step_id, method, target_snapshot, content_name_snapshot, started_at, ended_at, active_seconds, score, result_json, package_id(패키지 평가·복습), eval_id, eval_kind(write|speak)', 'STA-001, DAT-010, STA-009'],
   ['SpeechAttempt', 'SSRS', '말하기 시도', 'id, sentence_id, history_id(FK), recording_path, stt_text, stt_confidence, diff_json, match_rate, pron_scores_json, created_at', 'SPK-004~011, STA-004'],
   ['WritingAttempt', '추가', '쓰기 시도', 'id, sentence_id, history_id(FK), input_text, diff_json, match_rate, play_count, created_at', 'WRT-003~006, STA-004'],
   ['WordQuizResult', '추가', '단어 문제 결과', 'id, session_id, vocabulary_id, quiz_type(meaning·word·context), format(input·choice), response, is_correct, accepted(정답 인정), response_ms, round(0 = 본 출제, 1~3 = 말미 재출제, 누적 정답률은 0만 집계), mastery_before(본 출제 반영 전 단어 숙련도), created_at', 'WQZ-011, STA-006'],

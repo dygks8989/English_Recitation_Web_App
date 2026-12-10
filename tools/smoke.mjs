@@ -7,7 +7,7 @@
 // → 통계·복습 → 백업·복원(S7 ④: 왕복 일치, 손상·위조 백업 거부, 백업 알림).
 // 사용: node tools/smoke.mjs [스크린샷 폴더]
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, existsSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { MODEL_CATALOG } from '../src/audio/models/catalog.js';
 import { openZipBlob } from '../src/data/zip.js';
@@ -34,9 +34,12 @@ Now we are engaged in a great civil war, testing whether that nation, or any nat
 // S7 기기 내 TTS 시험 모델(LJSpeech)을 .cache/piper에 준비한다(SHA-256 확인).
 const TTS_MODEL = MODEL_CATALOG.find((m) => m.id === 'piper-en_US-ljspeech-medium');
 const STT_MODEL = MODEL_CATALOG.find((m) => m.id === 'moonshine-tiny-en-q8');
+const KOKORO = MODEL_CATALOG.find((m) => m.id === 'kokoro-82m-v1.0-q8');
 mkdirSync('.cache/piper', { recursive: true });
-for (const f of [...TTS_MODEL.files, ...STT_MODEL.files]) {
-  const path = '.cache/piper/' + f.url.split('/').pop();
+/** 캐시 파일 경로: 파일명이 겹치는 모델(tokenizer.json)은 Kokoro 쪽에 접두사를 붙인다. */
+const cachePath = (url) => '.cache/piper/' + (url.includes('/Kokoro-') ? 'kokoro-' : '') + url.split('/').pop();
+for (const f of [...TTS_MODEL.files, ...STT_MODEL.files, ...KOKORO.files]) {
+  const path = cachePath(f.url);
   if (existsSync(path) && createHash('sha256').update(readFileSync(path)).digest('hex') === f.sha256) continue;
   const res = await fetch(f.url);
   if (!res.ok) fail('모델 내려받기 실패 ' + f.url);
@@ -73,8 +76,10 @@ try {
   // Hugging Face(음성 모델)는 로컬 사본으로 응답한다. window.__hfCorrupt면 내용을 바꿔 해시 불일치를 만든다.
   await page.route('https://huggingface.co/**', async (route) => {
     const name = route.request().url().split('/').pop();
-    const path = '.cache/piper/' + name;
+    const path = cachePath(route.request().url());
     if (!existsSync(path)) return route.fulfill({ status: 404 });
+    // Playwright 가짜 응답은 약 80MB를 넘으면 브라우저가 끊긴다 → 큰 파일은 개발 서버의 같은 파일로 보낸다(CORS 허용).
+    if (statSync(path).size > 70 * 1048576) return route.fulfill({ status: 302, headers: { location: base + path, 'access-control-allow-origin': '*' } });
     const body = readFileSync(path);
     if (name.endsWith('.onnx') && await page.evaluate(() => window.__hfCorrupt).catch(() => false)) body[1000] ^= 0xff;
     return route.fulfill({ body });
@@ -94,8 +99,12 @@ try {
     window.__spoken = [];
     window.SpeechSynthesisUtterance = function (text) { this.text = text; };
     Object.defineProperty(window, 'speechSynthesis', { value: {
-      getVoices: () => [{ voiceURI: 'v1', name: 'Test US', lang: 'en-US' }],
+      getVoices: () => [{ voiceURI: 'v1', name: 'Test US', lang: 'en-US', localService: true },
+        { voiceURI: 'v2', name: 'Microsoft Sonia Online (Natural) - English (United Kingdom)', lang: 'en-GB', localService: false },
+        { voiceURI: 'v3', name: 'English India', lang: 'en_IN', localService: true },
+        { voiceURI: 'v4', name: 'Google français', lang: 'fr-FR', localService: false }],
       addEventListener() {},
+      removeEventListener() {},
       speak(u) { window.__spoken.push(u.text); setTimeout(() => u.onend && u.onend(), window.__ttsDelay || 30); },
       cancel() {},
     } });
@@ -1219,8 +1228,33 @@ try {
   await page.screenshot({ path: `${OUT}/58-mp3-need-model.png` });
   await page.getByRole('alertdialog').getByRole('button', { name: '취소' }).click();
 
-  // ---------- S7 ① 기기 내 TTS(SRS-ITF-001/016, AUD-005, MP3-005/006) ----------
+  // ---------- 음성 목록(SRS-VCE-001~005): 억양 구분 없이 영어 음성 전체 + 설명, 미리 듣기 1회 ----------
   await page.goto(base + '#/settings');
+  const vlist = page.locator('.voice-list');
+  const vItem = (name) => vlist.locator('.voice-item').filter({ hasText: name });
+  await vItem('Sonia').getByText('영국 억양 · 온라인(인터넷 필요) · 자연스러운 음성').waitFor();
+  await vItem('English India').getByText('인도 억양 · 오프라인').waitFor();
+  await vItem('Test US').getByText('미국 억양 · 오프라인').waitFor();
+  if (await vItem('français').count()) fail('VCE-004: 영어가 아닌 음성이 목록에 있음');
+  await vlist.getByRole('radio', { name: /기본 음성\(자동\)/ }).and(page.locator('[aria-checked="true"]')).waitFor();
+  await page.evaluate(() => { window.__spoken = []; window.__ttsDelay = 5000; });
+  const soniaPv = vItem('Sonia').locator('[data-preview]');
+  await soniaPv.click();
+  await vItem('Sonia').locator('[data-preview][aria-pressed="true"]').waitFor();
+  await soniaPv.click(); // 읽는 중에 다시 누르면 멈춤(다시 쌓이지 않음)
+  await vItem('Sonia').locator('[data-preview][aria-pressed="false"]').waitFor();
+  if ((await page.evaluate(() => window.__spoken.length)) !== 1) fail('VCE-005: 미리 듣기 한 번 누름 = 한 번 읽기 ' + await page.evaluate(() => window.__spoken.length));
+  await page.evaluate(() => { window.__ttsDelay = 0; });
+  await vItem('Sonia').getByRole('radio').click();
+  await vItem('Sonia').locator('[aria-checked="true"]').waitFor();
+  const vs = await page.evaluate(async () => { const d = await import('./src/data/index.js'); return ['voice.provider', 'voice.voiceName', 'voice.locale'].map((k) => d.getSetting(k)); });
+  if (vs.join() !== 'webspeech,v2,en-GB') fail('VCE-006: 음성 선택 저장 ' + vs.join());
+  await vlist.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${OUT}/42a-voice-list.png` });
+  await vlist.getByRole('radio', { name: /기본 음성\(자동\)/ }).click();
+  await vlist.getByRole('radio', { name: /기본 음성\(자동\)/ }).and(page.locator('[aria-checked="true"]')).waitFor();
+
+  // ---------- S7 ① 기기 내 TTS(SRS-ITF-001/016, AUD-005, MP3-005/006) ----------
   const ljRow = page.locator('[data-model="piper-en_US-ljspeech-medium"]');
   await ljRow.waitFor();
   // 해시 불일치 → 폐기·안내(ITF-016 ③)
@@ -1235,7 +1269,8 @@ try {
   await ljRow.getByRole('progressbar').waitFor();
   await page.screenshot({ path: `${OUT}/42-voice-model-progress.png` });
   await ljRow.getByText('설치됨').waitFor({ timeout: 120000 });
-  await page.getByRole('radio', { name: '기기 내 음성' }).and(page.locator('[aria-checked="true"]')).waitFor();
+  await vItem('LJSpeech').locator('[aria-checked="true"]').waitFor(); // 받은 음성이 바로 선택됨
+  await vItem('LJSpeech').getByText('여성 · 미국 억양 · 오프라인').waitFor();
   await page.getByText('기기 내 음성 모델 사용 용량: 61MB').waitFor();
   await ljRow.scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${OUT}/43-voice-models.png` });
@@ -2208,6 +2243,53 @@ try {
   await idb((db) => new Promise((res) => { const tx = db.transaction('speech_attempts', 'readwrite'); tx.objectStore('speech_attempts').delete('smoke-weak'); tx.oncomplete = () => res(true); }));
   await page.goto(base + '#/');
 
+  // ---------- 패키지 평가 탭(전체 쓰기·말하기 암송, 암송율·학습 시간·지난 평가)·패키지 복습 탭 ----------
+  const pkgSents = await page.evaluate(async (id) => (await (await import('/src/document/index.js')).loadPackageText(id)).sentences.map((x) => ({ id: x.id, text: x.text })), pkgId);
+  await page.goto(base + `#/pkg/${pkgId}/learn`);
+  await page.getByRole('tab', { name: '평가' }).click();
+  await page.locator('.pkg-stats').getByText('쓰기 암송율').waitFor();
+  await page.getByRole('radio', { name: '범위 한 번에' }).click();
+  await page.screenshot({ path: `${OUT}/77-eval-tab.png`, fullPage: true });
+  await page.getByRole('link', { name: '전체 쓰기 암송' }).click();
+  await page.locator('#eval-write').fill(pkgSents.slice(0, 2).map((x) => x.text).join(' ')); // 앞 절반만
+  await page.getByRole('button', { name: '제출' }).click();
+  await page.getByRole('button', { name: '단계 완료 ›', exact: true }).click();
+  await page.getByText(/평가 완료 · 이번 점수 \d+%/).waitFor();
+  const evRecs = await idb((db) => new Promise((res) => { db.transaction('learning_history').objectStore('learning_history').getAll().onsuccess = (e) => res(e.target.result.filter((r) => r.eval_id)); }));
+  if (evRecs.length !== 1 || evRecs[0].package_id !== pkgId || evRecs[0].eval_kind !== 'write' || evRecs[0].content_id !== null
+    || evRecs[0].target_ids.length !== pkgSents.length || !(evRecs[0].score > 20 && evRecs[0].score < 80)) fail('평가 이력 ' + JSON.stringify(evRecs.map((r) => [r.eval_kind, r.score, r.target_ids.length])));
+  const evScore = evRecs[0].score;
+  const evPct = Math.round(evScore); // 목록·요약은 반올림 표시
+  await page.getByRole('link', { name: '문장별 결과 보기' }).click();
+  await page.getByRole('heading', { name: '전체 쓰기 암송 결과' }).waitFor();
+  await page.locator('.review-item .chip', { hasText: `${evScore}%` }).first().waitFor();
+  await page.screenshot({ path: `${OUT}/78-eval-result.png`, fullPage: true });
+  await page.goto(base + `#/pkg/${pkgId}/learn/eval`);
+  await page.locator('.eval-hist li').first().getByText(`${evPct}%`).waitFor();
+  await page.locator('.pkg-stats .pkg-stat', { hasText: '쓰기 암송율' }).getByText(`${evPct}%`).waitFor(); // 모든 문장 같은 점수 → 평균 = 점수
+  await page.locator('.pkg-stats .pkg-stat', { hasText: '쓰기 암송율' }).getByText(`평가한 문장 ${pkgSents.length}/${pkgSents.length}`).waitFor();
+  await page.goto(base + '#/');
+  await page.locator('.pkg-card').first().waitFor();
+  const statEl = page.locator(`[data-stat-for="${pkgId}"]`);
+  if (await statEl.count()) await statEl.getByText(`쓰기 암송 ${evPct}%`, { exact: false }).waitFor(); // 목록 첫 쪽에 있을 때
+  // 복습 탭: 자주 틀리는 문장(위 평가에서 미달) → 보기 → 듣기 → 말하기 → 쓰기
+  await page.goto(base + `#/pkg/${pkgId}/learn/review`);
+  await page.locator('.review-item').first().waitFor();
+  const nWrong = await page.locator('.review-item').count();
+  for (let i = 1; i < nWrong; i++) await page.locator('.review-item').nth(i).locator('input[type=checkbox]').uncheck();
+  await page.getByRole('button', { name: '1문장 연습 시작' }).click();
+  await page.locator('.practice-stages li.now', { hasText: '보기' }).waitFor();
+  await page.screenshot({ path: `${OUT}/79-pkg-practice.png` });
+  await page.getByRole('button', { name: '다음 단계로' }).click();
+  await page.locator('.practice-stages li.now', { hasText: '듣기' }).waitFor();
+  if (!(await page.locator('.practice-text.hidden-text').count())) fail('패키지 복습: 듣기 단계에서 문장이 보임');
+  await page.getByRole('button', { name: '다음 단계로' }).click();
+  await page.locator('.practice-stages li.now', { hasText: '말하기' }).waitFor();
+  await page.getByRole('button', { name: '말하기 대신 쓰기' }).or(page.getByRole('button', { name: /녹음/ })).first().waitFor();
+  await page.goto(base + '#/review');
+  await page.locator('#rv-pkg').locator('xpath=..').getByRole('link').first().waitFor();
+  await page.goto(base + '#/');
+
   // ---------- S8 접근성·사용성 점검(USA-003/004/007, 외부 도구 없음) ----------
   // 화면마다: 이름 없는 조작 요소, 모바일 터치 대상 48×48px 미만(USA-004 ①), 글자 대비 4.5:1(큰 글자 3:1) 미만(USA-007 ④), 중복 id, lang.
   const audit = (label) => page.evaluate((screen) => {
@@ -2273,7 +2355,7 @@ try {
     ['#/', 'home', () => page.getByRole('heading', { name: '라이브러리' }).waitFor()],
     ['#/settings', 'settings', () => page.getByRole('heading', { name: '저장 공간' }).waitFor()],
     [`#/doc/${firstDoc.doc.id}`, 'viewer', () => page.locator('.reader .s').first().waitFor()],
-    [`#/pkg/${firstDoc.pkg.id}/learn`, 'learn', () => page.locator('#main .learn-card, #main .empty').first().waitFor()],
+    [`#/pkg/${firstDoc.pkg.id}/learn/recitation`, 'learn', () => page.locator('#main .learn-card, #main .empty').first().waitFor()],
     [`#/pkg/${firstDoc.pkg.id}/edit`, 'contents', () => page.locator('#main .card, #main .page').first().waitFor()],
     ['#/review', 'review', () => page.getByRole('heading', { name: '복습' }).first().waitFor()],
     ['#/stats', 'stats', () => page.locator('.card').first().waitFor()],
@@ -2311,6 +2393,33 @@ try {
   writeFileSync(`${OUT}/a11y.txt`, a11y.join('\n'));
   console.log(`접근성 점검: 화면 ${screensA11y.length}×2, 위반 ${a11y.length}`);
   if (a11y.length) fail(`접근성 위반 ${a11y.length}건(a11y.txt): ` + a11y.slice(0, 8).join(" | "));
+
+  // ---------- 자연스러운 기기 내 음성 Kokoro(SRS-ITF-016, VCE-001/002) ----------
+  await page.goto(base + '#/settings');
+  const kRow = page.locator('[data-model="kokoro-82m-v1.0-q8"]');
+  await kRow.getByText('목소리 7개(미국 억양·영국 억양)', { exact: false }).waitFor();
+  await kRow.getByRole('button', { name: '내려받기' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: '내려받기' }).click();
+  await kRow.getByText('설치됨').waitFor({ timeout: 180000 });
+  await vItem('Kokoro Heart').locator('[aria-checked="true"]').waitFor();
+  await vItem('Kokoro Heart').getByText('여성 · 미국 억양 · 오프라인 · 사람처럼 자연스러운 억양').waitFor();
+  await vItem('Kokoro George').getByText('남성 · 영국 억양', { exact: false }).waitFor();
+  const kk = await page.evaluate(async () => {
+    const a = await import('./src/audio/index.js');
+    const out = { iso: self.crossOriginIsolated };
+    for (const v of ['af_heart', 'bm_george']) {
+      const t0 = performance.now();
+      const blob = await a.piperProvider.synthesize('We have come to dedicate a portion of that field, as a final resting place.', { voiceId: `kokoro-82m-v1.0-q8/${v}`, locale: 'en-US', rate: 1, volume: 1 });
+      const dv = new DataView(await blob.arrayBuffer());
+      out[v] = { ms: Math.round(performance.now() - t0), rate: dv.getUint32(24, true), sec: (dv.getUint32(40, true) / 2 / dv.getUint32(24, true)) };
+    }
+    return out;
+  });
+  if (!kk.iso) fail('교차 출처 격리 안 됨(멀티스레드 합성 불가)');
+  for (const v of ['af_heart', 'bm_george']) if (kk[v].rate !== 24000 || !(kk[v].sec > 2 && kk[v].sec < 12)) fail('Kokoro 합성 ' + JSON.stringify(kk));
+  console.log('Kokoro 14단어 합성(PC, 적재 포함/적재 후) ms:', kk.af_heart.ms, kk.bm_george.ms, '음성 길이 s:', kk.bm_george.sec.toFixed(1));
+  await vItem('Kokoro Heart').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${OUT}/42b-voice-kokoro.png` });
 
   // ---------- S7 데이터 삭제(SRS-SEC-009) ----------
   const countAll = (names) => idb((db, ns) => new Promise((res) => {

@@ -123,6 +123,8 @@ async function readPackageInTx(tx, packageId, opt = {}) {
   if (opt.history) {
     const hist = [];
     for (const c of contents) hist.push(...await byIndex(S.learningHistory, 'content_id', c.id));
+    // 패키지 평가·복습 이력(콘텐츠 없음)
+    hist.push(...(await byIndex(S.learningHistory, 'package_id', pkg.id)).filter((x) => !x.content_id));
     // 이력이 많을 수 있어(수만 건) 이력마다 조회하지 않고 저장소를 한 번 읽어 거른다.
     const hids = new Set(hist.map((x) => x.id));
     const attemptsOf = async (s) => (hids.size ? (await promisify(os(s).getAll())).filter((a) => hids.has(a.history_id)) : []);
@@ -165,6 +167,7 @@ export async function packageSummary(packageId) {
     const contents = await promisify(tx.objectStore(S.contents).index('package_id').getAll(packageId));
     let history = 0;
     for (const c of contents) history += await promisify(tx.objectStore(S.learningHistory).index('content_id').count(c.id));
+    history += (await promisify(tx.objectStore(S.learningHistory).index('package_id').getAll(packageId))).filter((x) => !x.content_id).length;
     const audio = await promisify(tx.objectStore(S.audio).index('document_id').count(pkg.document_id));
     return { contents: contents.filter((c) => !c.draft_of).length, history, audio };
   });
@@ -225,7 +228,7 @@ export async function deletePackage(packageId, opt = {}) {
     counts.contents = rec.data[S.contents].filter((c) => !c.draft_of).length;
     if (!keepHistory) {
       const raw = await readRawInTx(tx);
-      const picked = selectHistory(raw, { contentIds });
+      const picked = selectHistory(raw, { contentIds, packageId });
       for (const id of picked.history) tx.objectStore(S.learningHistory).delete(id);
       for (const a of raw.attempts) if (picked.attempts.has(a.id)) tx.objectStore(a._store).delete(a.id);
       await writeDerivedInTx(tx, {
@@ -443,7 +446,8 @@ export function checkPackage(input) {
     if (m.include_history) {
       const hs = hist.stores;
       const hids = new Set(hs[S.learningHistory].map((x) => x.id));
-      if (hs[S.learningHistory].some((x) => !contents.has(x.content_id))) add('pkg.chk.ref', { from: 'learning_history', to: 'contents' });
+      // 콘텐츠 이력 또는 이 패키지의 평가·복습 이력(content_id 없음, package_id = 패키지)
+      if (hs[S.learningHistory].some((x) => (x.content_id ? !contents.has(x.content_id) : x.package_id !== pkg.id))) add('pkg.chk.ref', { from: 'learning_history', to: 'contents' });
       for (const s of [S.writingAttempts, S.speechAttempts, S.quizResults]) {
         if (hs[s].some((x) => !hids.has(x.history_id))) add('pkg.chk.ref', { from: s, to: 'learning_history' });
       }

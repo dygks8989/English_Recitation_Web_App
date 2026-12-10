@@ -30,15 +30,38 @@ export async function warmPiperEngine() {
 }
 const FORMAT = 'wav';
 
-/** 기본 모델 적재: OPFS의 .onnx·.onnx.json. */
+/** 기본 모델 적재: OPFS의 .onnx·.onnx.json(Piper) / .onnx·tokenizer.json·voices/*.bin(Kokoro). */
 async function readModelDefault(id) {
   const entry = findModel(id);
   if (!entry) throw new KeyedError('voiceModel.err.unknown');
-  const [onnxName, cfgName] = entry.files.map((f) => decodeURIComponent(new URL(f.url).pathname.split('/').pop()));
-  const [onnx, cfg] = await Promise.all([readModelFile(id, onnxName), readModelFile(id, cfgName)]);
-  if (!onnx || !cfg) throw new KeyedError('tts.piper.missing');
-  return { onnx, config: JSON.parse(await cfg.text()) };
+  const names = entry.files.map((f) => decodeURIComponent(new URL(f.url).pathname.split('/').pop()));
+  const files = await Promise.all(names.map((n) => readModelFile(id, n)));
+  if (files.some((f) => !f)) throw new KeyedError('tts.piper.missing');
+  if (entry.engine?.kind === 'kokoro') {
+    const vocab = JSON.parse(await files[1].text()).model.vocab;
+    const voices = Object.fromEntries(entry.voices.map((v) => [v.id, files[names.indexOf(`${v.id}.bin`)]]));
+    return { onnx: files[0], config: { engine: 'kokoro', vocab, sampleRate: entry.engine.sampleRate }, voices };
+  }
+  return { onnx: files[0], config: JSON.parse(await files[1].text()) };
 }
+
+/**
+ * 설치 모델 → 고를 수 있는 목소리 목록. 여러 목소리가 든 모델(Kokoro)은 목소리마다 `모델ID/음성ID` 항목이 된다.
+ * @param {{ id: string, name: string, locale: string, gender?: string }[]} models
+ * @returns {{ id: string, modelId: string, voice?: string, name: string, locale: string, gender: string, engine: string }[]}
+ */
+export function expandVoices(models) {
+  return models.flatMap((m) => {
+    const entry = findModel(m.id);
+    if (entry?.voices) {
+      return entry.voices.map((v) => ({ id: `${m.id}/${v.id}`, modelId: m.id, voice: v.id, name: `${entry.name} ${v.name}`, locale: v.locale, gender: v.gender, engine: entry.engine.kind }));
+    }
+    return [{ id: m.id, modelId: m.id, name: m.name, locale: m.locale, gender: m.gender || entry?.gender || 'unknown', engine: 'piper' }];
+  });
+}
+
+/** espeak 음성: 영국 억양은 RP, 나머지는 미국. */
+const espeakLang = (locale) => (/^en-GB/i.test(locale) ? 'en-gb-x-rp' : 'en-us');
 
 /**
  * @param {{ createWorker?: () => Worker, readModel?: (id: string) => Promise<{ onnx: Blob, config: object }>,
@@ -54,7 +77,7 @@ export function createPiperProvider(deps = {}) {
   const cache = deps.cache || dbAudioCache;
   const createAudio = deps.createAudio || ((url) => new Audio(url));
 
-  /** @type {{ id: string, name: string, locale: string, gender?: string }[]} */
+  /** @type {ReturnType<typeof expandVoices>} */
   let installed = [];
   let worker = null;
   let seq = 0;
@@ -89,12 +112,12 @@ export function createPiperProvider(deps = {}) {
   function ensureModel(modelId) {
     if (loadedId === modelId && loadedModel) return loadedModel;
     loadedId = modelId;
-    loadedModel = readModel(modelId).then((m) => call({ type: 'load', modelId, onnx: m.onnx, config: m.config }).then(() => undefined));
+    loadedModel = readModel(modelId).then((m) => call({ type: 'load', modelId, onnx: m.onnx, config: m.config, voices: m.voices }).then(() => undefined));
     loadedModel.catch(() => { if (loadedId === modelId) { loadedModel = null; loadedId = null; } });
     return loadedModel;
   }
 
-  /** 옵션에 맞는 설치 모델: voiceId 일치 → 같은 억양. 없으면 null(브라우저 음성으로 대체, DEC-003). */
+  /** 옵션에 맞는 설치 목소리: voiceId 일치 → 같은 억양. 없으면 null(브라우저 음성으로 대체, DEC-003). */
   function resolveModel(opt) {
     return installed.find((m) => m.id === opt.voiceId)
       || installed.find((m) => m.locale === opt.locale) || null;
@@ -116,8 +139,8 @@ export function createPiperProvider(deps = {}) {
     const job = (async () => {
       const hit = await cache.get(key).catch(() => null);
       if (hit) return hit;
-      await ensureModel(model.id);
-      const r = await call({ type: 'synth', text, rate });
+      await ensureModel(model.modelId);
+      const r = await call({ type: 'synth', text, rate, voice: model.voice, lang: espeakLang(model.locale) });
       stats.synthCount++; stats.lastMs = r.ms;
       const wav = pcmToWav(r.pcm, r.sampleRate);
       const blob = new Blob([wav], { type: 'audio/wav' });
@@ -138,13 +161,13 @@ export function createPiperProvider(deps = {}) {
 
     /** 설치 모델 목록을 다시 읽는다(앱 시작·설치·삭제 후). */
     async refresh() {
-      installed = await listInstalled().catch(() => []);
-      if (loadedId && !installed.some((m) => m.id === loadedId)) { loadedId = null; loadedModel = null; }
+      installed = expandVoices(await listInstalled().catch(() => []));
+      if (loadedId && !installed.some((m) => m.modelId === loadedId)) { loadedId = null; loadedModel = null; }
       return installed;
     },
 
     async listVoices() {
-      return installed.map((m) => ({ id: m.id, name: m.name, locale: m.locale, gender: m.gender || 'unknown', provider: PIPER_ID }));
+      return installed.map((m) => ({ id: m.id, name: m.name, locale: m.locale, gender: m.gender, engine: m.engine, local: true, provider: PIPER_ID }));
     },
 
     synthesize,

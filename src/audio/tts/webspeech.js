@@ -3,6 +3,8 @@
  * 제약: 오디오 데이터를 얻을 수 없어 캐시·MP3 생성 불가, 일시정지 후 재개는 문장 처음부터 다시 읽는다.
  */
 
+import { guessGender, isEnglishVoice, normalizeLocale } from './voiceInfo.js';
+
 /** 이 간격(ms) 이하면 다음 문장을 미리 큐에 넣어 이어 읽는다. */
 const GAPLESS_MS = 80;
 
@@ -33,7 +35,7 @@ export function createWebSpeechProvider(synth = globalThis.speechSynthesis) {
     u.rate = opt.rate;
     u.volume = opt.volume;
     const voice = synth.getVoices().find((v) => v.voiceURI === opt.voiceId)
-      || synth.getVoices().find((v) => v.lang.replace('_', '-') === opt.locale);
+      || synth.getVoices().find((v) => normalizeLocale(v.lang) === opt.locale);
     if (voice) u.voice = voice;
     let settle;
     let onStart;
@@ -57,11 +59,19 @@ export function createWebSpeechProvider(synth = globalThis.speechSynthesis) {
     producesAudio: false,
     isAvailable: () => !!synth && typeof globalThis.SpeechSynthesisUtterance === 'function',
 
+    /** 영어 음성 전체(억양 구분 없이). local = 기기 안에서 합성(인터넷 불필요). */
     async listVoices() {
       const voices = await loadVoices(synth);
       return voices
-        .filter((v) => /^en[-_]/i.test(v.lang))
-        .map((v) => ({ id: v.voiceURI, name: v.name, locale: v.lang.replace('_', '-'), gender: 'unknown', provider: 'webspeech' }));
+        .filter(isEnglishVoice)
+        .map((v) => ({ id: v.voiceURI, name: v.name, locale: normalizeLocale(v.lang), gender: guessGender(v.name),
+          local: v.localService !== false, natural: /natural|neural|enhanced|premium/i.test(v.name), isDefault: !!v.default, provider: 'webspeech' }));
+    },
+
+    /** 음성 목록이 바뀌면(시스템 음성 설치·Chrome 지연 로딩) 알린다. 해제 함수를 돌려준다. */
+    onVoicesChanged(fn) {
+      synth?.addEventListener?.('voiceschanged', fn);
+      return () => synth?.removeEventListener?.('voiceschanged', fn);
     },
 
     speak(text, opt) {

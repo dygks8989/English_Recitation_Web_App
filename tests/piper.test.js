@@ -132,3 +132,28 @@ test('AUD-005: 일시정지 후 재개는 같은 오디오를 그 위치부터 �
   assert.equal(log.filter((x) => x === 'synth:Two.@1').length, 1, '미리 합성한 음성 재사용');
   player.stop();
 });
+
+test('VCE-004/ITF-016: Kokoro — 모델 하나의 목소리가 각각 항목이 되고, 합성 요청에 목소리·espeak 억양을 넘긴다', async () => {
+  const msgs = [];
+  const worker = () => {
+    const w = { postMessage(msg) { msgs.push(msg); setTimeout(() => w.onmessage({ data: msg.type === 'synth'
+      ? { id: msg.id, ok: true, pcm: new Float32Array(2400), sampleRate: 24000, ms: 1 } : { id: msg.id, ok: true } }), 0); } };
+    return w;
+  };
+  const loads = [];
+  const p = createPiperProvider({ createWorker: worker, cache: memCache(),
+    readModel: async (id) => { loads.push(id); return { onnx: new Blob([]), config: { engine: 'kokoro' }, voices: { af_heart: new Blob([]), bm_george: new Blob([]) } }; },
+    listInstalled: async () => [{ id: 'kokoro-82m-v1.0-q8', name: 'Kokoro', locale: 'en-US' }, { id: 'us', name: 'US', locale: 'en-US' }] });
+  await p.refresh();
+  const voices = await p.listVoices();
+  assert.equal(voices.length, 8, 'Kokoro 7 + Piper 1');
+  const george = voices.find((v) => v.id === 'kokoro-82m-v1.0-q8/bm_george');
+  assert.deepEqual([george.name, george.locale, george.gender, george.engine, george.local], ['Kokoro George', 'en-GB', 'male', 'kokoro', true]);
+  assert.equal(p.resolveVoice({ locale: 'en-GB' }).id, 'kokoro-82m-v1.0-q8/bf_emma', '이름이 없으면 억양으로');
+  await p.synthesize('Hello.', { voiceId: george.id, locale: 'en-US', rate: 1.2 });
+  await p.synthesize('Hello.', { voiceId: 'kokoro-82m-v1.0-q8/af_heart', locale: 'en-US', rate: 1.2 });
+  assert.deepEqual(loads, ['kokoro-82m-v1.0-q8'], '같은 모델은 한 번만 적재');
+  const synth = msgs.filter((m) => m.type === 'synth');
+  assert.deepEqual(synth.map((m) => [m.voice, m.lang]), [['bm_george', 'en-gb-x-rp'], ['af_heart', 'en-us']]);
+  assert.ok(msgs.find((m) => m.type === 'load').voices.af_heart, '목소리 스타일을 함께 적재');
+});

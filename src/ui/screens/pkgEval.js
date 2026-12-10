@@ -1,0 +1,379 @@
+/**
+ * 패키지 평가·복습(학습 모드의 "평가"·"복습" 탭).
+ * - 평가 탭: 패키지 학습 시간, 쓰기·말하기 암송율(패키지 암송율), 범위(문서 전체·장·절)와 단위(문장별·한 번에)를 골라
+ *   전체 쓰기 암송·전체 말하기 암송 평가, 지난 평가 기록(평가마다 문장별 결과 보기).
+ * - 복습 탭: 패키지 문장 중 자주 틀리는 문장(쓰기·말하기 시도 중 통과하지 못한 횟수 순)을 골라
+ *   보기 → 듣기 → 말하기 → 쓰기 순으로 연습한다.
+ * 평가·연습은 평가형 부품(studyEval.js mountEval)을 콘텐츠 없이 붙여 쓰고, 이력은 package_id(평가는 eval_id·eval_kind)와 함께
+ * addHistory로 저장해 숙련도·통계에도 반영한다.
+ */
+import { h } from '../../core/dom.js';
+import { t } from '../../core/i18n.js';
+import { navigate, renderTicket } from '../../core/router.js';
+import { now, newId, getSetting, applyRecordingRetention } from '../../data/index.js';
+import { loadPackageText, loadDocument, structure } from '../../document/index.js';
+import {
+  defaultSettings, ActivityClock, buildHistoryRecords, addHistory, listAttempts,
+  EVAL_METHOD, evalSessions, wrongSentences, evalScopes, loadPackageData, packageSummaryStats,
+} from '../../learning/index.js';
+import { getTTSProvider } from '../../audio/index.js';
+import { appBar } from '../components/shell.js';
+import { icon } from '../components/icons.js';
+import { toast } from '../components/feedback.js';
+import { mountEval } from './studyEval.js';
+import { fmtDate } from './contentList.js';
+
+/** 연습에 한 번에 넣는 최대 문장 수. */
+export const PRACTICE_MAX = 20;
+/** 목록에 보이는 최대 자주 틀리는 문장 수. */
+const WRONG_LIST_MAX = 50;
+
+/** 화면 간 유지: 고른 평가 범위·단위, 연습할 문장. */
+const state = {
+  /** @type {Record<string, { scope: string, unit: 'sentence'|'bundle' }>} */ evalOpt: {},
+  /** @type {{ packageId: string, ids: string[] } | null} */ practice: null,
+};
+
+/** 학습 시간 표시: "1시간 5분" / "12분" / "30초". @param {number} sec */
+export function fmtDuration(sec) {
+  const s = Math.max(0, Math.round(sec || 0));
+  const hh = Math.floor(s / 3600);
+  const mm = Math.floor((s % 3600) / 60);
+  if (hh) return t('time.hm', { h: hh, m: mm });
+  if (mm) return t('time.m', { m: mm });
+  return t('time.s', { s });
+}
+
+/**
+ * 패키지 요약 카드(학습 시간·쓰기/말하기 암송율).
+ * @param {{ seconds: number, rates: ReturnType<typeof import('../../learning/index.js').packageRates> }} st
+ */
+export function packageStatsCard(st) {
+  const rate = (kind) => h('div', { class: 'pkg-stat' },
+    h('span', { class: 'small muted' }, t(`eval.rate.${kind}`)),
+    h('strong', null, `${st.rates[kind].rate}%`),
+    h('span', { class: 'small muted' }, t('eval.covered', { n: st.rates[kind].covered, total: st.rates[kind].total })));
+  return h('section', { class: 'card pkg-stats', 'aria-label': t('eval.summary') },
+    h('div', { class: 'pkg-stat' }, h('span', { class: 'small muted' }, t('eval.time')), h('strong', null, fmtDuration(st.seconds))),
+    rate('write'), rate('speak'));
+}
+
+/** 범위 이름. */
+const scopeName = (sc) => (sc.id === 'all' ? t('eval.scopeAll') : sc.label || t('eval.scopeChapter'));
+
+/**
+ * 평가 탭 본문.
+ * @param {{ packageId: string, data: Awaited<ReturnType<typeof loadPackageData>>, scopes: ReturnType<typeof evalScopes>, sentenceIds: string[] }} p
+ */
+export function evalTab(p) {
+  const opt = state.evalOpt[p.packageId] ||= { scope: 'all', unit: 'sentence' };
+  if (!p.scopes.some((s) => s.id === opt.scope)) opt.scope = 'all';
+  const sessions = evalSessions(p.data.history, p.packageId);
+  const st = packageSummaryStats(p.data, p.packageId, p.sentenceIds);
+  const scopeSel = h('select', { id: 'ev-scope', class: 'select', onChange: (e) => { opt.scope = e.target.value; } },
+    p.scopes.map((sc) => h('option', { value: sc.id, selected: sc.id === opt.scope },
+      `${'  '.repeat(Math.max(0, sc.level - 1))}${scopeName(sc)} (${t('eval.sentences', { n: sc.sentenceIds.length })})`)));
+  const unitBox = h('div', { class: 'segmented', role: 'radiogroup', 'aria-label': t('eval.unit') },
+    ['sentence', 'bundle'].map((u) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(opt.unit === u),
+      onClick: (e) => { opt.unit = /** @type {any} */ (u); e.currentTarget.parentElement.querySelectorAll('button').forEach((b) => b.setAttribute('aria-checked', String(b === e.currentTarget))); } },
+    t(`eval.unit.${u}`))));
+  return h('div', { class: 'eval-tab' },
+    packageStatsCard(st),
+    h('section', { class: 'card', style: 'display: flex; flex-direction: column; gap: 12px' },
+      h('h2', { style: 'margin: 0; font-size: 16px' }, t('eval.start')),
+      h('p', { class: 'small muted', style: 'margin: 0' }, t('eval.intro')),
+      h('div', { class: 'field' }, h('label', { for: 'ev-scope' }, t('eval.scope')), scopeSel),
+      h('div', { class: 'field' }, h('span', { class: 'label' }, t('eval.unit')), unitBox),
+      h('div', { class: 'row', style: 'gap: 8px' },
+        ['write', 'speak'].map((kind) => h('a', { class: 'btn primary', style: 'flex: 1', href: `#/pkg/${p.packageId}/eval/${kind}` },
+          icon(kind === 'write' ? 'edit' : 'recite', 18), t(`eval.kind.${kind}`))))),
+    h('section', { class: 'card', style: 'display: flex; flex-direction: column; gap: 8px' },
+      h('h2', { style: 'margin: 0; font-size: 16px' }, t('eval.history')),
+      sessions.length
+        ? h('ul', { class: 'eval-hist' }, sessions.map((s) => h('li', null,
+          h('a', { href: `#/pkg/${p.packageId}/eval/r/${s.id}` },
+            h('span', { class: 'eval-hist-main' },
+              h('strong', null, t(`eval.kind.${s.kind}`)),
+              h('span', { class: 'small muted' }, `${fmtDate(s.at)} · ${s.scope || t('eval.scopeAll')} · ${t('eval.sentences', { n: s.sentenceIds.length })} · ${fmtDuration(s.seconds)}`)),
+            h('span', { class: 'chip' }, `${s.score}%`)))))
+        : h('p', { class: 'small muted', style: 'margin: 0' }, t('eval.noHistory'))));
+}
+
+/**
+ * 복습 탭 본문: 자주 틀리는 문장 선택 → 연습.
+ * @param {{ packageId: string, data: Awaited<ReturnType<typeof loadPackageData>>, sentences: { id: string, text: string }[] }} p
+ */
+export function reviewTab(p) {
+  const order = new Map(p.sentences.map((s, i) => [s.id, i]));
+  const byId = new Map(p.sentences.map((s) => [s.id, s]));
+  const list = wrongSentences(p.data.attempts, new Set(order.keys())).slice(0, WRONG_LIST_MAX);
+  const picked = new Set(list.slice(0, Math.min(10, PRACTICE_MAX)).map((x) => x.id));
+  const startBtn = h('button', { class: 'btn primary', onClick: () => {
+    const ids = [...picked].sort((a, b) => order.get(a) - order.get(b));
+    state.practice = { packageId: p.packageId, ids };
+    navigate(`#/pkg/${p.packageId}/practice`);
+  } });
+  const paintBtn = () => { startBtn.disabled = !picked.size; startBtn.textContent = t('pkgReview.start', { n: picked.size }); };
+  paintBtn();
+  if (!list.length) {
+    return h('div', { class: 'empty' }, h('h2', null, t('pkgReview.empty')), h('p', { class: 'small muted' }, t('pkgReview.emptyHint')));
+  }
+  return h('div', { class: 'eval-tab' },
+    h('p', { class: 'small muted', style: 'margin: 0' }, t('pkgReview.intro', { max: PRACTICE_MAX })),
+    h('ul', { class: 'review-list' }, list.map((x) => h('li', { class: 'review-item' },
+      h('label', { class: 'row', style: 'gap: 10px; align-items: flex-start' },
+        h('input', { type: 'checkbox', checked: picked.has(x.id), style: 'margin-top: 4px',
+          onChange: (e) => {
+            if (e.target.checked && picked.size >= PRACTICE_MAX) { e.target.checked = false; toast(t('pkgReview.max', { max: PRACTICE_MAX })); return; }
+            if (e.target.checked) picked.add(x.id); else picked.delete(x.id);
+            paintBtn();
+          } }),
+        h('span', { class: 'review-text' },
+          h('span', { lang: 'en', class: 'review-sentence' }, byId.get(x.id)?.text),
+          h('span', { class: 'block small muted' }, t('pkgReview.meta', { wrong: x.wrong, tries: x.tries, rate: x.lastRate,
+            kinds: x.kinds.map((k) => t(`eval.kindShort.${k}`)).join('·') }))))))),
+    startBtn);
+}
+
+/** 평가·연습 화면 공통 틀(닫기·제목·진행 막대). */
+function studyFrame(title, sub, closeHref) {
+  const progressFill = h('div');
+  const progressText = h('span');
+  const titleEl = h('h1', null, title, h('span', { class: 'sub' }, sub));
+  const host = h('div', { class: 'eval' });
+  const status = h('section', { class: 'study-status', 'aria-live': 'polite' });
+  const el = h('div', { class: 'study' },
+    h('header', { class: 'study-head' },
+      h('div', { class: 'appbar' }, h('a', { class: 'icon-btn', href: closeHref, dataset: { back: '' }, 'aria-label': t('study.close') }, icon('close')), titleEl),
+      h('div', { class: 'progress' }, h('div', { class: 'track' }, progressFill), progressText)),
+    h('main', { class: 'study-main' }, host, status));
+  const progress = (pos, total) => { progressFill.style.width = `${total ? Math.round((pos / total) * 100) : 0}%`; progressText.textContent = t('study.sentencePos', { m: pos, total }); };
+  return { el, host, status, titleEl, progress };
+}
+
+/** 평가·연습용 가상 단계(콘텐츠 없음). 평가는 통과 기준 0: 한 번 답하면 그 일치율이 점수가 된다. */
+function virtualStep(kind, sentenceIds, unit, passRate) {
+  const settings = { ...defaultSettings(EVAL_METHOD[kind]), unit, repeat: 1, showText: false, passRate, hints: { firstWord: false, listenOnce: false } };
+  return { id: null, content_id: null, step_type: EVAL_METHOD[kind], settings, sentence_ids: sentenceIds };
+}
+
+/**
+ * 평가 진행(#/pkg/:id/eval/:kind).
+ * @param {HTMLElement} main
+ * @param {string} packageId
+ * @param {'write'|'speak'} kind
+ */
+export async function renderEvalRun(main, packageId, kind) {
+  const current = renderTicket();
+  const ctx = await loadPackageText(packageId);
+  const docData = ctx && await loadDocument(ctx.doc.id);
+  if (!current()) return () => {};
+  const back = `#/pkg/${packageId}/learn`;
+  if (!ctx || !docData || !EVAL_METHOD[kind]) { main.replaceChildren(appBar({ title: t('viewer.notFound'), back })); return () => {}; }
+  const opt = state.evalOpt[packageId] || { scope: 'all', unit: 'sentence' };
+  const scopes = evalScopes(docData.items, structure.chapterLabel);
+  const scope = scopes.find((s) => s.id === opt.scope) || scopes[0];
+  const sentences = scope.sentenceIds.map((id) => ctx.byId.get(id)).filter(Boolean).map((s) => ({ id: s.id, text: s.text }));
+  if (!sentences.length) { main.replaceChildren(appBar({ title: t(`eval.kind.${kind}`), back }), h('div', { class: 'empty' }, h('h2', null, t('eval.noSentences')))); return () => {}; }
+
+  const evalId = newId();
+  let curKind = kind;
+  let step = virtualStep(curKind, sentences.map((s) => s.id), opt.unit, 0);
+  const content = { id: null, name: t('eval.historyName', { kind: t(`eval.kind.${kind}`) }) };
+  const clock = new ActivityClock();
+  const startedAt = now();
+  let peekCount = 0;
+  const f = studyFrame(t(`eval.kind.${kind}`), `${ctx.doc.title} · ${scopeName(scope)}`, back);
+
+  async function complete(attempts, recordings) {
+    clock.mark();
+    f.host.hidden = true;
+    let records = [];
+    try {
+      records = buildHistoryRecords({ content, step, sentences, startedAt, endedAt: now(), activeSeconds: clock.activeSeconds, round: 1, peekCount, recordings, attempts });
+      for (const r of records) {
+        r.package_id = packageId; r.eval_id = evalId; r.eval_kind = curKind;
+        r.result_json.scope = scope.id === 'all' ? '' : scopeName(scope);
+      }
+      await addHistory(records, attempts);
+      if (getSetting('learning.recordingRetention') === 'result') await applyRecordingRetention('result', 0);
+    } catch { toast(t('error.save')); }
+    const score = records.length ? Math.round(records.reduce((a, r) => a + (r.score ?? 0), 0) / records.length) : 0;
+    const allIds = ctx.sentences.map((s) => s.id);
+    const st = packageSummaryStats(await loadPackageData(packageId, allIds), packageId, allIds);
+    f.status.replaceChildren(h('div', { class: 'done-box' },
+      h('strong', null, t('eval.doneTitle', { score })),
+      h('p', { class: 'small muted', style: 'margin: 0' }, t('eval.doneRate', { kind: t(`eval.rate.${curKind}`), rate: st.rates[curKind].rate })),
+      h('div', { class: 'row', style: 'gap: 8px; flex-wrap: wrap; justify-content: center' },
+        h('a', { class: 'btn', href: `#/pkg/${packageId}/eval/r/${evalId}`, dataset: { replace: '' } }, t('eval.viewResult')),
+        h('a', { class: 'btn primary', href: back, dataset: { back: '' } }, t('eval.backToTab')))));
+  }
+
+  let ctl = null;
+  const mount = () => {
+    ctl = mountEval({
+      host: f.host, kind: curKind, step, sentences, unitIndex: 0,
+      onActivity: () => clock.mark(),
+      onPeek: () => ++peekCount,
+      onUnit: () => {},
+      onState: () => { const pr = ctl?.progress(); if (pr) f.progress(pr.pos, pr.total); },
+      onComplete: (attempts, recs) => { complete(attempts, recs); },
+      onFallbackWrite: () => { ctl?.dispose(); curKind = 'write'; step = virtualStep('write', sentences.map((s) => s.id), opt.unit, 0); mount(); },
+    });
+  };
+  mount();
+  main.replaceChildren(f.el);
+  const pr = ctl?.progress();
+  if (pr) f.progress(pr.pos, pr.total);
+  return () => ctl?.dispose();
+}
+
+/**
+ * 지난 평가 결과(#/pkg/:id/eval/r/:evalId): 문장별 일치율과 입력(인식) 내용.
+ * @param {HTMLElement} main
+ * @param {string} packageId
+ * @param {string} evalId
+ */
+export async function renderEvalDetail(main, packageId, evalId) {
+  const current = renderTicket();
+  const ctx = await loadPackageText(packageId);
+  const data = ctx ? await loadPackageData(packageId, []) : { history: [] };
+  const session = evalSessions(data.history, packageId).find((s) => s.id === evalId);
+  const attempts = session ? (await Promise.all(session.records.map((r) => listAttempts(r.id)))).flat() : [];
+  if (!current()) return;
+  const back = `#/pkg/${packageId}/learn`;
+  if (!session) { main.replaceChildren(appBar({ title: t('viewer.notFound'), back })); return; }
+  const real = attempts.filter((a) => !a.practice).sort((a, b) => a.created_at.localeCompare(b.created_at));
+  main.replaceChildren(
+    appBar({ title: t('eval.resultTitle', { kind: t(`eval.kind.${session.kind}`) }), sub: `${fmtDate(session.at)} · ${session.scope || t('eval.scopeAll')}`, back }),
+    h('div', { class: 'page' },
+      h('section', { class: 'card pkg-stats' },
+        h('div', { class: 'pkg-stat' }, h('span', { class: 'small muted' }, t('eval.score')), h('strong', null, `${session.score}%`)),
+        h('div', { class: 'pkg-stat' }, h('span', { class: 'small muted' }, t('eval.time')), h('strong', null, fmtDuration(session.seconds))),
+        h('div', { class: 'pkg-stat' }, h('span', { class: 'small muted' }, t('eval.sentenceCount')), h('strong', null, String(session.sentenceIds.length)))),
+      h('ul', { class: 'review-list' }, real.map((a) => {
+        const ref = a.sentence_ids.map((id) => ctx?.byId.get(id)?.text ?? '').join(' ') || session.records.find((r) => r.id === a.history_id)?.target_snapshot;
+        const said = a.input_text ?? a.stt_text ?? '';
+        return h('li', { class: 'review-item' },
+          h('div', { class: 'review-text' },
+            h('p', { lang: 'en', class: 'review-sentence' }, ref),
+            h('p', { lang: 'en', class: 'small', style: 'margin: 4px 0 0' }, h('span', { class: 'muted' }, t(`eval.said.${session.kind}`)), ' ', said || '—')),
+          h('span', { class: 'chip' + (a.match_rate >= 80 ? '' : ' weak') }, `${a.match_rate}%`));
+      }))));
+}
+
+/**
+ * 자주 틀리는 문장 연습(#/pkg/:id/practice): 보기 → 듣기 → 말하기 → 쓰기.
+ * 보기·듣기는 문장마다 원문 음성을 들으며 넘기고, 말하기·쓰기는 평가형 부품으로 문장별 평가(통과 기준 80)를 한다.
+ * @param {HTMLElement} main
+ * @param {string} packageId
+ */
+export async function renderPractice(main, packageId) {
+  const current = renderTicket();
+  const ctx = await loadPackageText(packageId);
+  if (!current()) return () => {};
+  const back = `#/pkg/${packageId}/learn`;
+  const ids = state.practice?.packageId === packageId ? state.practice.ids : [];
+  const sentences = ctx ? ids.map((id) => ctx.byId.get(id)).filter(Boolean).map((s) => ({ id: s.id, text: s.text })) : [];
+  if (!sentences.length) { location.replace(`#${back.slice(1)}`); return () => {}; }
+
+  const STAGES = /** @type {const} */ (['see', 'listen', 'speak', 'write']);
+  let stage = 0;
+  let idx = 0;
+  let ctl = null;
+  let speaking = null;
+  const clock = new ActivityClock();
+  const f = studyFrame(t('pkgReview.title'), ctx.doc.title, back);
+  const stageBar = h('ol', { class: 'practice-stages', 'aria-label': t('pkgReview.stages') });
+  f.titleEl.after(stageBar);
+
+  const tts = () => getTTSProvider(getSetting('voice.provider'));
+  const speak = (text) => {
+    speaking?.cancel();
+    speaking = tts()?.speak(text, { locale: getSetting('voice.locale'), voiceId: getSetting('voice.voiceName') || undefined, rate: Number(getSetting('voice.rate')), volume: Number(getSetting('voice.volume')) }) || null;
+  };
+  const stop = () => { speaking?.cancel(); speaking = null; };
+
+  function paintStages() {
+    stageBar.replaceChildren(...STAGES.map((s, i) => h('li', { class: i === stage ? 'now' : i < stage ? 'done' : '', 'aria-current': i === stage ? 'step' : null },
+      i < stage ? icon('check', 14) : null, t(`pkgReview.stage.${s}`))));
+  }
+
+  /** 보기·듣기 단계: 문장마다 듣고 넘긴다. */
+  function showCard() {
+    const s = sentences[idx];
+    const see = STAGES[stage] === 'see';
+    f.progress(idx + 1, sentences.length);
+    const textBox = h('p', { lang: 'en', class: 'practice-text' + (see ? '' : ' hidden-text') }, s.text);
+    f.host.replaceChildren(h('div', { class: 'practice-card' },
+      h('p', { class: 'small muted', style: 'margin: 0' }, t(see ? 'pkgReview.seeHint' : 'pkgReview.listenHint')),
+      textBox,
+      h('div', { class: 'row', style: 'gap: 8px; justify-content: center; flex-wrap: wrap' },
+        h('button', { class: 'btn', onClick: () => { clock.mark(); speak(s.text); } }, icon('replay', 18), t('pkgReview.listen')),
+        see ? null : h('button', { class: 'btn ghost', onClick: (e) => { textBox.classList.toggle('hidden-text'); e.currentTarget.setAttribute('aria-pressed', String(!textBox.classList.contains('hidden-text'))); } }, icon('eye', 18), t('pkgReview.peek')),
+        h('button', { class: 'btn primary', onClick: () => { clock.mark(); stop(); next(); } }, t(idx + 1 < sentences.length ? 'pkgReview.next' : 'pkgReview.nextStage')))));
+    speak(s.text);
+  }
+
+  function next() {
+    if (idx + 1 < sentences.length) { idx++; showCard(); return; }
+    stage++; idx = 0;
+    paintStages();
+    run();
+  }
+
+  async function finishEval(kind, attempts, recordings) {
+    clock.mark();
+    try {
+      const step = virtualStep(kind, sentences.map((s) => s.id), 'sentence', 80);
+      const records = buildHistoryRecords({ content: { id: null, name: t('pkgReview.historyName') }, step, sentences, startedAt, endedAt: now(), activeSeconds: clock.activeSeconds, round: 1, peekCount: 0, recordings, attempts });
+      for (const r of records) { r.package_id = packageId; r.result_json.review = 'package'; }
+      await addHistory(records, attempts);
+      clock.reset();
+    } catch { toast(t('error.save')); }
+    stage++; idx = 0;
+    paintStages();
+    run();
+  }
+
+  let startedAt = now();
+  function run() {
+    ctl?.dispose(); ctl = null;
+    const s = STAGES[stage];
+    if (!s) {
+      f.host.hidden = true;
+      f.progress(sentences.length, sentences.length);
+      f.status.replaceChildren(h('div', { class: 'done-box' },
+        h('strong', null, t('pkgReview.done')),
+        h('div', { class: 'row', style: 'gap: 8px; flex-wrap: wrap; justify-content: center' },
+          h('a', { class: 'btn primary', href: back, dataset: { back: '' } }, t('pkgReview.backToTab')))));
+      return;
+    }
+    if (s === 'see' || s === 'listen') { showCard(); return; }
+    startedAt = now();
+    const kind = s === 'speak' ? 'speak' : 'write';
+    const step = virtualStep(kind, sentences.map((x) => x.id), 'sentence', 80);
+    ctl = mountEval({
+      host: f.host, kind, step, sentences, unitIndex: 0,
+      onActivity: () => clock.mark(), onPeek: () => {}, onUnit: () => {},
+      onState: () => { const pr = ctl?.progress(); if (pr) f.progress(pr.pos, pr.total); },
+      onComplete: (attempts, recs) => { finishEval(kind, attempts, recs); },
+      // 마이크를 쓸 수 없으면 말하기를 건너뛰고 쓰기로 간다(SRS-ERR-007).
+      onFallbackWrite: () => { stage = STAGES.indexOf('write'); paintStages(); run(); },
+    });
+    const pr = ctl.progress();
+    f.progress(pr.pos, pr.total);
+  }
+
+  main.replaceChildren(f.el);
+  paintStages();
+  run();
+  return () => { ctl?.dispose(); stop(); };
+}
+
+/** 패키지 ID로 콘텐츠·문서 문장을 읽어 탭에 쓸 자료를 만든다. */
+export async function loadPackageTabs(packageId, ctx) {
+  const [data, docData] = await Promise.all([loadPackageData(packageId, ctx.sentences.map((s) => s.id)), loadDocument(ctx.doc.id)]);
+  return { data, scopes: docData ? evalScopes(docData.items, structure.chapterLabel) : [], sentenceIds: ctx.sentences.map((s) => s.id) };
+}
+

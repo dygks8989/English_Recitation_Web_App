@@ -24,6 +24,7 @@ import { renderLicenses } from './ui/screens/licenses.js';
 import { renderReview, renderReviewStudy } from './ui/screens/review.js';
 import { renderStats } from './ui/screens/stats.js';
 import { renderContentList } from './ui/screens/contentList.js';
+import { renderEvalRun, renderEvalDetail, renderPractice } from './ui/screens/pkgEval.js';
 import { renderLearnList } from './ui/screens/learnList.js';
 import { renderWeakStudy } from './ui/screens/weakStudy.js';
 import { renderEditor } from './ui/screens/editor.js';
@@ -92,6 +93,10 @@ async function main() {
     { pattern: '/doc/:id/structure/:sid', render: (p) => { shell.setTab(null); return renderStructure(el, p.id, p.sid); } },
     { pattern: '/pkg/:id/edit', render: (p) => { shell.setTab(null); return renderContentList(el, p.id); } },
     { pattern: '/pkg/:id/learn', render: (p) => { shell.setTab(null); return renderLearnList(el, p.id); } },
+    { pattern: '/pkg/:id/learn/:tab', render: (p) => { shell.setTab(null); return renderLearnList(el, p.id, p.tab); } },
+    { pattern: '/pkg/:id/eval/r/:evalId', render: (p) => { shell.setTab(null); return renderEvalDetail(el, p.id, p.evalId); } },
+    { pattern: '/pkg/:id/eval/:kind', render: (p) => { shell.setTab(null); return renderEvalRun(el, p.id, /** @type {any} */ (p.kind)); } },
+    { pattern: '/pkg/:id/practice', render: (p) => { shell.setTab(null); return renderPractice(el, p.id); } },
     { pattern: '/weak/:id', render: (p) => { shell.setTab(null); return renderWeakStudy(el, p.id); } },
     { pattern: '/content/:id/edit', render: (p) => { shell.setTab(null); return renderEditor(el, p.id); } },
     { pattern: '/study/:id/:from', render: (p) => { shell.setTab(null); return renderStudy(el, p.id, p.from); } },

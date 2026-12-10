@@ -8,7 +8,7 @@ import { t } from '../../core/i18n.js';
 import { navigate } from '../../core/router.js';
 import { now, newId, getSetting, applyRecordingRetention } from '../../data/index.js';
 import {
-  loadReview, getMastery, defaultSettings, ActivityClock, buildHistoryRecords, addHistory, stepBlanksFor, MASTERY_MAX, MASTERY_DONE, startOfDay,
+  loadReview, loadWrongByPackage, getMastery, defaultSettings, ActivityClock, buildHistoryRecords, addHistory, stepBlanksFor, MASTERY_MAX, MASTERY_DONE, startOfDay,
 } from '../../learning/index.js';
 import { appBar } from '../components/shell.js';
 import { icon } from '../components/icons.js';
@@ -130,11 +130,28 @@ export async function renderReview(main) {
       ]
       : h('p', { class: 'muted', style: 'margin: 0' }, t('review.wordsEmpty')));
 
+  // 패키지별 복습: 패키지마다 자주 틀리는 문장을 보고·듣고·말하고·쓰며 연습(패키지 학습 화면의 복습 탭)
+  // 시도 전체를 읽으므로 화면을 그린 뒤 채운다.
+  const pkgCount = h('span', { class: 'muted' });
+  const pkgBody = h('div', { 'aria-live': 'polite' });
+  const pkgSec = h('section', { class: 'card stack', 'aria-labelledby': 'rv-pkg' },
+    h('h2', { id: 'rv-pkg', class: 'section-title', style: 'margin: 0' }, t('review.pkgTitle'), ' ', pkgCount),
+    h('p', { class: 'small muted', style: 'margin: 0' }, t('review.pkgBody')),
+    pkgBody);
+  loadWrongByPackage().catch(() => []).then((byPkg) => {
+    pkgCount.textContent = String(byPkg.length);
+    pkgBody.replaceChildren(byPkg.length
+      ? h('ul', { class: 'eval-hist' }, byPkg.slice(0, LIST_MAX).map((x) => h('li', null,
+        h('a', { href: `#/pkg/${x.pkg.id}/learn/review` }, h('span', { class: 'eval-hist-main' }, h('strong', null, x.pkg.name)),
+          h('span', { class: 'chip weak' }, t('review.pkgCount', { n: x.count }))))))
+      : h('p', { class: 'muted', style: 'margin: 0' }, t('review.pkgEmpty')));
+  });
+
   main.replaceChildren(
     appBar({ title: t('nav.review'), root: true }),
     h('div', { class: 'page stack review-page' },
       h('p', { class: 'small muted', style: 'margin: 0' }, t('review.rule')),
-      dueSec, weakSec, wordSec));
+      pkgSec, dueSec, weakSec, wordSec));
 }
 
 /**

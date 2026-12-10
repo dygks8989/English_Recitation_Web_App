@@ -3,6 +3,9 @@
  * - 같은 출처 파일: stale-while-revalidate. 첫 방문 때 불러온 모든 모듈이 캐시되고, 다음 방문 때 새 버전을 받아 둔다.
  * - Google Fonts: 캐시 우선.
  * - 외부 API(TTS·STT 등)는 캐시하지 않는다.
+ * - 교차 출처 격리: 같은 출처 응답에 COOP same-origin·COEP credentialless를 붙인다(정적 호스팅은 헤더를 못 바꾸므로).
+ *   격리되면 기기 내 음성 합성(onnxruntime-web)이 여러 스레드로 돈다(SharedArrayBuffer). 서비스 워커가 페이지를
+ *   제어하기 시작한 다음 실행부터 적용되고, 그 전에는 단일 스레드로 동작한다.
  * - 공유 수신(SRS-DOC-002, Web Share Target): POST ./share-target의 파일·텍스트를 share-inbox 캐시에 넣고
  *   등록 화면(#/register/shared)으로 보낸다. 화면이 캐시에서 꺼내 처리한 뒤 지운다.
  * 캐시 구조를 바꿀 때만 CACHE 이름을 올린다(파일 수정만으로는 올릴 필요 없음).
@@ -11,6 +14,15 @@ const CACHE = 'recitation-v1';
 const SHARE_CACHE = 'share-inbox';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './styles/app.css', './src/main.js', './assets/icons/icon.svg',
   './vendor/pdfjs/pdf.min.mjs', './vendor/pdfjs/pdf.worker.min.mjs']; // PDF 등록도 오프라인에서 되도록 미리 받는다(cmaps·글꼴은 쓸 때 캐시).
+
+/** 같은 출처 응답에 격리 헤더를 붙인 사본(불투명·리디렉트 응답은 그대로). */
+function isolate(res) {
+  if (!res || res.type === 'opaque' || res.type === 'opaqueredirect' || res.status === 0) return res;
+  const headers = new Headers(res.headers);
+  headers.set('Cross-Origin-Opener-Policy', 'same-origin');
+  headers.set('Cross-Origin-Embedder-Policy', 'credentialless');
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+}
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -68,6 +80,6 @@ self.addEventListener('fetch', (e) => {
       if (res.ok) c.put(key, res.clone());
       return res;
     }).catch(() => hit);
-    return hit || fresh;
+    return isolate(await (hit || fresh));
   }));
 });

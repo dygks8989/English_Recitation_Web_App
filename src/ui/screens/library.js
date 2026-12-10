@@ -8,7 +8,8 @@ import { getSetting, setSetting, storageStatus, listAllCategories, categoryMap }
 import { listPackages, queryPackages, setPackageCategories, PACKAGE_SORTS, PACKAGE_PAGE_SIZES, PACKAGE_SEARCH_DEBOUNCE } from '../../document/index.js';
 import { appBar } from '../components/shell.js';
 import { icon } from '../components/icons.js';
-import { reviewCounts, packageProgress } from '../../learning/index.js';
+import { reviewCounts, packageProgress, loadHistoryAndContents, packageSummaryStats } from '../../learning/index.js';
+import { fmtDuration } from './pkgEval.js';
 import { openSheet, toast } from '../components/feedback.js';
 import { categoryChips, openCategoryDialog } from '../components/categoryUi.js';
 import { exportPackageFlow, deletePackageFlow, pickAndImport } from '../components/packageUi.js';
@@ -23,6 +24,7 @@ export async function renderLibrary(main) {
   const [items, due, progress, storage, cats] = await Promise.all([listPackages(), reviewCounts().catch(() => null), packageProgress().catch(() => new Map()),
     storageStatus().catch(() => null), listAllCategories().catch(() => [])]);
   for (const it of items) it.progress = progress.get(it.pkg.id) ?? 0;
+  pkgStats = null;
   // 읽는 동안 다른 화면으로 옮겼으면 그 화면을 덮어쓰지 않는다.
   if (location.hash !== hash) return;
   // 오늘의 복습(SRS-STA-006): 복습할 문장·단어가 있으면 홈 맨 위에 보인다.
@@ -80,6 +82,9 @@ function importThen(main) {
   pickAndImport(() => renderLibrary(main));
 }
 
+/** 패키지별 학습 요약(목록을 그릴 때마다 다시 읽는다). @type {Map<string, any> | null} */
+let pkgStats = null;
+
 /** 목록 상태(화면을 다시 그려도 검색어·필터·페이지를 유지). */
 const state = { q: '', category: '', page: 1 };
 
@@ -118,6 +123,18 @@ function packageList(main, items, catMap) {
       categories.length ? select(t('pkg.category'), state.category, [['', t('pkg.allCategories')], ...categories.map((c) => [c, names.get(c)])], (v) => { state.category = v; state.page = 1; paint(); }) : null,
       select(t('pkg.sort'), getSetting('library.sort'), PACKAGE_SORTS.map((k) => [k, t(`pkg.sort.${k}`)]), (v) => { setSetting('library.sort', v); state.page = 1; paint(); }),
       select(t('pkg.pageSize'), getSetting('library.pageSize'), PACKAGE_PAGE_SIZES.map((n) => [n, t('pkg.perPage', { n })]), (v) => { setSetting('library.pageSize', Number(v)); state.page = 1; paint(); })));
+  // 패키지 학습 시간·쓰기/말하기 암송율(평가 탭 기준, 문장 수로 나눔): 이력 전체를 읽으므로 목록을 그린 뒤 채운다.
+  const statText = (id) => {
+    const st = pkgStats?.get(id);
+    return st?.seconds ? t('pkg.statLine', { time: fmtDuration(st.seconds), write: st.rates.write.rate, speak: st.rates.speak.rate }) : '';
+  };
+  const statLine = (id) => h('span', { class: 'muted small pkg-stat-line', dataset: { statFor: id } }, statText(id));
+  if (!pkgStats) {
+    loadHistoryAndContents().then((hist) => {
+      pkgStats = new Map(items.map((it) => [it.pkg.id, packageSummaryStats(hist, it.pkg.id, it.doc.sentence_count || 0)]));
+      for (const el of main.querySelectorAll('[data-stat-for]')) el.textContent = statText(el.dataset.statFor);
+    }).catch(() => {});
+  }
   const card = ({ pkg, doc, progress }) => {
     const list = view() === 'list';
     return h('article', { class: 'card pkg-card' + (list ? ' compact' : '') },
@@ -125,6 +142,7 @@ function packageList(main, items, catMap) {
         h('span', { class: 'pkg-name' }, pkg.name),
         list ? null : h('span', { class: 'muted small' }, t('library.meta', { count: doc.sentence_count, date: fmtDate(pkg.last_studied_at || pkg.updated_at) }),
           progress ? ` · ${t('pkg.progress', { pct: progress })}` : ''),
+        list ? null : statLine(pkg.id),
         list ? null : categoryChips(pkg.categories, catMap, 3)),
       list ? null : h('button', { class: 'btn small-btn', onClick: () => openRecitationEntry({ pkg, title: doc.title }) }, icon('recite', 18), t('viewer.recitation')),
       h('button', { class: 'icon-btn', 'aria-label': t('pkg.menu', { name: pkg.name }), onClick: () => openSheet({

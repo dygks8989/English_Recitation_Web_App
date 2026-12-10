@@ -1,6 +1,7 @@
 /**
  * 학습 모드 콘텐츠 선택(SRS-CNT-015): 완료 콘텐츠만 암송/퀴즈 탭으로 보여 준다.
  * 콘텐츠를 고르면 단계(또는 문항 구성) 목록과 "이어하기"(진행 기록이 있을 때)·"처음부터"를 표시한다(SRS-LRN-010).
+ * 평가 탭(패키지 전체 쓰기·말하기 암송, 암송율·학습 시간·지난 평가)과 복습 탭(자주 틀리는 문장 연습)은 pkgEval.js.
  */
 import { h } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
@@ -10,6 +11,10 @@ import { appBar } from '../components/shell.js';
 import { icon } from '../components/icons.js';
 import { stepName, targetLabel } from '../components/steps.js';
 import { fmtDate } from './contentList.js';
+import { evalTab, reviewTab, loadPackageTabs, packageStatsCard } from './pkgEval.js';
+import { packageSummaryStats } from '../../learning/index.js';
+
+const TABS = ['recitation', 'quiz', 'eval', 'review'];
 
 /** 문항 구성 요약. 예: "빈칸 채우기 4 · 받아쓰기 3" */
 const quizMix = (qs) => {
@@ -24,8 +29,10 @@ let lastTab = 'recitation';
 /**
  * @param {HTMLElement} main
  * @param {string} packageId
+ * @param {string} [initialTab] 주소로 연 탭(#/pkg/:id/learn/:tab)
  */
-export async function renderLearnList(main, packageId) {
+export async function renderLearnList(main, packageId, initialTab) {
+  if (TABS.includes(initialTab)) lastTab = initialTab;
   const ctx = await loadPackageText(packageId);
   if (!ctx) { main.replaceChildren(appBar({ title: t('viewer.notFound'), back: '#/' })); return; }
   const done = (await listContents(packageId)).filter((x) => x.content.status === 'done');
@@ -34,6 +41,7 @@ export async function renderLearnList(main, packageId) {
   // 취약 부분 재학습(SRS-SPK-013): 말하기 결과에 재학습할 문장이 있는 콘텐츠
   const weak = new Map();
   for (const x of done) if (x.content.content_type === 'recitation') weak.set(x.content.id, (await loadWeakSpots(x.content.id).catch(() => [])).length);
+  const extra = await loadPackageTabs(packageId, ctx);
   const byType = (type) => done.filter((x) => x.content.content_type === type)
     .sort((a, b) => (b.content.progress?.updated_at || '').localeCompare(a.content.progress?.updated_at || '') || b.content.updated_at.localeCompare(a.content.updated_at));
 
@@ -82,12 +90,15 @@ export async function renderLearnList(main, packageId) {
 
   function paint() {
     lastTab = tab;
-    tabs.replaceChildren(...['recitation', 'quiz'].map((type) => h('button', {
+    tabs.replaceChildren(...TABS.map((type) => h('button', {
       role: 'tab', 'aria-selected': String(tab === type), 'aria-controls': 'll-panel',
       onClick: () => { tab = type; open = byType(type)[0]?.content.id ?? null; paint(); },
-    }, t(`content.type.${type}`), ' ', byType(type).length)));
+    }, type === 'eval' || type === 'review' ? t(`learn.tab.${type}`) : [t(`content.type.${type}`), ' ', byType(type).length])));
+    if (tab === 'eval') { body.replaceChildren(evalTab({ packageId, ...extra })); return; }
+    if (tab === 'review') { body.replaceChildren(reviewTab({ packageId, data: extra.data, sentences: ctx.sentences })); return; }
     const list = byType(tab);
     body.replaceChildren(
+      tab === 'recitation' ? packageStatsCard(packageSummaryStats(extra.data, packageId, extra.sentenceIds)) : null,
       ...(list.length ? list.map(card) : [h('div', { class: 'empty' },
         h('h2', null, t('learn.empty')),
         h('a', { class: 'btn', href: `#/pkg/${packageId}/edit` }, t('learn.goEdit')))]),

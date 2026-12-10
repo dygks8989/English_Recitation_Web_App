@@ -502,7 +502,8 @@ export function mountEval(p) {
     const passed = !practice && res.rate >= pass;
     const perfect = res.rate === 100 && !session.hasErrors;
     const head = practice ? (session.hasErrors ? t('eval.practiceAgain') : t('eval.practiceClear'))
-      : passed ? t('eval.passed', { pass }) : t('eval.failed', { pass });
+      : pass <= 0 ? t('eval.recorded') // 패키지 평가(통과 기준 없음): 한 번 답하면 기록
+        : passed ? t('eval.passed', { pass }) : t('eval.failed', { pass });
     const actions = [];
     if (practice) {
       if (session.hasErrors) actions.push(h('button', { class: 'btn', onClick: () => { p.onActivity(); session.practiceErrors({ blanks: practiceBlanks }); paint(); } }, t('eval.practice')));

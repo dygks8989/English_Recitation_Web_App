@@ -26,7 +26,11 @@ createServer(async (req, res) => {
   try {
     if ((await stat(file)).isDirectory()) file = join(file, 'index.html');
     const body = await readFile(file);
-    res.writeHead(200, { 'Content-Type': TYPES[extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+    res.writeHead(200, { 'Content-Type': TYPES[extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache',
+      // 배포본의 서비스 워커와 같은 교차 출처 격리(기기 내 음성 합성 멀티스레드)
+      'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'credentialless',
+      // 스모크 시험이 큰 모델 파일을 Hugging Face 대신 .cache/에서 받게 한다(교차 출처 fetch)
+      ...(req.url.startsWith('/.cache/') ? { 'Access-Control-Allow-Origin': '*' } : {}) });
     res.end(body);
   } catch {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Not found');

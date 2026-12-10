@@ -7,6 +7,7 @@ import { t } from '../../core/i18n.js';
 import { getSetting, setSetting, log } from '../../data/index.js';
 import { mp3Service, piperProvider, mp3DurationMs, MP3_GAP, MP3_REPEAT, MP3_MAX_SENTENCES, estimateMs, remainingMs, nextCps, overallPct, splitDuration } from '../../audio/index.js';
 import { confirmDialog, toast } from './feedback.js';
+import { voiceDescription } from './voicePicker.js';
 import { progressDialog } from './backupUi.js';
 import { saveFileDialog } from './saveFile.js';
 
@@ -40,7 +41,7 @@ export async function openMp3Dialog(opt) {
   const voices = await piperProvider.listVoices();
   const cur = piperProvider.resolveVoice({ voiceId: getSetting('voice.voiceName') || undefined, locale: getSetting('voice.locale') }) || voices[0];
   const voiceSel = h('select', { id: 'mp3-voice', class: 'input' },
-    voices.map((v) => h('option', { value: v.id, selected: v.id === cur.id }, `${v.name} · ${t(`settings.locale.${v.locale}`)}`)));
+    voices.map((v) => h('option', { value: v.id, selected: v.id === cur.id }, `${v.name} · ${voiceDescription(v)}`)));
   const multi = list.length > 1;
   let merge = multi && getSetting('voice.mp3Mode') === 'merge';
   const gap = numField('mp3-gap', t('mp3.gap'), getSetting('voice.mp3GapMs'), MP3_GAP, 'ms');

@@ -41,3 +41,4 @@ export {
   discardImport, remapIds, idMap, packageFileName,
 } from './package.js';
 export { weakSpots, attemptErrorWords, loadWeakSpots, PRON_WEAK_SCORE } from './weakSpots.js';
+export { EVAL_METHOD, evalSessions, packageRates, packageSeconds, wrongSentences, evalScopes, loadPackageData, loadHistoryAndContents, packageSummaryStats, loadWrongByPackage } from './packageStats.js';
