@@ -63,7 +63,7 @@ export function mapMicError(err) {
 }
 
 /**
- * 녹음기. 같은 마이크 스트림을 재사용해 문장마다 권한을 묻지 않는다. 끝나면 release()로 마이크를 끈다.
+ * 녹음기. 녹음마다 마이크를 열고 stop()·release() 때 닫는다(권한은 처음 한 번만 묻는다).
  * @param {{ getUserMedia?: (c: MediaStreamConstraints) => Promise<MediaStream>, MediaRecorder?: any, AudioContext?: any }} [env] 시험용 주입
  */
 export function createRecorder(env = {}) {
@@ -97,6 +97,14 @@ export function createRecorder(env = {}) {
     }
   };
   const stopTimer = () => { clearInterval(timer); timer = null; };
+  /** 마이크 스트림·레벨 측정기를 닫는다. */
+  const closeMic = () => {
+    actx?.close?.().catch?.(() => {});
+    actx = null;
+    analyser = null;
+    stream?.getTracks().forEach((t) => t.stop());
+    stream = null;
+  };
 
   return {
     /** 녹음 가능 환경 여부. */
@@ -143,9 +151,11 @@ export function createRecorder(env = {}) {
       stopTimer();
       const r = rec;
       rec = null;
-      if (!r || r.state === 'inactive') return Promise.resolve(null);
+      // 녹음이 끝나면 마이크를 바로 끈다: Android는 마이크가 열려 있는 동안 소리를 통화 모드(수화기 음질)로 내보내므로
+      // 켜 둔 채 내 녹음을 재생하면 통화 음성처럼 들린다. 다음 녹음은 다시 연다(권한은 이미 허용되어 묻지 않음).
+      if (!r || r.state === 'inactive') { closeMic(); return Promise.resolve(null); }
       return new Promise((resolve) => {
-        r.onstop = () => resolve(chunks.length ? new Blob(chunks, { type: chunks[0].type || 'audio/webm' }) : null);
+        r.onstop = () => { closeMic(); resolve(chunks.length ? new Blob(chunks, { type: chunks[0].type || 'audio/webm' }) : null); };
         r.stop();
       });
     },
@@ -153,13 +163,9 @@ export function createRecorder(env = {}) {
     /** 진행 중 녹음을 버리고 마이크를 끈다. */
     release() {
       stopTimer();
-      actx?.close?.().catch?.(() => {});
-      actx = null;
-      analyser = null;
       if (rec && rec.state !== 'inactive') { rec.ondataavailable = null; rec.onstop = null; rec.stop(); }
       rec = null;
-      stream?.getTracks().forEach((t) => t.stop());
-      stream = null;
+      closeMic();
     },
   };
 }

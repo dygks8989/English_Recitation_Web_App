@@ -62,7 +62,7 @@
 
 ## 문서
 - SSRS 원문: `docs/ssrs/SSRS_v1.1.txt`(수정 금지, 필요한 ID만 grep). 추적용 ID 목록: `docs/srs_src/ssrs_ids.txt`.
-- SRS: `docs/SRS_영어발음암송학습웹앱_v1.21.docx`는 생성 산출물이므로 직접 편집 금지. 원본은 `docs/srs_src/reqs_1~4.txt`(DSL)와 `build_srs.js`(1~3장·5장 이후 표·부록).
+- SRS: `docs/SRS_영어발음암송학습웹앱_v1.22.docx`는 생성 산출물이므로 직접 편집 금지. 원본은 `docs/srs_src/reqs_1~4.txt`(DSL)와 `build_srs.js`(1~3장·5장 이후 표·부록).
   - DSL 한 줄: `ID | 명칭 | 상세 | 합격기준(①②…) | 검증(T/A/I/D) | 상위 SSRS ID(쉼표) | [우선순위]`. 절 헤더는 `## 4.x 제목 (SRS-XXX)`, `@ 우선순위`는 기본 우선순위. 본문에 `|` 사용 금지.
   - 빌드 시 ID 중복, 상위 ID 존재, SSRS 전 항목 추적을 검증한다(실패 시 빌드 중단).
 - UI 시안: claude.ai 디자인 캔버스 https://claude.ai/artifact/E45aToYNUuV65nnXkkDNeg (저장소 밖. 화면을 추가·변경하면 함께 갱신).
@@ -75,3 +75,4 @@
 - 작업 순서는 handoff.md의 순서대로 스스로 정해 진행한다. 순서·우선순위를 사용자에게 묻지 않는다(확정된 결정을 바꾸는 경우만 확인).
 - 문서와 커뮤니케이션은 한국어로 한다. 개발 브랜치: `ccr-b454a061-g3qr8n`.
 - 배포: 작업을 마치고 시험(`npm test`·스모크)이 통과하면 묻지 않고 개발 브랜치를 push한 뒤 `main`에도 push해 배포하고, Actions 결과(build·deploy 성공)를 확인한다(사용자 지시).
+- 버전(SRS-MNT-006): 배포마다 `src/data/version.js` `APP_VERSION`·`package.json`·`CHANGELOG.md` 맨 위 항목을 함께 올린다(기능 = 0.x.0, 수정 = 0.x.y, `tests/version.test.js`가 일치 확인). 첫 화면에 표시되고, `main.js` `checkForUpdate`가 `version.json`(배포 묶음·개발 서버가 생성, SW 캐시 제외)과 다르면 캐시를 비우고 다시 불러온다.

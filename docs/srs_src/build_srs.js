@@ -9,7 +9,7 @@ const {
 } = require('docx');
 
 const SRC = __dirname;
-const OUT = path.join(SRC, '..', 'SRS_영어발음암송학습웹앱_v1.21.docx');
+const OUT = path.join(SRC, '..', 'SRS_영어발음암송학습웹앱_v1.22.docx');
 const FONT = '맑은 고딕';
 const DOC_TITLE = '영어 발음·암송 학습 웹 애플리케이션';
 
@@ -120,7 +120,7 @@ const LANDSCAPE_W = 16838 - 2 * 1134; // 14570
 
 function headerFooter() {
   return {
-    headers: { default: new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [run(`${DOC_TITLE} 소프트웨어 요구사항 명세서(SRS) v1.21`, { size: 16, color: '7F7F7F' })] })] }) },
+    headers: { default: new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [run(`${DOC_TITLE} 소프트웨어 요구사항 명세서(SRS) v1.22`, { size: 16, color: '7F7F7F' })] })] }) },
     footers: { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ children: ['- ', PageNumber.CURRENT, ' -'], font: FONT, size: 18 })] })] }) },
   };
 }
@@ -132,7 +132,7 @@ front.push(para(DOC_TITLE, { size: 40, bold: true, align: AlignmentType.CENTER, 
 front.push(para('소프트웨어 요구사항 명세서', { size: 48, bold: true, align: AlignmentType.CENTER, after: 120 }));
 front.push(para('(Software Requirements Specification, SRS)', { size: 24, align: AlignmentType.CENTER, after: 1600 }));
 front.push(table(['항목', '내용'], [
-  ['문서 버전', '1.21'],
+  ['문서 버전', '1.22'],
   ['작성일', '2026-12-07'],
   ['상위 문서', '시스템 요구사항 명세서(SSRS) v1.1'],
   ['문서 목적', 'SSRS 요구사항의 소프트웨어 수준 구체화, 정량적 합격 기준 정의 및 시험평가 기준 수립'],
@@ -159,6 +159,7 @@ front.push(table(['버전', '일자', '변경 내용', '작성'], [
   ['1.19', '2026-12-10', '쪽 넘김 효과를 종이 모서리가 말려 올라가는 모습으로 변경, 짧은 끌기는 원래 쪽으로 되돌림(VWR-001). 문장 선택 막대에 메모 버튼을 두고 콘텐츠에 추가는 더보기로 이동(VWR-005)', '개발팀'],
   ['1.20', '2026-12-10', '기기 내 음성에서 Kokoro-82M 제외(사용자 평가: 브라우저 음성보다 부자연스러움), 지원을 끝낸 모델은 앱 시작 때 자동 삭제·음성 선택은 브라우저 음성으로 복귀(ITF-016, DEC-003)', '개발팀'],
   ['1.21', '2026-12-10', 'Android에서 브라우저 음성 인식 중에는 녹음하지 않음(Android 마이크 동시 사용 시 인식기에 무음 → 인식 실패 해결), 녹음 미저장·기기 내 인식 대안 안내(ITF-006)', '개발팀'],
+  ['1.22', '2026-12-10', '앱 버전 관리·첫 화면 표시·새 버전 자동 반영(MNT-006 신설), 녹음 종료 시 마이크 해제·내 녹음 재생/정지 토글(SPK-012), 인식 실패 시 인식 방식·원인 표시', '개발팀'],
   ['1.14', '2026-12-10', '페이지 넘김 모드의 쪽 경계를 줄 단위로 정해 잘린 줄 제거, 책장 넘김 효과 추가(VWR-001)', '개발팀'],
   ['1.13', '2026-12-10', '장·절 자유 배치(임의 문장 앞·뒤 삽입, 선택 후 버튼·끌어 놓기 이동, 기울임 표시)와 문장 앞 간격(TXT-009), 문단 첫 줄 들여쓰기(VWR-010), 문장 하이라이트·메모 추가(VWR-012). 엔터티 SentenceNote 추가, Paragraph.cont·Sentence.gap_before 추가', '개발팀'],
   ['1.12', '2026-12-10', '구조 편집 선택 개선(떨어진 문장 선택 불가, 적용 후 자동 해제, 한 줄 아이콘 바: TXT-005), 뒤로 가기 기록 규칙(SYS-006)', '개발팀'],

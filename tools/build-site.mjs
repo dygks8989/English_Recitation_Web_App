@@ -18,6 +18,10 @@ mkdirSync(OUT, { recursive: true });
 for (const f of FILES) cpSync(f, join(OUT, f));
 for (const d of DIRS) cpSync(d, join(OUT, d), { recursive: true });
 writeFileSync(join(OUT, '.nojekyll'), ''); // 밑줄로 시작하는 파일도 그대로 제공
+// 배포 버전: 앱이 시작할 때 이 파일(캐시 거치지 않음)과 자기 버전을 비교해 새 버전이면 다시 불러온다.
+const APP_VERSION = /APP_VERSION = '([^']+)'/.exec(readFileSync('src/data/version.js', 'utf8'))?.[1];
+if (!APP_VERSION) throw new Error('APP_VERSION을 찾지 못함');
+writeFileSync(join(OUT, 'version.json'), JSON.stringify({ version: APP_VERSION }) + '\n');
 
 let count = 0, bytes = 0;
 const problems = [];

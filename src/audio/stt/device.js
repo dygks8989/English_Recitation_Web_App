@@ -84,8 +84,9 @@ export function createDeviceSTT(deps = {}) {
         pending.delete(e.data.id);
         if (e.data.ok) p.resolve(e.data); else p.reject(new KeyedError('error.stt.deviceFailed', { cause: e.data.error }));
       };
-      worker.onerror = () => {
-        for (const p of pending.values()) p.reject(new KeyedError('error.stt.deviceFailed'));
+      worker.onerror = (ev) => {
+        const cause = `worker: ${ev?.message || 'error'}`;
+        for (const p of pending.values()) p.reject(new KeyedError('error.stt.deviceFailed', { cause }));
         pending.clear();
         reset();
       };
@@ -149,7 +150,7 @@ export function createDeviceSTT(deps = {}) {
       const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new KeyedError('error.stt.timeout')), timeoutMs); });
       try {
         return await Promise.race([timeout, (async () => {
-          const pcm = await decode(blob).catch(() => { throw new KeyedError('error.stt.deviceFailed'); });
+          const pcm = await decode(blob).catch((e) => { throw Object.assign(new KeyedError('error.stt.deviceFailed'), { cause: `decode: ${e?.message || e}` }); });
           await ensureModel(model.id);
           const r = await call({ type: 'recognize', pcm });
           stats.count++; stats.lastMs = r.ms;

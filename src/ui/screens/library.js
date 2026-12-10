@@ -4,7 +4,7 @@
  */
 import { h } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
-import { getSetting, setSetting, storageStatus, listAllCategories, categoryMap } from '../../data/index.js';
+import { getSetting, setSetting, storageStatus, listAllCategories, categoryMap, APP_VERSION } from '../../data/index.js';
 import { listPackages, queryPackages, setPackageCategories, PACKAGE_SORTS, PACKAGE_PAGE_SIZES, PACKAGE_SEARCH_DEBOUNCE } from '../../document/index.js';
 import { appBar } from '../components/shell.js';
 import { icon } from '../components/icons.js';
@@ -73,6 +73,8 @@ export async function renderLibrary(main) {
     backupCard,
     reviewCard,
     list,
+    // 앱 버전(SRS-MNT-006): 배포 반영 여부를 첫 화면에서 확인
+    h('p', { class: 'small muted app-version', style: 'text-align: center; margin: 16px 0 8px' }, t('app.version', { version: APP_VERSION })),
     items.length ? h('a', { class: 'fab', href: '#/register' }, icon('plus', 20), t('library.add')) : null,
   ].filter(Boolean));
 }

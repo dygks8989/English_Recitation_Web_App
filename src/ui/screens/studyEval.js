@@ -13,7 +13,7 @@
  */
 import { h, replaceChildren } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
-import { getSetting, saveFile, opfsAvailable } from '../../data/index.js';
+import { getSetting, saveFile, opfsAvailable, log } from '../../data/index.js';
 import { getTTSProvider, getSTTProvider, createRecorder, createTimerRecorder, liveSttBlocksRecording } from '../../audio/index.js';
 import { pronCard, runPron } from '../components/pronResult.js';
 import { EvalSession } from '../../learning/index.js';
@@ -137,6 +137,8 @@ export function mountEval(p) {
   /** @type {'ready'|'recording'|'recognizing'|'error'|'mic'} */
   let rec = 'ready';
   let recErr = '';
+  /** 인식 실패 원인(화면에 엔진·원인을 보여 문제를 알릴 수 있게 한다). */
+  let recCause = '';
   let elapsed = 0;
   let level = null;
   let sttSession = null;
@@ -180,14 +182,35 @@ export function mountEval(p) {
     tts = null;
   }
   const playTargets = () => { p.onActivity(); playCount++; speakTexts(session.targets.map((s) => s.text)); paint(); };
+  /** 내 녹음 재생 버튼들(재생 중이면 '정지'로 바뀐다). */
+  const recBtns = new Set();
+  const recPlaying = () => !!audio && audio.dataset?.kind === 'rec' && !audio.paused && !audio.ended;
+  const paintRecBtns = () => {
+    const on = recPlaying();
+    for (const b of recBtns) {
+      if (!b.isConnected) { recBtns.delete(b); continue; }
+      b.replaceChildren(icon(on ? 'stop' : 'play', 18), t(on ? 'eval.myRecordingStop' : 'eval.myRecording'));
+    }
+  };
   const playRecording = () => new Promise((resolve) => {
     if (!lastUrl) return resolve();
     stopAudio();
-    audio = new Audio(lastUrl);
-    audio.onended = () => resolve();
-    audio.onerror = () => resolve();
-    audio.play().catch(() => resolve());
+    const a = new Audio(lastUrl);
+    a.dataset.kind = 'rec';
+    audio = a;
+    const done = () => { if (audio === a) audio = null; paintRecBtns(); resolve(); };
+    a.onended = done;
+    a.onerror = done;
+    a.onpause = done; // 정지 버튼·다른 재생으로 멈춤
+    a.play().then(paintRecBtns, done);
   });
+  /** 내 녹음: 한 번 누르면 재생, 재생 중에 다시 누르면 정지. */
+  const toggleRecording = () => { p.onActivity(); if (recPlaying()) { audio.pause(); return; } playRecording(); };
+  const recBtn = (extra = {}) => {
+    const b = h('button', { class: 'btn', disabled: !lastUrl, onClick: toggleRecording, ...extra }, icon('play', 18), t('eval.myRecording'));
+    recBtns.add(b);
+    return b;
+  };
   /** A/B 비교 재생: 내 녹음 → 원문 음성(SRS-SPK-012). */
   const playAB = async () => { p.onActivity(); await playRecording(); if (!disposed) speakTexts(session.targets.map((s) => s.text)); };
 
@@ -259,11 +282,18 @@ export function mountEval(p) {
       if (disposed) return;
       rec = err.key?.startsWith('error.mic') ? 'mic' : 'error';
       recErr = err.key || 'error.stt.failed';
+      recCause = String((err?.key ? err.params?.cause || err.cause?.message || err.cause : err?.message) || '').slice(0, 120);
+      log('warn', 'stt', 'recognize failed', { provider: provider?.id, key: recErr, cause: recCause, blobBytes: lastBlob?.size || 0 });
       paint();
       return;
     }
     if (disposed) return;
-    if (!result.text.trim()) { rec = 'error'; recErr = 'error.stt.empty'; paint(); return; }
+    if (!result.text.trim()) {
+      rec = 'error'; recErr = 'error.stt.empty'; recCause = result.note || '';
+      log('warn', 'stt', 'empty result', { provider: provider?.id, note: result.note || '', blobBytes: lastBlob?.size || 0, ms: Math.round(elapsed) });
+      paint();
+      return;
+    }
     let fileId = null;
     if (lastBlob && opfsAvailable()) {
       try {
@@ -475,10 +505,11 @@ export function mountEval(p) {
       const canRetry = provider?.mode === 'file' && lastBlob && recErr !== 'error.stt.empty';
       return h('section', { class: 'eval-alert', role: 'alert' },
         h('strong', null, t(recErr)),
+        provider ? h('p', { class: 'small muted', style: 'margin: 0' }, t('eval.sttEngine', { name: t(provider.labelKey) }), recCause ? ` · ${recCause}` : '') : null,
         recErr === 'error.stt.unsupported' || (provider?.external === false && !canRetry) ? null
           : h('p', { class: 'small', style: 'margin: 0' }, t(provider?.external === false ? 'eval.sttHelpDevice' : 'eval.sttHelp')),
         h('div', { class: 'row', style: 'gap: 8px; flex-wrap: wrap' },
-          lastUrl ? h('button', { class: 'btn', onClick: () => playRecording() }, icon('play', 18), t('eval.myRecording')) : null,
+          lastUrl ? recBtn() : null,
           canRetry ? h('button', { class: 'btn', onClick: () => { rec = 'recognizing'; paint(); recognize(); } }, t('eval.retryStt')) : null,
           recErr === 'error.stt.unsupported' ? h('button', { class: 'btn primary', onClick: () => { dispose(); p.onFallbackWrite(); } }, t('eval.toWriting'))
             : h('button', { class: 'btn primary', onClick: () => { rec = 'ready'; startRecording(); } }, t('eval.rerecord'))));
@@ -537,7 +568,7 @@ export function mountEval(p) {
             h('b', { 'aria-hidden': 'true' }, MARK[k]), ` ${t(k === 'spell' && kind === 'speak' ? 'eval.err.sub' : `eval.err.${k}`)} ${c[k]}`))),
         renderDiff(res, kind),
         kind === 'write' ? null : h('div', { class: 'row', style: 'gap: 8px; flex-wrap: wrap' },
-          h('button', { class: 'btn', disabled: !lastUrl, onClick: () => { p.onActivity(); playRecording(); } }, icon('play', 18), t('eval.myRecording')),
+          recBtn(),
           h('button', { class: 'btn', onClick: () => { p.onActivity(); speakTexts(session.targets.map((s) => s.text)); } }, icon('play', 18), t('eval.original')),
           h('button', { class: 'btn', disabled: !lastUrl, onClick: playAB }, t('eval.ab')))),
       kind === 'speak' ? pronCard(pronView || { status: 'off', reason: null }, pronView?.retry) : null,

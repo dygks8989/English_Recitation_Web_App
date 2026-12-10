@@ -1735,5 +1735,9 @@
   "ttsWait.synth": "음성 합성 중…",
   "ttsWait.pct": "{n}%",
   "eval.liveListening": "듣는 중… 또박또박 말하세요",
-  "eval.liveOnlyNote": "Android 브라우저 음성 인식은 마이크를 혼자 써야 해서 이 녹음은 저장되지 않아요(내 녹음 듣기·발음 평가 없음). 녹음도 남기려면 설정 > 음성에서 기기 내 인식을 쓰세요."
+  "eval.liveOnlyNote": "Android 브라우저 음성 인식은 마이크를 혼자 써야 해서 이 녹음은 저장되지 않아요(내 녹음 듣기·발음 평가 없음). 녹음도 남기려면 설정 > 음성에서 기기 내 인식을 쓰세요.",
+  "eval.myRecordingStop": "정지",
+  "eval.sttEngine": "인식 방식: {name}",
+  "app.updated": "새 버전 {version}으로 업데이트했어요.",
+  "app.version": "버전 {version}"
 }

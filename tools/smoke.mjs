@@ -129,6 +129,9 @@ try {
   await page.getByText('아직 등록한 문서가 없어요').waitFor();
   // REL-007 ④: 최초 실행 안내에 사이트 데이터·앱 삭제 시 데이터 삭제 고지
   await page.getByText('사이트 데이터를 지우거나 앱을 삭제하면 함께 지워지니', { exact: false }).waitFor();
+  // MNT-006: 첫 화면에 앱 버전
+  const { APP_VERSION } = await import(new URL('../src/data/version.js', import.meta.url));
+  await page.getByText(`버전 ${APP_VERSION}`, { exact: true }).waitFor();
   await page.screenshot({ path: `${OUT}/01-empty.png` });
 
   await page.getByRole('link', { name: '문서 등록' }).first().click();
@@ -406,6 +409,11 @@ try {
   if ((await page.locator('.rate').textContent()) !== '100%') fail('SPK-005: 동치 규칙 적용 후 100% 아님: ' + await page.locator('.rate').textContent());
   await page.getByText('발음 평가 미사용', { exact: false }).waitFor();
   if (await page.getByRole('button', { name: '내 녹음' }).isDisabled()) fail('SPK-012: 녹음 재생 불가');
+  // SPK-012: 내 녹음은 재생 중 다시 누르면 정지(토글)
+  await page.getByRole('button', { name: '내 녹음' }).click();
+  await page.getByRole('button', { name: '정지', exact: true }).waitFor({ timeout: 4000 });
+  await page.getByRole('button', { name: '정지', exact: true }).click();
+  await page.getByRole('button', { name: '내 녹음' }).waitFor({ timeout: 4000 });
   await page.screenshot({ path: `${OUT}/15-speak-result.png`, fullPage: true });
   await page.getByRole('button', { name: '단계 완료 ›', exact: true }).click();
   await page.getByText('콘텐츠의 모든 단계를 마쳤어요').waitFor();

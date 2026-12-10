@@ -39,6 +39,8 @@ export function createWebSpeechSTT(env = globalThis) {
       /** @type {{ text: string, confidence: number }[]} */
       const finals = [];
       let error = '';
+      /** 무시한 오류(no-speech 등): 결과가 비었을 때 원인으로 알린다. */
+      let ignored = '';
       let stopping = false;
       let ended;
       const endP = new Promise((r) => { ended = r; });
@@ -49,7 +51,7 @@ export function createWebSpeechSTT(env = globalThis) {
         }
       };
       rec.onerror = (e) => {
-        if (e.error === 'no-speech' || e.error === 'aborted') return;
+        if (e.error === 'no-speech' || e.error === 'aborted') { if (e.error === 'no-speech') ignored = e.error; return; }
         error = e.error;
       };
       rec.onend = () => {
@@ -66,11 +68,12 @@ export function createWebSpeechSTT(env = globalThis) {
           let timer;
           const timeout = new Promise((_, rej) => { timer = setTimeout(() => rej(Object.assign(new Error('stt timeout'), { key: 'error.stt.timeout' })), STT_TIMEOUT_MS); });
           try { await Promise.race([endP, timeout]); } finally { clearTimeout(timer); }
-          if (error) throw Object.assign(new Error('stt ' + error), { key: mapSpeechError(error) });
+          if (error) throw Object.assign(new Error('stt ' + error), { key: mapSpeechError(error), cause: `speech: ${error}` });
           const conf = finals.map((f) => f.confidence).filter((c) => typeof c === 'number' && c > 0);
           return {
             text: finals.map((f) => f.text).filter(Boolean).join(' '),
             confidence: conf.length ? Math.round((conf.reduce((a, b) => a + b, 0) / conf.length) * 100) / 100 : null,
+            note: finals.length ? '' : (ignored ? `speech: ${ignored}` : 'speech: no result'),
           };
         },
         abort() {

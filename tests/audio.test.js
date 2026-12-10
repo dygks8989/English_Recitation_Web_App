@@ -73,7 +73,7 @@ test('ITF-008/ERR-007: 인식 오류 구분', async () => {
   const env2 = fakeEnv();
   const ses2 = createWebSpeechSTT(env2).listen({ locale: 'en-US' });
   env2.last.onerror({ error: 'no-speech' });
-  assert.deepEqual(await ses2.stop(), { text: '', confidence: null }, '무음은 빈 결과');
+  assert.deepEqual(await ses2.stop(), { text: '', confidence: null, note: 'speech: no-speech' }, '무음은 빈 결과(원인 no-speech)');
 });
 
 test('ITF-006: Android 브라우저 인식 중에는 마이크를 열지 않고 시간만 잰다', async () => {

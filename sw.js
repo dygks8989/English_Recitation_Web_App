@@ -62,6 +62,7 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   const isFont = url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com';
   if (url.origin !== self.location.origin && !isFont) return;
+  if (url.pathname.endsWith('/version.json')) return; // 배포 버전 확인은 항상 네트워크로
 
   if (isFont) {
     e.respondWith(caches.match(req).then((hit) => hit || fetch(req).then((res) => {
@@ -76,7 +77,9 @@ self.addEventListener('fetch', (e) => {
   const key = req.mode === 'navigate' ? './index.html' : req;
   e.respondWith(caches.open(CACHE).then(async (c) => {
     const hit = await c.match(key);
-    const fresh = fetch(req).then((res) => {
+    // 호스팅의 HTTP 캐시(GitHub Pages 10분)를 건너뛰고 서버에 다시 확인한다(바뀌지 않았으면 304라 가볍다).
+    // 화면 이동 요청은 init을 줄 수 없어 그대로 보낸다.
+    const fresh = (req.mode === 'navigate' ? fetch(req) : fetch(req, { cache: 'no-cache' })).then((res) => {
       if (res.ok) c.put(key, res.clone());
       return res;
     }).catch(() => hit);

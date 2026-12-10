@@ -26,8 +26,9 @@ import { transaction, KeyedError, now } from './repository.js';
 import { log } from './log.js';
 import { ZipWriter, ZipError, openZipBlob, encodeEntry, decodeEntry, sha256Hex, safeEntryName, ZIP_LIMITS } from './zip.js';
 
-/** 앱 버전(manifest 기록용). package.json version과 맞춘다. */
-export const APP_VERSION = '0.1.0';
+import { APP_VERSION } from './version.js';
+
+export { APP_VERSION };
 /** 백업 형식 이름·버전. */
 export const BACKUP_FORMAT = 'rbak';
 export const BACKUP_FORMAT_VERSION = 1;

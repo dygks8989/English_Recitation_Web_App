@@ -4,7 +4,7 @@
 import { t } from './core/i18n.js';
 import { startRouter } from './core/router.js';
 import {
-  loadSettings, getSetting, setSetting, onSettingChange, installLifecycleFlush, flushAll, applyRecordingRetention, cleanupBackupTemp, now, log, trimLogs,
+  APP_VERSION, loadSettings, getSetting, setSetting, onSettingChange, installLifecycleFlush, flushAll, applyRecordingRetention, cleanupBackupTemp, now, log, trimLogs,
   requestPersist,
 } from './data/index.js';
 import { toast } from './ui/components/feedback.js';
@@ -51,7 +51,36 @@ function refreshTheme() {
   } catch { /* 저장소 차단 */ }
 }
 
+const UPDATE_KEY = 'recitation.updatedTo';
+
+/**
+ * 새 버전 적용: 서버의 version.json(서비스 워커·HTTP 캐시를 거치지 않음)과 지금 버전을 비교해 다르면
+ * 앱 캐시를 비우고 한 번 다시 불러온다. 서비스 워커는 저장된 파일로 먼저 응답하므로 이것이 없으면
+ * 새 배포가 다음 실행에야 반영된다. 같은 버전으로 두 번 다시 불러오지 않는다(오프라인·개발 서버면 건너뜀).
+ */
+async function checkForUpdate() {
+  try {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 5000);
+    const res = await fetch('./version.json', { cache: 'no-store', signal: ctl.signal }).finally(() => clearTimeout(timer));
+    if (!res.ok) return;
+    const { version } = await res.json();
+    if (!version || version === APP_VERSION || sessionStorage.getItem(UPDATE_KEY) === version) return;
+    sessionStorage.setItem(UPDATE_KEY, version);
+    for (const k of await caches.keys()) if (k.startsWith('recitation-')) await caches.delete(k);
+    location.reload();
+  } catch { /* 오프라인 등: 지금 버전으로 계속 */ }
+}
+
 async function main() {
+  checkForUpdate();
+  // 방금 새 버전으로 다시 불러왔으면 알린다.
+  try {
+    if (sessionStorage.getItem(UPDATE_KEY) === APP_VERSION) {
+      sessionStorage.removeItem(UPDATE_KEY);
+      setTimeout(() => toast(t('app.updated', { version: APP_VERSION })), 600);
+    }
+  } catch { /* 저장소 차단 */ }
   const root = /** @type {HTMLElement} */ (document.getElementById('app'));
   try {
     await loadSettings();

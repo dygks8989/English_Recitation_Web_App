@@ -21,6 +21,13 @@ function resolvePath(urlPath) {
 }
 
 createServer(async (req, res) => {
+  // 배포본의 version.json(tools/build-site.mjs가 만듦)을 개발 서버에서는 version.js로 바로 만든다.
+  if (req.url.split('?')[0] === '/version.json') {
+    const src = await readFile(join(ROOT, 'src/data/version.js'), 'utf8');
+    res.writeHead(200, { 'Content-Type': TYPES['.json'], 'Cache-Control': 'no-store' })
+      .end(JSON.stringify({ version: /APP_VERSION = '([^']+)'/.exec(src)?.[1] }));
+    return;
+  }
   let file = resolvePath(req.url === '/' ? '/index.html' : req.url);
   if (!file) { res.writeHead(403).end(); return; }
   try {
