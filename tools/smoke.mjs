@@ -2484,6 +2484,23 @@ try {
   console.log('Kokoro 14단어 합성(PC, 적재 포함/적재 후) ms:', kk.af_heart.ms, kk.bm_george.ms, '음성 길이 s:', kk.bm_george.sec.toFixed(1));
   await vItem('Kokoro Heart').scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${OUT}/42b-voice-kokoro.png` });
+  // VCE-007: 합성이 늦으면 "음성 합성 중… n%" 표시 → 끝나면 사라짐(처음 읽는 문장 = 캐시 없음)
+  await page.goto(base + `#/doc/${gid}`);
+  await page.locator('.reader .s').first().waitFor();
+  await page.locator('.reader .s').nth(0).click();
+  await selPlay();
+  const ttsWait = page.locator('.tts-wait:not([hidden])');
+  await ttsWait.waitFor({ timeout: 5000 });
+  await ttsWait.getByText(/음성 (합성 중|모델 불러오는 중)…/).waitFor();
+  await ttsWait.locator('.tts-wait-pct', { hasText: /^\d+%$/ }).waitFor({ timeout: 10000 });
+  await page.screenshot({ path: `${OUT}/42c-tts-wait.png` });
+  const pctA = Number((await ttsWait.locator('.tts-wait-pct').textContent()).replace('%', ''));
+  await page.waitForTimeout(700);
+  const pctB = Number(((await ttsWait.locator('.tts-wait-pct').textContent().catch(() => '100%')) || '100%').replace('%', ''));
+  if (!(pctB >= pctA)) fail(`VCE-007: 진행률이 줄어듦 ${pctA} → ${pctB}`);
+  await page.locator('.tts-wait').waitFor({ state: 'hidden', timeout: 60000 });
+  await page.locator('.selbar').getByRole('button', { name: '선택 해제' }).click();
+  console.log('합성 대기 표시: 진행률', pctA, '→', pctB);
 
   // ---------- S7 데이터 삭제(SRS-SEC-009) ----------
   const countAll = (names) => idb((db, ns) => new Promise((res) => {

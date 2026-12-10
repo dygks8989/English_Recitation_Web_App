@@ -21,6 +21,7 @@ export { createWebSpeechSTT, mapSpeechError } from './stt/webspeech.js';
 
 export { createPiperProvider, PIPER_ID, warmPiperEngine } from './tts/piper.js';
 export { cacheKey, normalizeText, textHash } from './tts/cache.js';
+export { beginTtsWait, currentTtsWait, onTtsWait, estimateFraction } from './tts/activity.js';
 export { buildAudioInventory, listAudioInventory, deleteAudio, audioUsage, audioKind } from './manage.js';
 
 export { getPronunciationProvider, pronProvider, registerPronProvider, createAzurePronProvider, AZURE_SECRET, quotaError } from './pron/provider.js';

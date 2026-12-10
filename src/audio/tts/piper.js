@@ -9,6 +9,7 @@
  */
 import { KeyedError } from '../../data/index.js';
 import { cacheKey, dbAudioCache } from './cache.js';
+import { beginTtsWait } from './activity.js';
 import { pcmToWav, wavDurationMs } from './wav.js';
 import { listInstalledModels, readModelFile } from '../models/manager.js';
 import { findModel } from '../models/catalog.js';
@@ -87,12 +88,19 @@ export function createPiperProvider(deps = {}) {
   const inflight = new Map();
   const stats = { synthCount: 0, lastMs: 0 };
 
-  function call(msg, transfer) {
+  /**
+   * 워커 요청.
+   * @param {any} msg
+   * @param {Transferable[]} [transfer]
+   * @param {(p: { done: number, total: number }) => void} [onProgress] 중간 진행 알림
+   */
+  function call(msg, transfer, onProgress) {
     if (!worker) {
       worker = createWorker();
       worker.onmessage = (e) => {
         const p = pending.get(e.data.id);
         if (!p) return;
+        if (e.data.progress) { p.onProgress?.(e.data.progress); return; } // 중간 진행(조각 단위)
         pending.delete(e.data.id);
         if (e.data.ok) p.resolve(e.data); else p.reject(new KeyedError('tts.piper.error', { cause: e.data.error }));
       };
@@ -104,18 +112,26 @@ export function createPiperProvider(deps = {}) {
     }
     const id = ++seq;
     return new Promise((resolve, reject) => {
-      pending.set(id, { resolve, reject });
+      pending.set(id, { resolve, reject, onProgress });
       worker.postMessage({ ...msg, id }, transfer || []);
     });
   }
 
+  let modelReady = false; // loadedId 모델 적재가 끝났는지(대기 표시 "모델 불러오는 중" 판단)
   function ensureModel(modelId) {
     if (loadedId === modelId && loadedModel) return loadedModel;
     loadedId = modelId;
-    loadedModel = readModel(modelId).then((m) => call({ type: 'load', modelId, onnx: m.onnx, config: m.config, voices: m.voices }).then(() => undefined));
-    loadedModel.catch(() => { if (loadedId === modelId) { loadedModel = null; loadedId = null; } });
-    return loadedModel;
+    modelReady = false;
+    const p = readModel(modelId).then((m) => call({ type: 'load', modelId, onnx: m.onnx, config: m.config, voices: m.voices }).then(() => undefined));
+    loadedModel = p;
+    p.then(() => { if (loadedModel === p) modelReady = true; }, () => { if (loadedId === modelId) { loadedModel = null; loadedId = null; } });
+    return p;
   }
+
+  /** 엔진별 글자당 합성 시간(ms, 최근 값의 이동 평균). 대기 표시의 예상 진행률에 쓴다. 기본값은 기준 기기 추정치. */
+  const msPerChar = { kokoro: 90, piper: 15 };
+  /** 진행 중 합성 작업의 대기 상태(같은 문장을 여러 곳에서 기다리면 모두에게 알린다). */
+  const jobInfo = new Map();
 
   /** 옵션에 맞는 설치 목소리: voiceId 일치 → 같은 억양. 없으면 null(브라우저 음성으로 대체, DEC-003). */
   function resolveModel(opt) {
@@ -127,21 +143,35 @@ export function createPiperProvider(deps = {}) {
    * 합성(캐시 우선).
    * @param {string} text
    * @param {import('./provider.js').SpeakOptions & { sentenceId?: string, documentId?: string }} opt
+   * @param {(patch: Partial<import('./activity.js').TtsJob>) => void} [watch] 대기 단계·진행 알림(재생을 기다리는 쪽)
    * @returns {Promise<Blob>}
    */
-  async function synthesize(text, opt) {
+  async function synthesize(text, opt, watch) {
     const model = resolveModel(opt);
     if (!model) throw new KeyedError('tts.piper.noModel');
     const rate = Number(opt.rate) || 1;
     const meta = { provider: PIPER_ID, voice: model.id, locale: model.locale, rate, format: FORMAT };
     const key = await cacheKey(text, meta);
-    if (inflight.has(key)) return inflight.get(key);
+    if (inflight.has(key)) {
+      // 미리 합성 중인 문장을 기다린다: 지금까지의 상태를 받고 이후 알림도 받는다.
+      const info = jobInfo.get(key);
+      if (watch && info) { info.watchers.add(watch); watch({ ...info.state }); }
+      return inflight.get(key);
+    }
+    const info = { state: {}, watchers: new Set(watch ? [watch] : []) };
+    const notify = (patch) => { Object.assign(info.state, patch); for (const w of info.watchers) w(patch); };
+    jobInfo.set(key, info);
+    const engine = model.engine === 'kokoro' ? 'kokoro' : 'piper';
     const job = (async () => {
       const hit = await cache.get(key).catch(() => null);
       if (hit) return hit;
+      if (!(loadedId === model.modelId && modelReady)) notify({ phase: 'load' });
       await ensureModel(model.modelId);
-      const r = await call({ type: 'synth', text, rate, voice: model.voice, lang: espeakLang(model.locale) });
+      notify({ phase: 'synth', startedAt: performance.now(), estimateMs: text.length * msPerChar[engine], chunkDone: 0, chunkTotal: 0 });
+      const r = await call({ type: 'synth', text, rate, voice: model.voice, lang: espeakLang(model.locale) }, undefined,
+        (p) => notify({ chunkDone: p.done, chunkTotal: p.total }));
       stats.synthCount++; stats.lastMs = r.ms;
+      if (text.length >= 20) msPerChar[engine] = Math.round(msPerChar[engine] * 0.5 + (r.ms / text.length) * 0.5);
       const wav = pcmToWav(r.pcm, r.sampleRate);
       const blob = new Blob([wav], { type: 'audio/wav' });
       await cache.put(key, blob, { ...meta, text, durationMs: wavDurationMs(wav), sentenceId: opt.sentenceId, documentId: opt.documentId })
@@ -149,7 +179,7 @@ export function createPiperProvider(deps = {}) {
       return blob;
     })();
     inflight.set(key, job);
-    try { return await job; } finally { inflight.delete(key); }
+    try { return await job; } finally { inflight.delete(key); jobInfo.delete(key); }
   }
 
   return {
@@ -189,7 +219,10 @@ export function createPiperProvider(deps = {}) {
       let settle;
       const cleanup = () => { if (audio) { audio.onended = null; audio.onerror = null; audio.pause(); } if (url) URL.revokeObjectURL(url); };
       const done = new Promise((resolve, reject) => { settle = { resolve, reject }; });
-      synthesize(text, opt).then((blob) => {
+      // 재생 전 합성 대기를 화면에 알린다(SRS-VCE-007: 짧은 대기는 표시하지 않음, 표시 판단은 화면 쪽).
+      const wait = beginTtsWait();
+      synthesize(text, opt, (patch) => wait.update(patch)).then((blob) => {
+        wait.end();
         if (canceled) return;
         url = URL.createObjectURL(blob);
         audio = createAudio(url);
@@ -197,10 +230,10 @@ export function createPiperProvider(deps = {}) {
         audio.onended = () => { cleanup(); settle.resolve(); };
         audio.onerror = () => { cleanup(); settle.reject(new KeyedError('tts.piper.error', { cause: 'audio' })); };
         if (!paused) audio.play().catch((err) => { if (!canceled && !paused) { cleanup(); settle.reject(err); } });
-      }, (err) => { if (!canceled) settle.reject(err); });
+      }, (err) => { wait.end(); if (!canceled) settle.reject(err); });
       return {
         done,
-        cancel: () => { canceled = true; cleanup(); settle.resolve(); },
+        cancel: () => { canceled = true; wait.end(); cleanup(); settle.resolve(); },
         pause: () => { paused = true; audio?.pause(); },
         resume: () => { paused = false; audio?.play().catch(() => {}); },
       };

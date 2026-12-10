@@ -113,13 +113,18 @@ function chunkPhonemes(ps, max = KOKORO_MAX - 10) {
   return out;
 }
 
-async function synthKokoro({ text, rate, voice, lang }) {
+async function synthKokoro({ id, text, rate, voice, lang }) {
   const { s, config, styles } = session;
   const style = styles[voice] || Object.values(styles)[0];
   if (!style) throw new Error('voice not loaded');
   const ps = kokoroPhonemes((await phonemize(text, lang || 'en-us')).phonemes || []);
   const parts = [];
-  for (const piece of chunkPhonemes(ps)) {
+  const pieces = chunkPhonemes(ps);
+  let done = 0;
+  for (const piece of pieces) {
+    // 긴 문장은 조각마다 진행을 알린다(화면의 "음성 합성 중 n%", 마지막 조각은 결과와 함께 끝난다)
+    if (pieces.length > 1 && done > 0) self.postMessage({ id, progress: { done, total: pieces.length } });
+    done++;
     const ids = [...piece].map((c) => config.vocab[c]).filter((x) => x != null);
     if (!ids.length) continue;
     const n = Math.min(ids.length, KOKORO_MAX - 1);
@@ -136,9 +141,9 @@ async function synthKokoro({ text, rate, voice, lang }) {
   return { pcm, sampleRate: config.sampleRate || 24000 };
 }
 
-async function synth({ text, rate, voice, lang }) {
+async function synth({ id, text, rate, voice, lang }) {
   if (!session) throw new Error('model not loaded');
-  if (session.config.engine === 'kokoro') return synthKokoro({ text, rate, voice, lang });
+  if (session.config.engine === 'kokoro') return synthKokoro({ id, text, rate, voice, lang });
   const { s, config } = session;
   const ids = (await phonemize(text, config.espeak?.voice || 'en-us')).phoneme_ids;
   const inf = config.inference || {};

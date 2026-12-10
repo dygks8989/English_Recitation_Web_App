@@ -9,7 +9,7 @@ const {
 } = require('docx');
 
 const SRC = __dirname;
-const OUT = path.join(SRC, '..', 'SRS_영어발음암송학습웹앱_v1.17.docx');
+const OUT = path.join(SRC, '..', 'SRS_영어발음암송학습웹앱_v1.18.docx');
 const FONT = '맑은 고딕';
 const DOC_TITLE = '영어 발음·암송 학습 웹 애플리케이션';
 
@@ -120,7 +120,7 @@ const LANDSCAPE_W = 16838 - 2 * 1134; // 14570
 
 function headerFooter() {
   return {
-    headers: { default: new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [run(`${DOC_TITLE} 소프트웨어 요구사항 명세서(SRS) v1.17`, { size: 16, color: '7F7F7F' })] })] }) },
+    headers: { default: new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [run(`${DOC_TITLE} 소프트웨어 요구사항 명세서(SRS) v1.18`, { size: 16, color: '7F7F7F' })] })] }) },
     footers: { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ children: ['- ', PageNumber.CURRENT, ' -'], font: FONT, size: 18 })] })] }) },
   };
 }
@@ -132,7 +132,7 @@ front.push(para(DOC_TITLE, { size: 40, bold: true, align: AlignmentType.CENTER, 
 front.push(para('소프트웨어 요구사항 명세서', { size: 48, bold: true, align: AlignmentType.CENTER, after: 120 }));
 front.push(para('(Software Requirements Specification, SRS)', { size: 24, align: AlignmentType.CENTER, after: 1600 }));
 front.push(table(['항목', '내용'], [
-  ['문서 버전', '1.17'],
+  ['문서 버전', '1.18'],
   ['작성일', '2026-12-07'],
   ['상위 문서', '시스템 요구사항 명세서(SSRS) v1.1'],
   ['문서 목적', 'SSRS 요구사항의 소프트웨어 수준 구체화, 정량적 합격 기준 정의 및 시험평가 기준 수립'],
@@ -155,6 +155,7 @@ front.push(table(['버전', '일자', '변경 내용', '작성'], [
   ['1.15', '2026-12-10', '기기 뒤로 가기로 시트·대화상자·선택 닫기(SYS-006), 장·절 단계별 글자 크기·문장 앞 들여쓰기(TXT-009), 목차 이동 시 제목을 맨 위로·페이지 모드 장·절 새 쪽(VWR-004), 선택 복사(VWR-005), 읽는 문장 글자 파랑 표시(AUD-012), 브라우저 TTS 간격 보정(AUD-003), 자동 진행 기본 꺼짐(LRN-007), 구 선택 최대 20단어(DIC-001/008), 문장 번역에 내 사전 미표시(DIC-009), 쓰기 암송 단서는 조건을 켤 때만·단어 맞춤 대조(WRT-001). 데이터 사전 Sentence.indent 추가', '개발팀'],
   ['1.16', '2026-12-10', '음성 목록을 공급자·억양 구분 없이 영어 음성 전체로(이름·성별·억양 나라·오프라인 여부 표시, 목록 변경 시 다시 표시, VCE-001~004), 미리 듣기 1회 누름 = 1회 재생·다시 누르면 정지(VCE-005), 호주 억양은 OS 음성으로 대체 충족(VCE-003), 기기 내 음성에 Kokoro-82M 다중 목소리 모델 추가·교차 출처 격리 시 멀티스레드 합성(ITF-016, DEC-003), 설정 음성 그룹 항목 정리(SYS-010). 학습 모드에 평가 탭(전체 쓰기·말하기 암송 평가, 지난 평가, STA-009)·복습 탭(자주 틀리는 문장 보기·듣기·말하기·쓰기, STA-011) 추가, 패키지 학습 시간·쓰기/말하기 암송율(STA-010), CNT-015 탭 구성. 데이터 사전 LearningHistory.package_id·eval_id·eval_kind(DB v13 package_id 색인)', '개발팀'],
   ['1.17', '2026-12-10', '번역 어댑터에 본인 무료 키 공급자(Microsoft Azure AI Translator F0, 월 200만 자) 추가: 브라우저 내장 번역기 → 본인 키 번역 → 키 없는 무료 번역 → 직역 순, 키 오류·한도 시 다음 공급자로(ITF-012), 월 사용량·한도(ITF-015, P-32), 무료 원칙 범위에 선택 번역 포함(DEC-002)', '개발팀'],
+  ['1.18', '2026-12-10', '음성 합성 대기 표시 추가(VCE-007): 기기 내 음성 합성이 0.3초 넘게 걸리면 단계·진행률(%)을 화면 위쪽에 표시', '개발팀'],
   ['1.14', '2026-12-10', '페이지 넘김 모드의 쪽 경계를 줄 단위로 정해 잘린 줄 제거, 책장 넘김 효과 추가(VWR-001)', '개발팀'],
   ['1.13', '2026-12-10', '장·절 자유 배치(임의 문장 앞·뒤 삽입, 선택 후 버튼·끌어 놓기 이동, 기울임 표시)와 문장 앞 간격(TXT-009), 문단 첫 줄 들여쓰기(VWR-010), 문장 하이라이트·메모 추가(VWR-012). 엔터티 SentenceNote 추가, Paragraph.cont·Sentence.gap_before 추가', '개발팀'],
   ['1.12', '2026-12-10', '구조 편집 선택 개선(떨어진 문장 선택 불가, 적용 후 자동 해제, 한 줄 아이콘 바: TXT-005), 뒤로 가기 기록 규칙(SYS-006)', '개발팀'],
