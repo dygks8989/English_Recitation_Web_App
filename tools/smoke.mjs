@@ -262,7 +262,8 @@ try {
   await page.locator('.reader .s').nth(0).click();
   await page.locator('.reader .s').nth(1).click();
   await page.locator('.selbar .sel-count', { hasText: /^2$/ }).waitFor();
-  await page.locator('.selbar').getByRole('button', { name: '암송 콘텐츠' }).click();
+  await page.locator('.selbar').getByRole('button', { name: '더보기' }).click();
+  await page.locator('.sel-menu').getByRole('menuitem', { name: '암송 콘텐츠' }).click();
   await dialog.getByText('선택한 2문장이 새 단계에 미리 채워져요').waitFor();
   await page.screenshot({ path: `${OUT}/07-mode-select.png` });
   await dialog.getByRole('button', { name: /^편집 모드/ }).click();
@@ -348,7 +349,8 @@ try {
   await page.locator('.reader .s').nth(0).click();
   await page.locator('.reader .s').nth(1).click();
   await page.locator('.selbar .sel-count', { hasText: /^2$/ }).waitFor();
-  await page.locator('.selbar').getByRole('button', { name: '암송 콘텐츠' }).click();
+  await page.locator('.selbar').getByRole('button', { name: '더보기' }).click();
+  await page.locator('.sel-menu').getByRole('menuitem', { name: '암송 콘텐츠' }).click();
   await dialog.getByRole('button', { name: /^편집 모드/ }).click();
   await page.getByRole('link', { name: /Gettysburg 전체/ }).click();
   await page.locator('#ed-name').waitFor();
@@ -734,8 +736,7 @@ try {
   await page.locator('.reader .s.hl-green').waitFor();
   if (!(await page.locator('.selbar').isHidden())) fail('VWR-012: 하이라이트 후 선택 해제');
   await famous.click();
-  await page.locator('.selbar').getByRole('button', { name: '하이라이트' }).click();
-  await page.locator('.selbar').getByRole('menuitem', { name: '메모' }).click();
+  await page.locator('.selbar').getByRole('button', { name: '메모', exact: true }).click();
   await page.locator('#note-text').fill('Lincoln was brief.');
   await page.getByRole('alertdialog').getByRole('button', { name: '저장' }).click();
   await page.locator('.note-mark').waitFor();

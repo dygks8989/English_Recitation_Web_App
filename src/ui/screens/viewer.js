@@ -112,7 +112,7 @@ export async function renderViewer(main, documentId, focusSid) {
     hlBtn,
     trBtn,
     selBtn('book', 'viewer.lookup', () => chooseWord(anchor ?? sortedSelection()[0])),
-    selBtn('recite', 'viewer.recitation', () => openEntry(), { disabled: !pkg }),
+    selBtn('note', 'viewer.note', () => editNote(sortedSelection()[0])),
     moreSelBtn);
   const status = h('span', { class: 'sub' });
 
@@ -280,8 +280,7 @@ export async function renderViewer(main, documentId, focusSid) {
     selMenu = h('div', { class: 'sel-menu palette', role: 'menu', 'aria-label': t('viewer.highlight') },
       h('div', { class: 'hl-swatches' }, HIGHLIGHT_COLORS.map((c) => h('button', { class: `hl-swatch hl-${c}`, role: 'menuitemradio', 'aria-checked': String(cur.size === 1 && cur.has(c)),
         'aria-label': t(`viewer.hl.${c}`), title: t(`viewer.hl.${c}`), onClick: () => done(c) }))),
-      h('button', { class: 'menu-item', role: 'menuitem', disabled: !idxs.some((i) => notes.get(sentences[i].id)?.color), onClick: () => done(null) }, icon('close', 20), t('viewer.highlightRemove')),
-      h('button', { class: 'menu-item', role: 'menuitem', onClick: () => { closeSelMore(); editNote(idxs[0]); } }, icon('note', 20), t('viewer.note')));
+      h('button', { class: 'menu-item', role: 'menuitem', disabled: !idxs.some((i) => notes.get(sentences[i].id)?.color), onClick: () => done(null) }, icon('close', 20), t('viewer.highlightRemove')));
     selbar.append(selMenu);
     hlBtn.setAttribute('aria-expanded', 'true');
     document.addEventListener('pointerdown', onMenuOutside, true);
@@ -332,6 +331,7 @@ export async function renderViewer(main, documentId, focusSid) {
       item('copy', 'common.copy', () => { copyText(idxs.map((k) => sentences[k].text).join(' ')); }),
       item('next', 'viewer.playFromHere', () => { const from = first; clearSelection(); playItems(sentences.map((_, k) => k).slice(from)); }),
       item('download', 'mp3.title', () => makeMp3(sortedSelection())),
+      item('recite', 'viewer.recitation', () => openEntry(), !pkg),
       item('range', 'viewer.fillRange', () => { selectRange(idxs[0], idxs.at(-1)); paint(); }, !gaps),
       item('edit', 'viewer.editStructure', () => { location.hash = `#/doc/${doc.id}/structure/${sentences[anchor ?? first].id}`; }));
     selbar.append(selMenu);
