@@ -37,6 +37,7 @@ export const DEFAULTS = Object.freeze({
   'learning.silenceStop': true, // 무음 자동 종료(SRS-SPK-003, P-16)
   'learning.silenceSec': 3, // 무음 지속 기준(초)
   'learning.sttProvider': 'webspeech', // 음성 인식 공급자(SRS-ITF-006)
+  'learning.sttReference': true, // 기기 내 인식에서 원문 참고(애매한 소리를 원문 단어 쪽으로, SRS-ITF-006)
   'learning.recordingRetention': 'keep', // 녹음 보존 정책 keep|result|days(SRS-STA-004)
   'learning.recordingDays': 30, // n일 후 삭제의 n(7~365)
   'learning.wordRetry': 3, // 단어 학습 오답 말미 재출제 횟수 0~3(SRS-WQZ-010)

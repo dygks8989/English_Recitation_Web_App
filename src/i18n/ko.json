@@ -1742,5 +1742,7 @@
   "app.version": "버전 {version}",
   "voiceModel.note.sttTiny": "빠름",
   "voiceModel.note.sttBase": "더 정확함(오류 약 13% 적음) · 인식 시간 약 2배 · 설치하면 이 모델을 씀",
-  "eval.micStarting": "마이크 준비 중… 녹음 화면이 나오면 말하세요"
+  "eval.micStarting": "마이크 준비 중… 녹음 화면이 나오면 말하세요",
+  "settings.sttReference": "원문 참고 인식(기기 내 인식)",
+  "settings.sttReferenceHint": "발음이 원문 단어와 비슷하면 원문 단어로 맞춰 인식해요. 분명히 다른 단어를 말하거나 빠뜨린 단어는 그대로 틀린 것으로 나와요."
 }

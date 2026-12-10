@@ -128,3 +128,48 @@ test('ITF-006: 기기 내 인식 전처리 — 앞뒤 무음 제거·긴 쉼에�
   assert.equal(r.text, '');
   assert.match(r.note, /^device: no speech/);
 });
+
+test('ITF-006: 원문 참고 인식 — 원문을 잇는 토큰만 가산점, 벗어나면 다음 단어에서 다시 맞춤', async () => {
+  const { indexPieces, createReferenceBias, normPiece } = await import('../src/audio/stt/engine/bias.js');
+  const pieces = ['<s>', '</s>', '▁four', '▁score', '▁and', '▁seven', '▁sev', 'en', '▁years', '▁ears', ',', '▁for', '<0xE2>', '▁ago'];
+  const id = (p) => pieces.indexOf(p);
+  assert.equal(normPiece('<0xE2>'), '');
+  assert.equal(normPiece('▁Four,'), ' four');
+  const idx = indexPieces(pieces);
+  const b = createReferenceBias(idx, { text: 'Four score, and seven years ago.', weight: 4 });
+  const has = (p) => b.boosted().has(id(p));
+  assert.ok(has('▁four') && !has('▁for') && !has('▁score'), '맨 앞은 원문 첫 단어');
+  b.push(id('▁four')); b.push(id(','));
+  assert.ok(has('▁score') && !has('▁and'), '문장부호는 건너뛰고 다음 단어');
+  b.push(id('▁score')); b.push(id('▁and'));
+  assert.ok(has('▁seven') && has('▁sev'), '단어 전체·앞 조각 모두');
+  b.push(id('▁sev'));
+  assert.ok(has('en') && !has('▁years'), '단어 중간이면 나머지 조각');
+  b.push(id('en'));
+  assert.ok(has('▁years') && !has('▁ears'));
+  b.push(id('▁ears')); // 원문과 다르게 인식됨
+  assert.equal(b.boosted().size, 0, '원문에서 벗어나면 가산점 없음');
+  b.push(id('▁ago'));
+  assert.equal(b.boosted().size, 0, '원문 끝');
+  // 앞 구간의 결과(prefix) 뒤에서 이어 간다
+  const c = createReferenceBias(idx, { text: 'four score and seven years ago', prefix: 'Four score and', weight: 4 });
+  assert.ok(c.boosted().has(id('▁seven')) && !c.boosted().has(id('▁four')));
+});
+
+test('ITF-006: 원문 참고 인식 — 공급자가 구간마다 원문·앞 구간 결과를 워커에 넘긴다', async () => {
+  const sent = [];
+  const createWorker = () => {
+    const w = { postMessage(msg) { if (msg.type === 'recognize') sent.push(msg.bias); setTimeout(() => w.onmessage({ data: msg.type === 'recognize' ? { id: msg.id, ok: true, text: `part${sent.length}`, ms: 1 } : { id: msg.id, ok: true } }), 0); }, terminate() {} };
+    return w;
+  };
+  const noise = (sec) => new Float32Array(sec * 16000).map(() => (Math.random() * 2 - 1) * 0.003);
+  const cat = (...a) => { const o = new Float32Array(a.reduce((n, x) => n + x.length, 0)); let k = 0; for (const x of a) { o.set(x, k); k += x.length; } return o; };
+  const p = createDeviceSTT({ ...deps([]), createWorker, decode: async () => cat(tone(1), noise(2), tone(1)) });
+  await p.refresh();
+  const r = await p.recognize(new Blob([]), { reference: 'Four score and seven' });
+  assert.equal(r.text, 'part1 part2');
+  assert.deepEqual(sent.map((b) => [b.text, b.prefix, b.weight > 0]), [['Four score and seven', '', true], ['Four score and seven', 'part1', true]]);
+  sent.length = 0;
+  await p.recognize(new Blob([]));
+  assert.deepEqual(sent, [undefined, undefined], '원문이 없으면 가산점 없음');
+});

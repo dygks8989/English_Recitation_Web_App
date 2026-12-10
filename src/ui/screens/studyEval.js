@@ -279,7 +279,11 @@ export function mountEval(p) {
     let result;
     try {
       if (sttSession) { const s = sttSession; sttSession = null; result = await s.stop(); }
-      else if (provider?.mode === 'file' && lastBlob) result = await provider.recognize(lastBlob, { locale: getSetting('voice.locale') });
+      else if (provider?.mode === 'file' && lastBlob) {
+        // 원문 참고 인식(설정): 소리가 애매한 단어는 원문 단어 쪽으로 맞춘다(분명히 다르게 말한 단어는 그대로).
+        const reference = getSetting('learning.sttReference') ? session.targets.map((x) => x.text).join(' ') : undefined;
+        result = await provider.recognize(lastBlob, { locale: getSetting('voice.locale'), reference });
+      }
       else throw Object.assign(new Error('no stt'), { key: 'error.stt.failed' });
     } catch (err) {
       if (disposed) return;

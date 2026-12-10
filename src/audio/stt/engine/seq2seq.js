@@ -2,14 +2,15 @@
  * 인코더-디코더 음성 인식 모델의 탐욕(greedy) 디코딩. Optimum이 내보낸 merged 디코더(past_key_values.*, use_cache_branch)를 쓴다.
  * 처리 로직: 인코더 1회 → 첫 단계는 시작 토큰 전체와 길이 0인 past를 넣고(use_cache_branch=false),
  * 이후에는 마지막 토큰 하나와 직전 present.*를 past로 넣는다. 인코더 쪽 past(cross-attention)는 첫 단계 값을 계속 쓴다.
- * 로짓 최댓값 토큰을 고르고(금지 토큰 제외) 종료 토큰 또는 최대 길이에서 멈춘다.
+ * 로짓 최댓값 토큰을 고르고(금지 토큰 제외, 원문 참고 시 원문을 잇는 토큰에 가산점) 종료 토큰 또는 최대 길이에서 멈춘다.
  */
 
 /**
  * @param {any} ort onnxruntime-web 모듈
  * @param {{ encoder: any, decoder: any }} sessions
  * @param {{ encoderInput: string, input: Float32Array, dims: number[], start: number[], eos: number, maxTokens: number,
- *           suppress?: number[], beginSuppress?: number[] }} o
+ *           suppress?: number[], beginSuppress?: number[],
+ *           bias?: { weight: number, push: (id: number) => void, boosted: () => Set<number> } }} o 원문 참고 가산점(bias.js)
  * @returns {Promise<number[]>} 생성 토큰(시작 토큰 제외)
  */
 export async function greedyDecode(ort, { encoder, decoder }, o) {
@@ -40,9 +41,10 @@ export async function greedyDecode(ort, { encoder, decoder }, o) {
     const V = logits.dims[2];
     const off = (logits.dims[1] - 1) * V;
     let best = -1, bestV = -Infinity;
+    const boost = o.bias ? o.bias.boosted() : null;
     for (let i = 0; i < V; i++) {
       if (suppress.has(i) || (step === 0 && o.beginSuppress?.includes(i))) continue;
-      const v = logits.data[off + i];
+      const v = logits.data[off + i] + (boost?.has(i) ? o.bias.weight : 0);
       if (v > bestV) { bestV = v; best = i; }
     }
     const next = {};
@@ -53,6 +55,7 @@ export async function greedyDecode(ort, { encoder, decoder }, o) {
     past = next;
     if (best === o.eos) break;
     out.push(best);
+    o.bias?.push(best);
     ids = [best];
   }
   return out;

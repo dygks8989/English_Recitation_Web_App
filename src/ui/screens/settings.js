@@ -115,6 +115,7 @@ export async function renderSettings(main, focus, again = false) {
         : h('p', { class: 'note' }, t('settings.sttNone')),
       getSTTProvider(getSetting('learning.sttProvider'))?.external ? h('span', { class: 'small muted' }, t('stt.externalNote')) : null,
       sttList.some((x) => !x.isAvailable()) ? h('span', { class: 'small muted' }, t('settings.sttDeviceNone')) : null),
+    toggle('learning.sttReference', 'settings.sttReference', t('settings.sttReferenceHint')),
     toggle('learning.ignoreFillers', 'settings.ignoreFillers'),
     h('div', { class: 'field' }, h('label', { for: 'set-maxrec', class: 'row' }, t('settings.maxRecord'), h('span', { class: 'spacer' }), maxOut),
       h('input', { id: 'set-maxrec', type: 'range', min: 10, max: 300, step: 10, value: maxRec, style: 'accent-color: var(--accent)',

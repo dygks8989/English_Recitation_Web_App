@@ -13,9 +13,16 @@ import { createRecorder } from '../recorder.js';
 
 export const DEVICE_STT_ID = 'device';
 
+/**
+ * 원문 참고 인식의 로짓 가산점(engine/bias.js). LibriSpeech 표본 73문장(Moonshine tiny) 실측:
+ * 가산점 0/2/3/4/5/8 → WER 10.0/6.2/4.9/2.9/2.1/1.7%. 원문을 바꿔 넣었을 때 실제로 말하지 않은 원문 단어가 나온 경우
+ * (철자 비슷한 단어 45건·무관한 단어 73건·말하지 않은 단어 끼워 넣기 73건)는 5까지 0건, 8에서 7·0·3건 → 여유를 두고 4.
+ */
+export const STT_BIAS_WEIGHT = 4;
+
 /** 인식 엔진 파일(같은 출처). 모델 설치 직후 미리 받아 서비스 워커에 캐시한다(오프라인 대비). */
 export const STT_ENGINE_FILES = ['src/audio/stt/sttWorker.js', 'src/audio/stt/engine/seq2seq.js', 'src/audio/stt/engine/tokenizer.js',
-  'src/audio/stt/engine/whisperMel.js', 'vendor/onnxruntime-web/ort.wasm.min.mjs', 'vendor/onnxruntime-web/ort-wasm-simd-threaded.mjs',
+  'src/audio/stt/engine/whisperMel.js', 'src/audio/stt/engine/bias.js', 'vendor/onnxruntime-web/ort.wasm.min.mjs', 'vendor/onnxruntime-web/ort-wasm-simd-threaded.mjs',
   'vendor/onnxruntime-web/ort-wasm-simd-threaded.wasm'];
 
 /** 엔진 파일 미리 받기. */
@@ -128,7 +135,7 @@ export function createDeviceSTT(deps = {}) {
      * live 방식만 받는 화면(퀴즈 다음 문장 잇기)용: 녹음을 시작하고 stop()에서 녹음을 인식한다.
      * @returns {import('./provider.js').STTSession}
      */
-    listen() {
+    listen(opt = {}) {
       const rec = (deps.createRecorder || createRecorder)();
       const started = rec.start({ maxMs: 120000 });
       started.catch(() => {});
@@ -138,13 +145,17 @@ export function createDeviceSTT(deps = {}) {
           const blob = await rec.stop();
           rec.release?.();
           if (!blob) throw new KeyedError('error.stt.deviceFailed');
-          return this.recognize(blob);
+          return this.recognize(blob, { reference: opt.reference });
         },
         abort: () => { started.then(() => rec.stop()).catch(() => {}).finally(() => rec.release?.()); },
       };
     },
 
-    async recognize(blob) {
+    /**
+     * @param {Blob} blob 녹음
+     * @param {{ locale?: string, reference?: string }} [opt] reference = 원문(주면 원문 참고 인식)
+     */
+    async recognize(blob, opt = {}) {
       const model = installed[0];
       if (!model) throw new KeyedError('error.stt.deviceFailed');
       let timer;
@@ -159,7 +170,8 @@ export function createDeviceSTT(deps = {}) {
           const texts = [];
           let ms = 0;
           for (const seg of segs) {
-            const r = await call({ type: 'recognize', pcm: seg });
+            const bias = opt.reference ? { text: opt.reference, prefix: texts.join(' '), weight: STT_BIAS_WEIGHT } : undefined;
+            const r = await call({ type: 'recognize', pcm: seg, bias });
             ms += r.ms;
             if (r.text.trim()) texts.push(r.text.trim());
           }

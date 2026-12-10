@@ -91,7 +91,10 @@ export async function renderWeakStudy(main, contentId) {
     try {
       const provider = getSTTProvider(getSetting('learning.sttProvider'));
       if (sttSession) { const s = sttSession; sttSession = null; text = (await s.stop()).text; }
-      else if (provider?.mode === 'file' && blob) text = (await provider.recognize(blob, { locale: getSetting('voice.locale') })).text;
+      else if (provider?.mode === 'file' && blob) {
+        const reference = getSetting('learning.sttReference') ? drill.word : undefined;
+        text = (await provider.recognize(blob, { locale: getSetting('voice.locale'), reference })).text;
+      }
     } catch { text = ''; }
     if (disposed || !drill) return;
     drill.rec = 'idle';

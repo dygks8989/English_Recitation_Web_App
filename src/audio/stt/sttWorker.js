@@ -5,11 +5,13 @@
  * seq2seq.js 탐욕 디코딩 → tokenizer.js로 텍스트를 만든다. 같은 출처 vendor/와 OPFS 모델만 쓰므로 외부 요청이 없다.
  *
  * 메시지: { type:'load', id, modelId, encoder: Blob, decoder: Blob, tokenizer: Blob, engine } → { id, ok }
- *        { type:'recognize', id, pcm: Float32Array } → { id, ok, text, ms }
+ *        { type:'recognize', id, pcm: Float32Array, bias?: { text, prefix, weight } } → { id, ok, text, ms }
+ *        bias = 원문 참고 인식(engine/bias.js): 원문을 잇는 토큰에 로짓 가산점
  */
 import { greedyDecode } from './engine/seq2seq.js';
 import { createTokenDecoder } from './engine/tokenizer.js';
 import { whisperFeatures } from './engine/whisperMel.js';
+import { indexPieces, createReferenceBias } from './engine/bias.js';
 
 const VENDOR = new URL('../../../vendor/', import.meta.url).href;
 let ort = null;
@@ -33,17 +35,22 @@ async function load(msg) {
   };
   const engine = msg.engine;
   const prev = model;
-  model = { modelId: msg.modelId, sessions, engine, decode: createTokenDecoder(JSON.parse(tok), engine.tokenizer) };
+  const json = JSON.parse(tok);
+  const pieces = [];
+  for (const [p, id] of Object.entries(json.model.vocab)) pieces[id] = p;
+  for (const a of json.added_tokens || []) pieces[a.id] = a.special ? '' : a.content;
+  model = { modelId: msg.modelId, sessions, engine, decode: createTokenDecoder(json, engine.tokenizer), pieces: indexPieces(pieces) };
   prev?.sessions.encoder.release?.();
   prev?.sessions.decoder.release?.();
 }
 
-async function recognize({ pcm }) {
+async function recognize({ pcm, bias }) {
   if (!model) throw new Error('model not loaded');
   const e = model.engine;
   const sec = pcm.length / 16000;
   const maxTokens = Math.min(e.maxTokens, Math.ceil(sec * e.tokensPerSec) + 10);
-  const common = { start: e.start, eos: e.eos, maxTokens, suppress: e.suppress, beginSuppress: e.beginSuppress };
+  const common = { start: e.start, eos: e.eos, maxTokens, suppress: e.suppress, beginSuppress: e.beginSuppress,
+    bias: bias?.text && bias.weight > 0 ? createReferenceBias(model.pieces, bias) : undefined };
   const ids = e.kind === 'whisper'
     ? await greedyDecode(ort, model.sessions, { ...common, encoderInput: 'input_features', input: whisperFeatures(pcm), dims: [1, 80, 3000] })
     : await greedyDecode(ort, model.sessions, { ...common, encoderInput: 'input_values', input: pcm, dims: [1, pcm.length] });
