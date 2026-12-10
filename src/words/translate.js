@@ -4,12 +4,14 @@
  * 공급자(무료 원칙, DEC-002):
  * - browser: 브라우저 내장 번역기(Chrome Translator API). 기기 안에서 번역(외부 전송 없음, 오프라인), 키·비용 없음.
  *   브라우저가 지원하지 않으면(unavailable) 건너뛴다. 언어 모델을 처음 내려받는 동안은 기다리지 않고 다음 공급자로 넘긴다.
+ * - azure: Microsoft Azure AI Translator(본인 무료 F0 키, 월 200만 자, CORS 지원). 키를 등록했을 때만 쓰고, 앱 내부 월 한도를
+ *   넘기 전에 멈춘다(무료 등급은 한도에서 끊길 뿐 과금되지 않는다). 키는 요청 헤더에만 붙인다(SEC-001).
  * - mymemory: MyMemory 번역 API(https://mymemory.translated.net, CORS 지원, 키 불필요, 익명 하루 5,000자).
  *   요청당 500바이트 한도라 긴 문장은 절·구두점 경계로 나눠 보내고 이어 붙인다.
  *
  * 서비스 처리 로직:
  * 1. 텍스트마다 캐시(30일)를 먼저 본다. 모두 적중하면 외부 호출 0회.
- * 2. 캐시에 없는 텍스트를 등록 순서대로 공급자에 보낸다. 공급자가 실패(지원 안 함·네트워크·한도)하면 다음 공급자로.
+ * 2. 캐시에 없는 텍스트를 등록 순서대로(브라우저 → Azure(키 있을 때) → MyMemory) 공급자에 보낸다. 공급자가 실패(지원 안 함·네트워크·한도)하면 다음 공급자로.
  *    외부 공급자(online)는 보내기 직전 allowOnline(외부 전송 동의, SRS-SEC-003)이 true일 때만 쓴다.
  * 3. 모든 공급자가 실패하면 null(호출한 쪽이 단어별 직역으로 대체하거나 안내). 한도 초과만 있었으면 error = 'quota'.
  */
@@ -25,9 +27,15 @@ export const TRANSLATE_TIMEOUT_MS = 8000;
 /** 한 번에 번역하는 최대 문장 수(뷰어 문장 번역). */
 export const TRANSLATE_MAX_TEXTS = 20;
 
-/** 번역 실패. code: unsupported(지원 안 함)·quota(한도)·network·timeout·server. */
+/** Azure Translator 무료 등급(F0) 월 한도(글자)와 요청당 한도(글자, 공식 50,000자보다 여유 있게). */
+export const AZURE_TRANSLATOR_MONTHLY_CHARS = 2_000_000;
+export const AZURE_TRANSLATOR_MAX_CHARS = 40_000;
+/** Azure Translator 공급자 ID(사용량·로그·출처 표시). */
+export const AZURE_TRANSLATOR_ID = 'azure';
+
+/** 번역 실패. code: unsupported(지원 안 함)·quota(한도)·auth(키·지역 오류)·network·timeout·server. */
 export class TranslateError extends Error {
-  /** @param {'unsupported'|'quota'|'network'|'timeout'|'server'} code */
+  /** @param {'unsupported'|'quota'|'auth'|'network'|'timeout'|'server'} code */
   constructor(code, cause) { super(`translate ${code}`); this.code = code; this.cause = cause; }
 }
 
@@ -159,6 +167,94 @@ export function createMyMemoryTranslator(opt = {}) {
 }
 
 /**
+ * Azure Translator 응답 → 번역문 배열. 형식: [{ translations: [{ text, to }] }, ...].
+ * @param {any} json
+ * @param {number} n 보낸 텍스트 수
+ * @returns {string[]}
+ */
+export function parseAzureTranslation(json, n) {
+  if (!Array.isArray(json) || json.length !== n) throw new TranslateError('server', 'shape');
+  return json.map((r) => String(r?.translations?.[0]?.text || '').trim());
+}
+
+/**
+ * Azure Translator HTTP 상태 → 오류 코드. 401 = 키 오류, 403 = 무료 한도 소진(403001 등)·권한, 429 = 요청 과다·한도.
+ * @param {number} status
+ */
+export const azureTranslatorError = (status) => (status === 401 ? 'auth' : status === 403 || status === 429 ? 'quota' : 'server');
+
+/**
+ * Azure AI Translator 어댑터(본인 키). 처리 로직:
+ * 1. prepare()로 키 등록 여부·지역을 읽는다(키 평문은 읽지 않음). 키가 없으면 isAvailable() = false → 다음 공급자.
+ * 2. 이번 달 사용량 + 보낼 글자 수가 앱 내부 월 한도를 넘으면 보내지 않는다(quota).
+ * 3. 요청 직전에만 키를 복호화해 api.cognitive.microsofttranslator.com에 한 번에 보낸다(지역이 global이 아니면 지역 헤더).
+ * 4. 200이면 글자 수를 월 사용량에 더한다. 401이면 키 오류 상태를 기억해 설정 화면이 안내한다.
+ * @param {{ fetchImpl?: typeof fetch, enabled?: () => boolean,
+ *   info: () => Promise<{ region?: string, last4?: string } | null>, readKey: () => Promise<string | null>,
+ *   usage: { get: () => Promise<number>, add: (chars: number) => Promise<any> }, limit?: () => number,
+ *   onCall?: (call: { provider: string, ms: number, status: number|string, chars: number }) => void, now?: () => number }} opt
+ */
+export function createAzureTranslator(opt) {
+  const now = opt.now || Date.now;
+  const limit = opt.limit || (() => AZURE_TRANSLATOR_MONTHLY_CHARS);
+  const state = { configured: false, region: '', last4: '', authError: false, loaded: false };
+  return {
+    id: AZURE_TRANSLATOR_ID,
+    labelKey: 'translate.provider.azure',
+    online: true,
+    state,
+    /**
+     * 키 등록 정보를 읽는다(처음 한 번, force면 다시). 키를 바꿨으면 resetError로 키 오류 표시를 지운다.
+     * @param {{ force?: boolean, resetError?: boolean }} [o]
+     */
+    async prepare(o = {}) {
+      if (state.loaded && !o.force) return state;
+      const i = await opt.info().catch(() => null);
+      Object.assign(state, { configured: !!i, region: i?.region || '', last4: i?.last4 || '', loaded: true });
+      if (o.resetError) state.authError = false;
+      return state;
+    },
+    isAvailable: () => state.configured && (opt.enabled?.() ?? true) && globalThis.navigator?.onLine !== false,
+    async translate(texts, { from = 'en', to = 'ko', signal } = {}) {
+      const chars = texts.reduce((n, s) => n + s.length, 0);
+      if (chars > AZURE_TRANSLATOR_MAX_CHARS) throw new TranslateError('unsupported', 'tooLong');
+      const used = await opt.usage.get().catch(() => 0);
+      if (used + chars > limit()) throw new TranslateError('quota');
+      const key = await opt.readKey();
+      if (!key) { state.configured = false; throw new TranslateError('auth'); }
+      const headers = { 'Ocp-Apim-Subscription-Key': key, 'Content-Type': 'application/json; charset=UTF-8' };
+      if (state.region && state.region !== 'global') headers['Ocp-Apim-Subscription-Region'] = state.region;
+      const url = `https://api.cognitive.microsofttranslator.com/translate?api-version=3.0&from=${from}&to=${to}`;
+      const t0 = now();
+      let status = 'error';
+      try {
+        const res = await fetchWithTimeout(url, {
+          signal, fetchImpl: opt.fetchImpl, timeoutMs: TRANSLATE_TIMEOUT_MS,
+          init: { method: 'POST', headers, body: JSON.stringify(texts.map((Text) => ({ Text }))) },
+        });
+        status = res.status;
+        if (!res.ok) throw new TranslateError(/** @type {any} */ (azureTranslatorError(res.status)), res.status);
+        const json = await res.json().catch(() => { throw new TranslateError('server', 'json'); });
+        const out = parseAzureTranslation(json, texts.length);
+        state.authError = false;
+        await opt.usage.add(chars).catch(() => {});
+        return out;
+      } catch (err) {
+        // fetchWithTimeout는 404 외 오류 상태를 DictError('server', 상태)로 던진다 → 상태별 코드로 바꾼다.
+        if (!(err instanceof TranslateError) && err?.code) {
+          status = err.code === 'server' ? err.cause : err.code;
+          err = new TranslateError(/** @type {any} */ (typeof status === 'number' ? azureTranslatorError(status) : err.code), err.cause);
+        }
+        if (err?.code === 'auth') state.authError = true;
+        throw err;
+      } finally {
+        opt.onCall?.({ provider: AZURE_TRANSLATOR_ID, ms: now() - t0, status, chars });
+      }
+    },
+  };
+}
+
+/**
  * 브라우저 내장 번역기 어댑터(Chrome Translator API: `Translator.availability/create`, 기기 안 번역).
  * @param {{ api?: any, waitMs?: number }} [opt] api: 시험용 Translator 대역
  * @returns {import('./provider.js').TranslationProvider}
@@ -237,6 +333,7 @@ export function createTranslationService(deps) {
     if (!missing.length) return { texts: out, provider };
     let quota = false;
     for (const p of deps.providers()) {
+      await p.prepare?.().catch(() => {});
       if (!p.isAvailable()) continue;
       if (p.online && deps.allowOnline && !(await deps.allowOnline(p))) continue;
       try {

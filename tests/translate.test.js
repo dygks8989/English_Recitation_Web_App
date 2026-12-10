@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createTranslationService, createBrowserTranslator, createMyMemoryTranslator, createDailyMeter, parseMyMemory, splitForLimit,
-  decodeEntities, TranslateError, MYMEMORY_DAILY_CHARS,
+  decodeEntities, TranslateError, MYMEMORY_DAILY_CHARS, createAzureTranslator, parseAzureTranslation, azureTranslatorError,
+  AZURE_TRANSLATOR_MONTHLY_CHARS,
 } from '../src/words/translate.js';
 
 const memStore = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)) }; };
@@ -88,4 +89,88 @@ test('번역 서비스: 공급자 순서·대체, 캐시 적중 시 호출 0회,
   assert.deepEqual(await createTranslationService({ providers: () => [online], allowOnline: async () => false }).translateDetailed(['x']), { texts: null, error: 'unavailable' });
   assert.equal(sent, 0);
   assert.deepEqual((await createTranslationService({ providers: () => [online], allowOnline: async () => true }).translateDetailed(['x'])).texts, ['x']);
+});
+
+/** Azure 어댑터 시험 대역: 요청 기록·사용량·키 정보. */
+function azureRig(respond, { info = { region: 'koreacentral', last4: 'abcd' }, used = 0 } = {}) {
+  const reqs = [], calls = [];
+  const usage = { n: used, get: async () => usage.n, add: async (c) => { usage.n += c; } };
+  const p = createAzureTranslator({
+    fetchImpl: async (url, init) => { reqs.push({ url, init }); return respond(url, init); },
+    info: async () => info, readKey: async () => 'SECRETKEY1234567890ABCD', usage, onCall: (c) => calls.push(c),
+  });
+  return { p, reqs, calls, usage };
+}
+
+test('Azure 번역 응답 변환·오류 코드', () => {
+  assert.deepEqual(parseAzureTranslation([{ translations: [{ text: ' 안녕 ', to: 'ko' }] }, { translations: [{ text: '세계' }] }], 2), ['안녕', '세계']);
+  assert.throws(() => parseAzureTranslation([{ translations: [] }], 2), (e) => e.code === 'server');
+  assert.equal(azureTranslatorError(401), 'auth');
+  assert.equal(azureTranslatorError(403), 'quota');
+  assert.equal(azureTranslatorError(429), 'quota');
+  assert.equal(azureTranslatorError(500), 'server');
+});
+
+test('Azure 번역 어댑터: 키 없으면 쓰지 않음, 요청 형식(키·지역 헤더·본문), 사용량, 월 한도, 키 오류', async () => {
+  // 키 없음 → prepare 후에도 사용 불가
+  const none = azureRig(() => json([]), { info: null });
+  await none.p.prepare();
+  assert.equal(none.p.isAvailable(), false);
+
+  const ok = azureRig((url, init) => json(JSON.parse(init.body).map((x) => ({ translations: [{ text: `번역:${x.Text}` }] }))));
+  assert.equal(ok.p.isAvailable(), false); // 읽기 전
+  await ok.p.prepare();
+  assert.equal(ok.p.isAvailable(), true);
+  assert.deepEqual(await ok.p.translate(['Hello', 'World']), ['번역:Hello', '번역:World']);
+  const r = ok.reqs[0];
+  assert.equal(r.url, 'https://api.cognitive.microsofttranslator.com/translate?api-version=3.0&from=en&to=ko');
+  assert.equal(r.init.method, 'POST');
+  assert.equal(r.init.headers['Ocp-Apim-Subscription-Key'], 'SECRETKEY1234567890ABCD');
+  assert.equal(r.init.headers['Ocp-Apim-Subscription-Region'], 'koreacentral');
+  assert.deepEqual(JSON.parse(r.init.body), [{ Text: 'Hello' }, { Text: 'World' }]);
+  assert.equal(ok.usage.n, 10);
+  assert.deepEqual(ok.calls.map((c) => [c.provider, c.status, c.chars]), [['azure', 200, 10]]);
+  assert.ok(!JSON.stringify(ok.calls).includes('SECRETKEY')); // 호출 기록에 키 없음
+
+  // global 리소스는 지역 헤더를 보내지 않는다
+  const glob = azureRig((url, init) => json([{ translations: [{ text: 'x' }] }]), { info: { region: 'global', last4: 'abcd' } });
+  await glob.p.prepare();
+  await glob.p.translate(['a']);
+  assert.equal('Ocp-Apim-Subscription-Region' in glob.reqs[0].init.headers, false);
+
+  // 월 한도: 보내기 전에 막는다(요청 0건)
+  const full = azureRig(() => json([]), { used: AZURE_TRANSLATOR_MONTHLY_CHARS - 3 });
+  await full.p.prepare();
+  await assert.rejects(full.p.translate(['Hello']), (e) => e.code === 'quota');
+  assert.equal(full.reqs.length, 0);
+
+  // 401 → auth, 상태 기억(설정 안내), 키를 바꾸면 지운다. 403 → quota
+  const bad = azureRig(() => json({ error: { code: 401000 } }, 401));
+  await bad.p.prepare();
+  await assert.rejects(bad.p.translate(['Hi']), (e) => e.code === 'auth');
+  assert.equal(bad.p.state.authError, true);
+  assert.equal(bad.usage.n, 0);
+  await bad.p.prepare({ force: true });
+  assert.equal(bad.p.state.authError, true);
+  await bad.p.prepare({ force: true, resetError: true });
+  assert.equal(bad.p.state.authError, false);
+  const q = azureRig(() => json({ error: { code: 403001 } }, 403));
+  await q.p.prepare();
+  await assert.rejects(q.p.translate(['Hi']), (e) => e.code === 'quota');
+});
+
+test('번역 서비스: 브라우저 → Azure(키 있을 때) → MyMemory 순, Azure 실패 시 MyMemory로', async () => {
+  const browser = { id: 'browser', isAvailable: () => false, translate: async () => { throw new Error('no'); } };
+  const mm = { id: 'mymemory', online: true, isAvailable: () => true, translate: async (xs) => xs.map((x) => `MM:${x}`) };
+  const az = azureRig((url, init) => json(JSON.parse(init.body).map((x) => ({ translations: [{ text: `AZ:${x.Text}` }] }))));
+  // prepare는 서비스가 부른다(처음 번역 직전)
+  const svc = createTranslationService({ providers: () => [browser, az.p, mm], allowOnline: async () => true });
+  assert.deepEqual(await svc.translateDetailed(['one']), { texts: ['AZ:one'], provider: 'azure' });
+  const bad = azureRig(() => json({}, 401));
+  const svc2 = createTranslationService({ providers: () => [browser, bad.p, mm], allowOnline: async () => true });
+  assert.deepEqual(await svc2.translateDetailed(['two']), { texts: ['MM:two'], provider: 'mymemory' });
+  const noKey = azureRig(() => json([]), { info: null });
+  const svc3 = createTranslationService({ providers: () => [browser, noKey.p, mm], allowOnline: async () => true });
+  assert.deepEqual(await svc3.translateDetailed(['three']), { texts: ['MM:three'], provider: 'mymemory' });
+  assert.equal(noKey.reqs.length, 0);
 });

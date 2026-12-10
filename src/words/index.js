@@ -2,7 +2,7 @@
  * words 모듈 공개 인터페이스: 사전·숙어 검색(SRS-DIC), 단어장(SRS-WBK), 단어 학습(SRS-WQZ).
  * 다른 모듈은 이 파일만 import한다(SRS-SYS-009).
  */
-import { STORES, transaction, promisify, get, put, getSetting, addApiUsage, log } from '../data/index.js';
+import { STORES, transaction, promisify, get, put, getSetting, addApiUsage, getApiUsage, log, secretInfo, readSecret } from '../data/index.js';
 import { DictData } from './data.js';
 import { createBundledDictionary } from './bundled.js';
 import { createFreeDictionary } from './freeDictionary.js';
@@ -10,13 +10,17 @@ import { createDictionaryService } from './lookup.js';
 import { lemmaCandidates } from './lemma.js';
 import { registerDictionaryProvider, getDictionaryProvider, registerTranslationProvider, listTranslationProviders } from './provider.js';
 import { findUserEntries, termsInText } from './userDict.js';
-import { createBrowserTranslator, createMyMemoryTranslator, createTranslationService } from './translate.js';
+import { createBrowserTranslator, createAzureTranslator, createMyMemoryTranslator, createTranslationService, AZURE_TRANSLATOR_ID } from './translate.js';
 
 export { wordTokens, normalizeWord, lemmaCandidates, phraseCandidates, suffixCandidates } from './lemma.js';
 export { POS_KEYS, normalizePos, DictError, DICT_TIMEOUT_MS, registerDictionaryProvider, registerTranslationProvider,
   getTranslationProvider, listDictionaryProviders, listTranslationProviders } from './provider.js';
 export { createTranslationService, createBrowserTranslator, createMyMemoryTranslator, createDailyMeter, parseMyMemory, splitForLimit,
-  decodeEntities, TranslateError, TRANSLATE_MAX_TEXTS, MYMEMORY_DAILY_CHARS } from './translate.js';
+  decodeEntities, TranslateError, TRANSLATE_MAX_TEXTS, MYMEMORY_DAILY_CHARS, createAzureTranslator, parseAzureTranslation, azureTranslatorError,
+  AZURE_TRANSLATOR_ID, AZURE_TRANSLATOR_MONTHLY_CHARS } from './translate.js';
+
+/** Azure Translator 키 비밀 이름(settings 'api.azureTranslator', 백업·로그 제외). */
+export const AZURE_TRANSLATOR_SECRET = 'azureTranslator';
 export { DictData } from './data.js';
 export { createBundledDictionary } from './bundled.js';
 export { createFreeDictionary, parseFreeDictionary } from './freeDictionary.js';
@@ -41,23 +45,44 @@ let translateConsent = async () => !!getSetting('notice.translateConsent');
  */
 export function setTranslateConsentHandler(fn) { translateConsent = fn; }
 
+/** @type {ReturnType<typeof createAzureTranslator> | null} */
+let azureTranslator = null;
+
+/** 번역 API 호출 기록: 성공 글자 수는 월 사용량(MyMemory)에, 모든 호출은 로그에(SRS-ITF-015, MNT-004). Azure는 어댑터가 직접 더한다. */
+const onTranslateCall = ({ provider, ms, status, chars }) => {
+  if (status === 200 && provider !== AZURE_TRANSLATOR_ID) addApiUsage(provider, 'translate', chars, 'char').catch(() => {});
+  log(typeof status === 'number' && status < 400 ? 'INFO' : 'WARN', 'api', 'translate request', { provider, ms: Math.round(ms), status, chars });
+};
+
 /**
- * 앱 번역 서비스: 브라우저 내장 번역기(기기 안) → MyMemory(설정 dictionary.translateOnline, 하루 5,000자) 순.
- * 결과는 dict_cache에 30일 둔다. 외부 호출은 월 사용량(글자)과 로그에 남긴다(SRS-ITF-015, MNT-004).
+ * 앱 번역 서비스: 브라우저 내장 번역기(기기 안) → Azure Translator(본인 키를 등록했을 때, 월 200만 자) → MyMemory(하루 5,000자) 순.
+ * 외부 공급자 둘은 설정 dictionary.translateOnline과 외부 전송 동의를 따른다. 결과는 dict_cache에 30일 둔다.
  */
 export function getTranslator() {
   if (!translator) {
     registerTranslationProvider(createBrowserTranslator());
-    registerTranslationProvider(createMyMemoryTranslator({
+    azureTranslator = createAzureTranslator({
       enabled: () => !!getSetting('dictionary.translateOnline'),
-      onCall: ({ provider, ms, status, chars }) => {
-        if (status === 200) addApiUsage(provider, 'translate', chars, 'char').catch(() => {});
-        log(typeof status === 'number' && status < 400 ? 'INFO' : 'WARN', 'api', 'translate request', { provider, ms: Math.round(ms), status, chars });
-      },
-    }));
+      info: () => secretInfo(AZURE_TRANSLATOR_SECRET),
+      readKey: () => readSecret(AZURE_TRANSLATOR_SECRET),
+      usage: { get: () => getApiUsage(AZURE_TRANSLATOR_ID, 'translate'), add: (n) => addApiUsage(AZURE_TRANSLATOR_ID, 'translate', n, 'char') },
+      onCall: onTranslateCall,
+    });
+    registerTranslationProvider(azureTranslator);
+    registerTranslationProvider(createMyMemoryTranslator({ enabled: () => !!getSetting('dictionary.translateOnline'), onCall: onTranslateCall }));
     translator = createTranslationService({ providers: listTranslationProviders, cache: dbCache, allowOnline: () => translateConsent() });
   }
   return translator;
+}
+
+/**
+ * Azure Translator 키 상태(설정 화면용). 키를 저장·삭제했으면 keyChanged로 키 오류 표시를 지운다.
+ * @param {boolean} [keyChanged]
+ * @returns {Promise<{ configured: boolean, region: string, last4: string, authError: boolean }>}
+ */
+export async function azureTranslatorState(keyChanged = false) {
+  getTranslator();
+  return /** @type {any} */ (azureTranslator).prepare({ force: true, resetError: keyChanged });
 }
 
 /**

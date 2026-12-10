@@ -13,9 +13,9 @@
 - **저장**: IndexedDB(구조화 데이터) + OPFS(음성·녹음·원본 파일). 참조 무결성은 Repository 계층에서 보장(FK 없음).
 - **플랫폼**: Android Chrome 우선, PC Chrome/Edge 지원, iOS 미지원.
 - **무료 원칙**: 사용자 비용이 생기는 유료 API는 쓰지 않는다(SRS DEC-002).
-- **음성**: TTS·STT는 브라우저 Web Speech 기본 + 무료 라이선스 기기 내 모델(선택 다운로드 → OPFS, 오프라인, SRS-ITF-016). 발음 평가만 무료 등급 온라인 API(Azure AI Speech F0, 본인 무료 키, 앱 내부 한도 ≤ 월 5시간). 무료 등급에서 안 되면 발음 평가는 제외. 공급자 어댑터(TTSProvider 등)로 추상화.
-- **API 키**(발음 평가용): 사용자가 본인 키 입력 → Web Crypto(non-extractable AES-GCM)로 암호화해 기기에만 저장. 소스·백업·로그에 포함 금지.
-- **사전·번역**: 내장 영한 사전(`vendor/dict/`, CC BY-SA 4.0, 오프라인 기본) + 외부 사전 API(Free Dictionary, 무료·키 없음, 설정에서 끔 가능). 번역은 브라우저 내장 번역기(Chrome Translator API) → MyMemory(무료·키 없음, 하루 5,000자, 첫 전송 전 동의, 설정에서 끔) → 숙어 반영 단어별 직역. 출처 표시 필수.
+- **음성**: TTS·STT는 브라우저 Web Speech 기본 + 무료 라이선스 기기 내 모델(선택 다운로드 → OPFS, 오프라인, SRS-ITF-016). 발음 평가는 무료 등급 온라인 API(Azure AI Speech F0, 본인 무료 키, 앱 내부 한도 ≤ 월 5시간). 무료 등급에서 안 되면 발음 평가는 제외. 공급자 어댑터(TTSProvider 등)로 추상화.
+- **API 키**(발음 평가·번역용): 사용자가 본인 키 입력 → Web Crypto(non-extractable AES-GCM)로 암호화해 기기에만 저장. 소스·백업·로그에 포함 금지.
+- **사전·번역**: 내장 영한 사전(`vendor/dict/`, CC BY-SA 4.0, 오프라인 기본) + 외부 사전 API(Free Dictionary, 무료·키 없음, 설정에서 끔 가능). 번역은 브라우저 내장 번역기(Chrome Translator API) → Azure AI Translator(F0, 본인 무료 키를 등록했을 때만, 앱 한도 월 200만 자) → MyMemory(무료·키 없음, 하루 5,000자) → 숙어 반영 단어별 직역. 외부 번역은 첫 전송 전 동의, 설정에서 끔. 출처 표시 필수.
 - **기타**: HWPX만 지원, OCR 미적용(이미지 PDF는 안내만), 자동 백업 불가 → 백업 알림 + 1탭 백업.
 - **콘텐츠 모델**: 암송 콘텐츠(단계 유형 9종을 추가 순서대로 진행) / 퀴즈 콘텐츠(문항 7종, 자동 생성·직접 제작). 편집은 초안으로 자동 저장, "저장" 시 완료되고 완료본만 학습 모드에 노출. 진입: "암송 콘텐츠" 버튼 → 학습/편집 모드 선택.
 - **화면**: 메인 테마 색(프리셋 8 + 사용자 지정, 대비 자동 보정), 다크 모드(시스템/라이트/다크), 자동 저장.
@@ -62,7 +62,7 @@
 
 ## 문서
 - SSRS 원문: `docs/ssrs/SSRS_v1.1.txt`(수정 금지, 필요한 ID만 grep). 추적용 ID 목록: `docs/srs_src/ssrs_ids.txt`.
-- SRS: `docs/SRS_영어발음암송학습웹앱_v1.16.docx`는 생성 산출물이므로 직접 편집 금지. 원본은 `docs/srs_src/reqs_1~4.txt`(DSL)와 `build_srs.js`(1~3장·5장 이후 표·부록).
+- SRS: `docs/SRS_영어발음암송학습웹앱_v1.17.docx`는 생성 산출물이므로 직접 편집 금지. 원본은 `docs/srs_src/reqs_1~4.txt`(DSL)와 `build_srs.js`(1~3장·5장 이후 표·부록).
   - DSL 한 줄: `ID | 명칭 | 상세 | 합격기준(①②…) | 검증(T/A/I/D) | 상위 SSRS ID(쉼표) | [우선순위]`. 절 헤더는 `## 4.x 제목 (SRS-XXX)`, `@ 우선순위`는 기본 우선순위. 본문에 `|` 사용 금지.
   - 빌드 시 ID 중복, 상위 ID 존재, SSRS 전 항목 추적을 검증한다(실패 시 빌드 중단).
 - UI 시안: claude.ai 디자인 캔버스 https://claude.ai/artifact/E45aToYNUuV65nnXkkDNeg (저장소 밖. 화면을 추가·변경하면 함께 갱신).

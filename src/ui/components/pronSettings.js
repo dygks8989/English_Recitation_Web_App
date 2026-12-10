@@ -32,7 +32,7 @@ export async function pronSettingsBody(rerender) {
   const usage = await listApiUsage().catch(() => []);
   const used = usage.find((r) => r.provider === AZURE_ID && r.kind === 'pron')?.amount || 0;
   const dictCalls = usage.filter((r) => r.kind === 'dict').reduce((n, r) => n + r.amount, 0);
-  const trChars = usage.filter((r) => r.kind === 'translate').reduce((n, r) => n + r.amount, 0);
+  const trChars = usage.filter((r) => r.kind === 'translate' && r.provider === 'mymemory').reduce((n, r) => n + r.amount, 0);
   const level = usageLevel(used, limit);
   const reason = prov?.unavailableReason();
 

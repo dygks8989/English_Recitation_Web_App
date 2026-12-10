@@ -18,6 +18,7 @@ import { dictCacheCount, clearDictCache } from '../../words/index.js';
 import { runBackup, pickAndRestore, lastBackupText } from '../components/backupUi.js';
 import { BACKUP_REMIND_DAYS } from '../../data/index.js';
 import { pronSettingsBody, logSection } from '../components/pronSettings.js';
+import { translatorKeyBlock } from '../components/translatorKey.js';
 
 /**
  * 라디오 그룹(세그먼트) 생성.
@@ -203,6 +204,7 @@ export async function renderSettings(main, focus, again = false) {
   const dictGroup = group('settings.dictionary', 'dictionary', rerender,
     toggle('dictionary.online', 'settings.dictOnline', t('settings.dictOnlineHint')),
     toggle('dictionary.translateOnline', 'settings.translateOnline', t('settings.translateOnlineHint')),
+    await translatorKeyBlock(rerender),
     h('div', { class: 'row' }, h('span', { class: 'small', style: 'flex: 1' }, t('settings.dictCache', { n: cacheN })),
       h('button', { class: 'btn', style: 'min-height: 36px', disabled: !cacheN, onClick: async () => { await clearDictCache(); toast(t('settings.dictCacheCleared')); rerender(); } }, t('settings.dictCacheClear'))),
     h('a', { class: 'row', href: '#/words/dict', style: 'gap: 8px; min-height: 44px; color: inherit; text-decoration: none' },

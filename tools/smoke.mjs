@@ -51,7 +51,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   page.on('pageerror', (e) => errors.push(String(e)));
   // 온라인 사전의 404·차단 응답은 의도한 것이므로 콘솔 오류에서 뺀다.
-  page.on('console', (m) => { if (m.type() === 'error' && !/dictionaryapi|mymemory/.test(m.location().url || '')) errors.push(m.text()); });
+  page.on('console', (m) => { if (m.type() === 'error' && !/dictionaryapi|mymemory|microsofttranslator/.test(m.location().url || '')) errors.push(m.text()); });
   // 온라인 번역(MyMemory) 가짜 응답: "[번역] 원문", trDown이면 네트워크 실패. 브라우저 내장 번역기는 지워 MyMemory 경로를 시험한다.
   let trDown = false;
   const trCalls = [];
@@ -934,7 +934,7 @@ try {
   await page.getByRole('dialog').getByRole('button', { name: 'war', exact: true }).first().click();
   // SEC-003: 온라인 번역은 처음 보내기 전에 동의를 묻고, 동의 전 요청 0건
   const trConsent = page.getByRole('alertdialog').filter({ hasText: '번역을 위해 외부로 전송할까요?' });
-  await trConsent.getByText('공급자: MyMemory').waitFor();
+  await trConsent.getByText(/공급자: .*MyMemory/).waitFor();
   if (trCalls.length) fail('SEC-003: 번역 동의 전 외부 요청 ' + trCalls.length);
   await trConsent.getByRole('button', { name: '동의하고 번역' }).click();
   await dsheet.locator('.chip', { hasText: '직역' }).waitFor();
@@ -1890,6 +1890,70 @@ try {
   await page.locator('#pron-status').filter({ hasText: 'API 키가 등록되지 않았어요' }).waitFor();
   if (await idb((db) => new Promise((res) => { db.transaction('settings').objectStore('settings').get('api.azureSpeech').onsuccess = (e) => res(!!e.target.result); }))) fail('SEC-001 ⑤: 키 삭제 안 됨');
   console.log('발음 평가: 요청', azCalls.length, '음성 초', pronUse.amount, '로그', logLines.length);
+
+  // ---------- Azure 번역 키(ITF-012/015, SEC-001): 브라우저 번역기 없음 → Azure(본인 키) → MyMemory ----------
+  const TR_KEY = 'SMOKETRANSLATORKEY000000000000T4K9';
+  const trAz = [];
+  let trAzStatus = 200;
+  await page.route('https://api.cognitive.microsofttranslator.com/**', (route) => {
+    const req = route.request();
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST' } });
+    const hd = req.headers();
+    const body = JSON.parse(req.postData() || '[]');
+    trAz.push({ url: req.url(), key: hd['ocp-apim-subscription-key'], region: hd['ocp-apim-subscription-region'], texts: body.map((x) => x.Text) });
+    if (trAzStatus !== 200) return route.fulfill({ status: trAzStatus, headers: { 'access-control-allow-origin': '*' }, json: { error: { code: 401000, message: 'denied' } } });
+    return route.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: body.map((x) => ({ translations: [{ text: `[Azure] ${x.Text}`, to: 'ko' }] })) });
+  });
+  await setS('notice.translateConsent', true);
+  await setS('dictionary.translateOnline', true);
+  await page.goto(base + '#/settings');
+  const trSec = page.locator('section', { has: page.locator('#tr-key-status') });
+  await trSec.locator('#tr-key-status').filter({ hasText: '등록한 키가 없어요' }).waitFor();
+  await trSec.getByRole('button', { name: '키 등록' }).click();
+  await trSec.locator('#tr-region').fill('koreacentral');
+  await trSec.locator('#tr-key').fill(TR_KEY);
+  await trSec.getByRole('button', { name: '키 저장' }).click();
+  await trSec.locator('#tr-key-masked').filter({ hasText: '••••T4K9' }).waitFor();
+  await trSec.locator('#tr-key-status').filter({ hasText: '사용 중' }).waitFor();
+  await trSec.locator('#tr-key-title').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${OUT}/55b-settings-translator-key.png` });
+  // 문장 번역 → Azure로(MyMemory 요청 없음), 출처 표시
+  const mmBefore = trCalls.length;
+  await page.goto(base + `#/doc/${gid}`);
+  await page.locator('.reader .s').nth(2).click();
+  await page.locator('.selbar').getByRole('button', { name: '번역' }).click();
+  const trEl = page.locator('.reader .s-tr').first();
+  await trEl.filter({ hasText: '[Azure]' }).waitFor();
+  await trEl.locator('.s-tr-src', { hasText: 'Microsoft Azure 번역' }).waitFor();
+  if (trCalls.length !== mmBefore) fail('ITF-012: Azure 키가 있는데 MyMemory 요청');
+  const az0 = trAz[0];
+  if (trAz.length !== 1 || az0.key !== TR_KEY || az0.region !== 'koreacentral' || !/api-version=3\.0&from=en&to=ko/.test(az0.url) || !az0.texts.length) fail('ITF-012: Azure 요청 ' + JSON.stringify({ ...az0, key: !!az0?.key }));
+  await page.locator('.selbar').getByRole('button', { name: '선택 해제' }).click();
+  const trUse = (await page.evaluate(() => import('/src/data/index.js').then((m) => m.listApiUsage()))).find((r) => r.provider === 'azure' && r.kind === 'translate');
+  if (!trUse || trUse.amount !== az0.texts.join('').length || trUse.unit !== 'char') fail('ITF-015: Azure 번역 사용량 ' + JSON.stringify(trUse));
+  // 키 오류(401) → MyMemory로 대체, 설정에 안내
+  trAzStatus = 401;
+  await page.locator('.reader .s').nth(3).click();
+  await page.locator('.selbar').getByRole('button', { name: '번역' }).click();
+  await page.locator('.reader .s-tr', { hasText: '[번역] We have come' }).waitFor();
+  if (trCalls.length === mmBefore) fail('ITF-012: Azure 실패 후 MyMemory 대체 없음');
+  await page.locator('.selbar').getByRole('button', { name: '선택 해제' }).click();
+  await page.evaluate(() => { location.hash = '#/settings'; }); // 새로 읽지 않고 이동(키 오류 상태는 메모리)
+  await trSec.locator('#tr-key-status').filter({ hasText: '키나 지역이 맞지 않아' }).waitFor();
+  // SEC-001: 키는 암호화 저장(평문 없음), 로그·백업 대상 설정에 없음
+  const trRec = await idb((db) => new Promise((res) => { db.transaction('settings').objectStore('settings').getAll().onsuccess = (e) => {
+    const rows = e.target.result; const rec = rows.find((r) => r.key === 'api.azureTranslator');
+    res({ has: !!rec, plain: JSON.stringify(rows).includes('SMOKETRANSLATOR') || (rec ? new TextDecoder('latin1').decode(rec.value.ct).includes('SMOKETRANSLATOR') : false) }); }; }));
+  if (!trRec.has || trRec.plain) fail('SEC-001: 번역 키 저장 ' + JSON.stringify(trRec));
+  const trLog = await page.evaluate(() => import('/src/data/index.js').then((m) => m.exportLogs()));
+  if (trLog.includes(TR_KEY)) fail('MNT-004 ④: 로그에 번역 키');
+  if (!trLog.includes('"provider":"azure"') || !/translate request/.test(trLog)) fail('MNT-004: 번역 호출 로그 없음');
+  if (!(await page.evaluate(() => import('/src/data/backup.js').then((m) => m.isSecretSetting('api.azureTranslator'))))) fail('DAT-011 ②: 번역 키가 백업 제외 대상 아님');
+  // 삭제 → 미등록
+  await trSec.getByRole('button', { name: '키 삭제' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: '키 삭제' }).click();
+  await trSec.locator('#tr-key-status').filter({ hasText: '등록한 키가 없어요' }).waitFor();
+  console.log('Azure 번역: 요청', trAz.length, '사용량(자)', trUse.amount);
 
   // ---------- 저장소 보호(SRS-REL-007) ----------
   await page.goto(base + '#/settings');

@@ -69,7 +69,7 @@ export const listTranslationProviders = () => [...translators.values()];
 /**
  * 타임아웃이 걸린 fetch. 네트워크 오류·타임아웃·서버 오류를 DictError로 바꾼다. 404는 그대로 돌려준다.
  * @param {string} url
- * @param {{ signal?: AbortSignal, timeoutMs?: number, fetchImpl?: typeof fetch }} [opt]
+ * @param {{ signal?: AbortSignal, timeoutMs?: number, fetchImpl?: typeof fetch, init?: RequestInit }} [opt] init: 메서드·헤더·본문
  */
 export async function fetchWithTimeout(url, opt = {}) {
   const ctl = new AbortController();
@@ -77,7 +77,7 @@ export async function fetchWithTimeout(url, opt = {}) {
   const onAbort = () => ctl.abort('cancel');
   opt.signal?.addEventListener('abort', onAbort);
   try {
-    const res = await (opt.fetchImpl || fetch)(url, { signal: ctl.signal });
+    const res = await (opt.fetchImpl || fetch)(url, { ...opt.init, signal: ctl.signal });
     if (!res.ok && res.status !== 404) throw new DictError('server', res.status);
     return res;
   } catch (err) {
