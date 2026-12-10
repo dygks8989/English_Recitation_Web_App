@@ -468,7 +468,10 @@ span.block { display: block; }
 .viewer-body { display: flex; flex: 1; }
 .viewer.paged .viewer-body { flex: none; }
 .viewer.paged .reader { overflow: hidden; padding-bottom: 16px; flex: none; align-self: flex-start; }
-.page-ind { text-align: center; color: var(--sub); min-height: 20px; padding-bottom: 4px; }
+.page-ind { display: flex; align-items: center; justify-content: center; gap: 16px; color: var(--sub); padding: 0; }
+.page-no { min-width: 64px; text-align: center; }
+.page-btn:disabled { opacity: .35; }
+.viewer.paged .reader { touch-action: pinch-zoom; }
 .viewer:not(.paged) .page-ind { display: none; }
 mark.hit { background: #FDE68A; color: #18181B; border-radius: 2px; }
 mark.hit.cur { background: #F59E0B; box-shadow: 0 0 0 2px #B45309; }

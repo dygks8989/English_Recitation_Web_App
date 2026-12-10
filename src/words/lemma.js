@@ -6,6 +6,7 @@
  * 2. 원형 후보 = 활용형 사전(lemmas.json: went → go, studies → study, children → child)
  *    → 없으면 고어 표(begat → beget, spake → speak) → 없으면 접미사 규칙(-ies/-ied → y, -es/-s, -ed/-ing의 e 복원·자음 중복 제거, -er/-est)
  *    중 사전에 있는 것 → 없으면 하이픈을 뺀 형태(battle-field → battlefield). 마지막에 원래 형태(사전에 따로 있을 때: running "달리기").
+ *    단, 접미사 규칙 후보만 있고 원래 형태가 표제어면 원래 형태가 먼저다(his ≠ hi + s).
  * 3. 구: 단어마다 [원래 형태, 원형 후보…]를 두고(소유격 대명사 → one's, 재귀대명사 → oneself 포함)
  *    조합을 만들어 표제어와 대조한다(brought forth → bring forth). 조합 수는 상한을 둔다.
  */
@@ -89,7 +90,10 @@ export function lemmaCandidates(word, dict) {
   }
   const known = out.filter((x) => dict.has(x));
   const unknown = out.filter((x) => !dict.has(x));
-  const res = [...known];
+  // 활용형 사전·고어 표에 없고 접미사 규칙으로만 만든 후보는 추측이다. 원래 형태가 그 자체로 표제어면
+  // 원래 형태를 먼저 둔다(his → hi "안녕", news → new, yes → ye, gas → ga 같은 오복원 방지).
+  const guessed = !listed && !ARCHAIC[w];
+  const res = guessed && dict.has(w) ? [w, ...known] : [...known];
   if (dict.has(w) && !res.includes(w)) res.push(w);
   if (!res.length) res.push(...unknown, w);
   return [...new Set(res)];

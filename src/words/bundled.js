@@ -5,6 +5,7 @@
  */
 import { DictData } from './data.js';
 import { normalizePos } from './provider.js';
+import { SUPPLEMENT } from './supplement.js';
 
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
@@ -33,8 +34,12 @@ export function createBundledDictionary(data = new DictData()) {
   }
 
   /** 소문자 표제어 존재 여부(ready 후 동기). */
-  const has = (w) => !!loaded && loaded.lower.some((s) => own(s, w));
-  const raw = (w) => { for (const s of loaded?.lower || []) if (own(s, w)) return s[w]; return null; };
+  const has = (w) => !!loaded && (loaded.lower.some((s) => own(s, w)) || own(SUPPLEMENT, w));
+  /** 원시 항목 [뜻 목록, 출처 번호]. 내장 사전에 없으면 보충 숙어(출처 'app'). */
+  const raw = (w) => {
+    for (const s of loaded?.lower || []) if (own(s, w)) return s[w];
+    return own(SUPPLEMENT, w) ? [SUPPLEMENT[w].map(([pos, ko]) => [pos, ko, '']), 'app'] : null;
+  };
 
   /**
    * 표제어 원시 항목: 소문자 조각 → (대문자가 있거나 없으면) 대문자 조각에서 원래 형태·첫 글자 대문자·전부 대문자 순.
@@ -73,7 +78,7 @@ export function createBundledDictionary(data = new DictData()) {
       const hit = await findRaw(String(term || '').trim());
       if (!hit) return null;
       const [senses, src] = hit.entry;
-      const source = loaded?.sources[src] || 'unknown';
+      const source = src === 'app' ? 'app' : loaded?.sources[src] || 'unknown';
       return {
         term: hit.key,
         phonetic: loaded?.ipa[hit.key.toLowerCase()] || '',

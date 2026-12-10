@@ -393,3 +393,26 @@ test('WQZ-009/010/011: 말미 재출제(최대 n회)·정답 인정·요약·저
   s0.answer('x'); s0.next(); s0.answer('x'); s0.next(); s0.answer('x'); s0.next();
   assert.ok(s0.done);
 });
+
+test('TC-DIC-002: 원래 형태가 표제어면 접미사 추측보다 먼저(his ≠ hi, news ≠ new), 활용형은 그대로 원형', async () => {
+  await bundled.ready();
+  const dict = bundled.lemmaDict();
+  for (const [w, first] of [['his', 'his'], ['its', 'its'], ['yes', 'yes'], ['gas', 'gas'], ['news', 'news'], ['us', 'us'],
+    ['goes', 'go'], ['dogs', 'dog'], ['books', 'book'], ['studies', 'study'], ['was', 'be'], ['running', 'run']]) {
+    assert.equal(lemmaCandidates(w, dict)[0], first, w);
+  }
+  const r = await svc().lookupWord('his');
+  assert.equal(r.entry.senses[0].ko, '그의');
+});
+
+test('TC-DIC-008: 보충 숙어(내장 사전에 없는 in order that 등)를 숙어로 찾는다', async () => {
+  for (const [p, ko] of [['in order that', '하도록'], ['in order to', '위하여'], ['so that', '하도록'], ['rather than', '대신'], ['in terms of', '면에서']]) {
+    const r = await svc().lookupPhrase(p.split(' '));
+    assert.equal(r.idiom?.term, p, p);
+    assert.match(r.idiom.senses[0].ko, new RegExp(ko));
+    assert.equal(r.idiom.source, 'bundled:app');
+  }
+  // 내장 사전에 있는 숙어는 그대로 내장 사전 출처
+  const b = await svc().lookupPhrase(['in', 'spite', 'of']);
+  assert.notEqual(b.idiom.source, 'bundled:app');
+});

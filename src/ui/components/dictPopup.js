@@ -89,7 +89,7 @@ export function senseList(senses, mode) {
 /** 출처 표시(CC BY-SA 저작자 표시, AI 작성 뜻 구분). */
 function sourceNote(entry, online) {
   const parts = [];
-  if (entry) parts.push(t(entry.source === 'bundled:ai' ? 'dict.sourceAi' : 'dict.sourceBundled'));
+  if (entry) parts.push(t(entry.source === 'bundled:ai' ? 'dict.sourceAi' : entry.source === 'bundled:app' ? 'dict.sourceApp' : 'dict.sourceBundled'));
   if (online) parts.push(t('dict.sourceOnline'));
   return parts.length ? h('p', { class: 'dict-source small muted' }, parts.join(' · ')) : null;
 }

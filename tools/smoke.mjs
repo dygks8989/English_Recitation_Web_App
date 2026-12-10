@@ -737,6 +737,45 @@ try {
   if ((await page.locator('.viewer').evaluate((el) => el.style.getPropertyValue('--read-size'))) !== '28px') fail('VWR-010: 재실행 후 유지');
   await page.locator('.page-ind', { hasText: /쪽/ }).waitFor();
   await page.screenshot({ path: `${OUT}/31-page-mode.png` });
+  // VWR-001: 페이지 모드 쪽 넘기기 — 버튼, 손가락 끌기(CDP 터치), 마우스 끌기(문장 밖 여백). 짧은 문서라 화면을 낮춰 여러 쪽을 만든다.
+  await page.setViewportSize({ width: 390, height: 400 });
+  await page.locator('.page-no', { hasText: /\/[2-9]/ }).waitFor();
+  const pageNo = () => page.locator('.page-no').textContent();
+  const pgTotal = Number((await pageNo()).split('/')[1].replace(/\D/g, ''));
+  if (!(pgTotal > 1)) fail('VWR-001: 쪽 수 ' + (await pageNo()));
+  if (!(await page.getByRole('button', { name: '이전 쪽' }).isDisabled())) fail('VWR-001: 첫 쪽 이전 버튼 활성');
+  await page.getByRole('button', { name: '다음 쪽' }).click();
+  await page.locator('.page-no', { hasText: /^2\// }).waitFor();
+  await page.getByRole('button', { name: '이전 쪽' }).click();
+  await page.locator('.page-no', { hasText: /^1\// }).waitFor();
+  const rbox = await page.locator('.reader').boundingBox();
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  const ty = rbox.y + rbox.height / 2;
+  await touch('touchStart', rbox.x + rbox.width * 0.8, ty);
+  for (let k = 1; k <= 6; k++) await touch('touchMove', rbox.x + rbox.width * (0.8 - k * 0.08), ty + k);
+  await touch('touchEnd');
+  await page.locator('.page-no', { hasText: /^2\// }).waitFor();
+  if (await page.locator('.reader .s.sel').count()) fail('VWR-001: 끌기 후 문장이 선택됨');
+  await touch('touchStart', rbox.x + rbox.width * 0.2, ty);
+  for (let k = 1; k <= 6; k++) await touch('touchMove', rbox.x + rbox.width * (0.2 + k * 0.08), ty);
+  await touch('touchEnd');
+  await page.locator('.page-no', { hasText: /^1\// }).waitFor();
+  // 마우스: 문장(.s)이 아닌 본문 여백 지점에서 왼쪽으로 끌기
+  const gap = await page.locator('.reader').evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    for (let y = r.top + 20; y < r.bottom - 20; y += 6) for (const x of [r.right - 6, r.left + 4]) {
+      const t = document.elementFromPoint(x, y);
+      if (t && el.contains(t) && !t.closest('.s')) return { x, y };
+    }
+    return null;
+  });
+  if (!gap) fail('VWR-001: 마우스 끌기 시작 지점 없음');
+  await page.mouse.move(gap.x, gap.y); await page.mouse.down();
+  await page.mouse.move(gap.x - 150, gap.y + 4, { steps: 8 }); await page.mouse.up();
+  await page.locator('.page-no', { hasText: /^2\// }).waitFor();
+  await cdp.detach();
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: '더보기' }).click();
   await page.getByRole('dialog').getByRole('button', { name: '스크롤 보기로 전환' }).click();
   await page.locator('.viewer:not(.paged)').waitFor();

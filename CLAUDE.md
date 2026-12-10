@@ -36,7 +36,7 @@
 - 빈칸은 `learning/blanks.js`(토큰 위치 [s,e], 시드 난수 → 같은 시드 = 같은 문제), 품사는 `pos.js`, 퀴즈 생성·채점은 `quiz.js`. 퀴즈 문항과 ⑨ 단계 빈칸 문제는 같은 `quizzes` 저장소(⑨는 step_id, ID = `단계ID:문장ID`), 결과는 `quiz_results`. 편집본 문항은 `source_quiz_id`로 원래 ID를 유지한다.
 - 파일 등록: `document/extract/`(sniff 검증 → txt·docx·hwpx·pdf 추출 → 블록 중간 구조) → `structureBlocks` → `registerDocument`. 검증(크기·확장자·시그니처)을 통과하기 전에는 파서를 부르지 않는다. ZIP·XML은 자체 구현(DecompressionStream), PDF만 `vendor/pdfjs/`(pdfjs-dist legacy 빌드, 수정 금지, 필요 시에만 동적 import)를 쓴다. 오류는 `DocError(code, cause)` → ko.json `doc.err.*`/`doc.cause.*`/`doc.action.*`.
 - 문서 구조: 장·절은 `chapters`(최대 3단계), 문단은 `parent_id/parent_type`로 장·절에 속한다. 구조 편집은 `document/structure.js`의 평면 모델(문서 순 chapter/para 항목)에서 조작하고 `toRecords`로 부모·순서를 계산, `saveStructure`가 바뀐 레코드만 한 트랜잭션으로 쓴다. 문장 ID는 병합 시 첫 ID 유지(`merged_into`), 수정·병합·분리는 `sentence_revisions`.
-- 사전: `vendor/dict/`는 npm `@langle/en-ko`·`@langle/en` 파일 원본(수정 금지, 형식·버전은 그 README). 검색은 `words/lookup.js` `createDictionaryService`(원형 복원 `lemma.js` → 내장 `bundled.js` → 온라인 보강 `freeDictionary.js`, 결과 30일 `dict_cache`)로만 한다. 번역은 `words/translate.js`(공급자 연쇄·캐시 `tr:` 키·하루 한도)를 `getTranslator()`로만 쓰고, 외부 전송 동의는 `ui/components/translateConsent.js`를 `setTranslateConsentHandler`로 등록. 단어·구 선택은 `ui/components/wordPick.js`(길게 누르기·더블클릭·끌기, CSS Highlight로 표시해 DOM 불변), 팝업은 `dictPopup.js`. 시험은 vendor 파일을 fs로 읽어 실제 데이터로 한다.
+- 사전: `vendor/dict/`는 npm `@langle/en-ko`·`@langle/en` 파일 원본(수정 금지, 형식·버전은 그 README). 검색은 `words/lookup.js` `createDictionaryService`(원형 복원 `lemma.js` → 내장 `bundled.js`(빠진 숙어는 앱 작성 `supplement.js`로 보충) → 온라인 보강 `freeDictionary.js`, 결과 30일 `dict_cache`)로만 한다. 번역은 `words/translate.js`(공급자 연쇄·캐시 `tr:` 키·하루 한도)를 `getTranslator()`로만 쓰고, 외부 전송 동의는 `ui/components/translateConsent.js`를 `setTranslateConsentHandler`로 등록. 단어·구 선택은 `ui/components/wordPick.js`(길게 누르기·더블클릭·끌기, CSS Highlight로 표시해 DOM 불변), 팝업은 `dictPopup.js`. 시험은 vendor 파일을 fs로 읽어 실제 데이터로 한다.
 - 카테고리(패키지·내 사전 공용): 기본은 `data/categoryPresets.js` 고정 ID `p:…`(저장소에 없음), 사용자 정의는 `data/categories.js`(삭제 시 참조 제거). 패키지는 `categories` ID 배열. 내 사전은 `words/userDict.js`(`appliesTo` 규칙, 사전 서비스 `userEntries` 의존성), 선택기 UI는 `ui/components/categoryUi.js`.
 - 단어장 쓰기는 `words/vocab.js`, 단어 학습 출제·채점·세션은 `words/wordQuiz.js`(순수 함수). 퀴즈 콘텐츠 ②③(wordBased)도 이 채점을 쓰고, 문항에 표제어·뜻을 복사해 둔다(sentence_ids 빈 배열, payload.vocabulary_id).
 - 기기 내 음성 모델: 목록은 `audio/models/catalog.js`(무료·상업 이용 가능 라이선스만, URL·크기·SHA-256 고정), 내려받기·검증·삭제는 `manager.js`(OPFS `models/<id>/`, `voice_models`). TTS는 `tts/piper.js` 공급자 + `piperWorker.js`(classic 워커: `vendor/piper-phonemize` espeak-ng WASM(GPL-3.0, 영어 데이터만) + `vendor/onnxruntime-web`, 둘 다 수정 금지). 오디오 생성형 공급자의 합성 결과는 `tts/cache.js` 캐시 키로 `audio` 저장소 + OPFS `audio/`에 재사용하고, speak 핸들의 pause/resume으로 위치를 유지한다.
@@ -60,7 +60,7 @@
 
 ## 문서
 - SSRS 원문: `docs/ssrs/SSRS_v1.1.txt`(수정 금지, 필요한 ID만 grep). 추적용 ID 목록: `docs/srs_src/ssrs_ids.txt`.
-- SRS: `docs/SRS_영어발음암송학습웹앱_v1.9.docx`는 생성 산출물이므로 직접 편집 금지. 원본은 `docs/srs_src/reqs_1~4.txt`(DSL)와 `build_srs.js`(1~3장·5장 이후 표·부록).
+- SRS: `docs/SRS_영어발음암송학습웹앱_v1.10.docx`는 생성 산출물이므로 직접 편집 금지. 원본은 `docs/srs_src/reqs_1~4.txt`(DSL)와 `build_srs.js`(1~3장·5장 이후 표·부록).
   - DSL 한 줄: `ID | 명칭 | 상세 | 합격기준(①②…) | 검증(T/A/I/D) | 상위 SSRS ID(쉼표) | [우선순위]`. 절 헤더는 `## 4.x 제목 (SRS-XXX)`, `@ 우선순위`는 기본 우선순위. 본문에 `|` 사용 금지.
   - 빌드 시 ID 중복, 상위 ID 존재, SSRS 전 항목 추적을 검증한다(실패 시 빌드 중단).
 - UI 시안: claude.ai 디자인 캔버스 https://claude.ai/artifact/E45aToYNUuV65nnXkkDNeg (저장소 밖. 화면을 추가·변경하면 함께 갱신).
@@ -72,3 +72,4 @@
 - 성능 기준은 기준 Android 기기(Android 13, RAM 6GB, Snapdragon 7 Gen 1급)로 판단한다.
 - 작업 순서는 handoff.md의 순서대로 스스로 정해 진행한다. 순서·우선순위를 사용자에게 묻지 않는다(확정된 결정을 바꾸는 경우만 확인).
 - 문서와 커뮤니케이션은 한국어로 한다. 개발 브랜치: `ccr-b454a061-g3qr8n`.
+- 배포: 작업을 마치고 시험(`npm test`·스모크)이 통과하면 묻지 않고 개발 브랜치를 push한 뒤 `main`에도 push해 배포하고, Actions 결과(build·deploy 성공)를 확인한다(사용자 지시).

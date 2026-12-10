@@ -558,24 +558,29 @@ export async function renderViewer(main, documentId, focusSid) {
 
   // ---------- 스크롤/페이지 모드(SRS-VWR-001)·현재 위치(SRS-VWR-009) ----------
   let paged = getSetting('viewer.mode') === 'page';
-  const pageInd = h('div', { class: 'page-ind small', 'aria-live': 'polite' });
+  const pageNo = h('span', { class: 'page-no', 'aria-live': 'polite' });
+  const prevPageBtn = h('button', { class: 'icon-btn page-btn', 'aria-label': t('viewer.prevPage'), onClick: () => turnPage(-1) }, icon('back'));
+  const nextPageBtn = h('button', { class: 'icon-btn page-btn', 'aria-label': t('viewer.nextPage'), onClick: () => turnPage(1) }, icon('chevron'));
+  const pageInd = h('div', { class: 'page-ind small' }, prevPageBtn, pageNo, nextPageBtn);
   let quietUntil = 0;
   const quietScroll = () => { quietUntil = performance.now() + 700; };
   function layout() {
     viewer.classList.toggle('paged', paged);
     if (paged) {
       const top = reader.getBoundingClientRect().top + (paged ? 0 : scrollY);
-      reader.style.height = Math.max(200, innerHeight - Math.max(0, top) - playerbar.offsetHeight - 28) + 'px';
+      reader.style.height = Math.max(120, innerHeight - Math.max(0, top) - playerbar.offsetHeight - (pageInd.offsetHeight || 48) - 4) + 'px';
       paintPage();
     } else reader.style.height = '';
   }
   function paintPage() {
-    if (!paged) { pageInd.textContent = ''; return; }
+    if (!paged) { pageNo.textContent = ''; return; }
     // 쪽 넘김 한 번은 잘린 줄을 다시 보여 주므로 화면 높이보다 조금 짧다(약 92%).
     const step = (reader.clientHeight || 1) * 0.92;
     const pages = 1 + Math.ceil(Math.max(0, reader.scrollHeight - reader.clientHeight - 2) / step);
     const pg = Math.min(pages, 1 + Math.round(reader.scrollTop / step));
-    pageInd.textContent = t('viewer.page', { k: pg, n: pages });
+    pageNo.textContent = t('viewer.page', { k: pg, n: pages });
+    prevPageBtn.disabled = reader.scrollTop <= 1;
+    nextPageBtn.disabled = reader.scrollTop + reader.clientHeight >= reader.scrollHeight - 2;
   }
   /** 쪽 넘김: 다음 쪽은 아래가 잘린 첫 요소의 맨 위부터 시작해 내용이 빠지지 않게 한다. */
   function turnPage(d) {
@@ -608,16 +613,44 @@ export async function renderViewer(main, documentId, focusSid) {
   addEventListener('scroll', onScroll, { passive: true });
   reader.addEventListener('scroll', onScroll, { passive: true });
   addEventListener('resize', layout);
-  // 스와이프(페이지 모드): 가로 이동이 60px 이상이고 세로보다 크면 쪽 넘김, 뒤따르는 클릭은 무시한다.
-  let swipe = null;
+  // 끌어서 쪽 넘기기(페이지 모드): 손가락(어디서나) 또는 마우스(문장 밖 여백에서 시작 — 문장 위 끌기는 구 선택)로
+  // 가로로 끌면 본문이 따라 움직이고, 놓을 때 60px 이상·세로보다 크게 움직였으면 쪽을 넘긴다. 뒤따르는 클릭은 무시한다.
+  // 터치는 touch 이벤트로 받는다(포인터 이벤트는 브라우저가 가로 이동을 제스처로 가져가면 pointercancel로 끊긴다).
+  let drag = null;
   let swallowClick = false;
-  reader.addEventListener('pointerdown', (e) => { if (paged && e.isPrimary) swipe = { x: e.clientX, y: e.clientY }; });
-  reader.addEventListener('pointerup', (e) => {
-    if (!swipe) return;
-    const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
-    swipe = null;
-    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy)) { swallowClick = true; turnPage(dx < 0 ? 1 : -1); setTimeout(() => { swallowClick = false; }, 0); }
+  const SWIPE_PX = 60;
+  const dragStart = (x, y) => { if (paged) { drag = { x, y, dx: 0, horiz: null }; reader.style.transition = 'none'; } };
+  const dragMove = (x, y, e) => {
+    if (!drag) return;
+    const dx = x - drag.x, dy = y - drag.y;
+    if (drag.horiz == null && Math.hypot(dx, dy) > 10) drag.horiz = Math.abs(dx) > Math.abs(dy);
+    if (!drag.horiz) return;
+    if (e?.cancelable) e.preventDefault();
+    drag.dx = dx;
+    reader.style.transform = `translateX(${Math.round(dx * 0.6)}px)`;
+    reader.style.opacity = String(Math.max(0.4, 1 - Math.abs(dx) / 600));
+  };
+  const dragEnd = () => {
+    if (!drag) return;
+    const { dx, horiz } = drag;
+    drag = null;
+    reader.style.transition = 'transform .18s ease, opacity .18s ease';
+    reader.style.transform = '';
+    reader.style.opacity = '';
+    if (horiz && Math.abs(dx) > SWIPE_PX) { swallowClick = true; turnPage(dx < 0 ? 1 : -1); setTimeout(() => { swallowClick = false; }, 0); }
+  };
+  reader.addEventListener('touchstart', (e) => { if (e.touches.length === 1) dragStart(e.touches[0].clientX, e.touches[0].clientY); else drag = null; }, { passive: true });
+  reader.addEventListener('touchmove', (e) => { if (e.touches.length === 1) dragMove(e.touches[0].clientX, e.touches[0].clientY, e); }, { passive: false });
+  reader.addEventListener('touchend', dragEnd);
+  reader.addEventListener('touchcancel', () => { if (drag) { drag.dx = 0; dragEnd(); } });
+  reader.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'mouse' || e.button !== 0 || /** @type {Element} */ (e.target).closest?.('.s')) return;
+    dragStart(e.clientX, e.clientY);
   });
+  const onDragMove = (e) => { if (drag && e.pointerType === 'mouse') dragMove(e.clientX, e.clientY, e); };
+  const onDragUp = (e) => { if (drag && e.pointerType === 'mouse') dragEnd(); };
+  addEventListener('pointermove', onDragMove);
+  addEventListener('pointerup', onDragUp);
   reader.addEventListener('click', (e) => { if (swallowClick) { e.stopImmediatePropagation(); swallowClick = false; } }, true);
   async function setMode(m) {
     const keep = current;
@@ -747,6 +780,8 @@ export async function renderViewer(main, documentId, focusSid) {
     document.removeEventListener('keydown', onKey);
     removeEventListener('scroll', onScroll);
     removeEventListener('resize', layout);
+    removeEventListener('pointermove', onDragMove);
+    removeEventListener('pointerup', onDragUp);
     clearTimeout(scrollTimer);
     clearTimeout(searchTimer);
     clearTimeout(actionTimer);
