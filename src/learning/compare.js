@@ -57,6 +57,42 @@ export function sameKey(a, b) {
   return a === b || !!AMBIGUOUS[a]?.has(b) || !!AMBIGUOUS[b]?.has(a);
 }
 
+/**
+ * 말하기 동음어(SRS-SPK-005): 소리만으로는 음성 인식이 구별할 수 없는 단어·약어 묶음.
+ * 정확히 발음해도 인식기가 다른 철자를 고를 수 있으므로 말하기 비교에서만 같은 단어로 본다(쓰기는 구별).
+ * 수 단어는 정규형(숫자)으로 적는다(four → 4).
+ */
+export const HOMOPHONES = Object.freeze([
+  ['to', 'too', '2'], ['for', 'fore', '4'], ['won', '1'], ['ate', '8'], ['there', 'their', "they're"], ['your', "you're"],
+  ['its', "it's"], ['whose', "who's"], ['hear', 'here'], ['know', 'no'], ['knew', 'new'], ['knows', 'nose'], ['knight', 'night'],
+  ['write', 'right', 'rite'], ['wright', 'right'], ['by', 'buy', 'bye'], ['see', 'sea'], ['seen', 'scene'], ['be', 'bee'],
+  ['meet', 'meat'], ['weak', 'week'], ['wait', 'weight'], ['way', 'weigh'], ['whole', 'hole'], ['hour', 'our'], ['wear', 'where'],
+  ['which', 'witch'], ['weather', 'whether'], ['would', 'wood'], ['peace', 'piece'], ['plain', 'plane'], ['pair', 'pear'],
+  ['principal', 'principle'], ['rain', 'reign', 'rein'], ['road', 'rode'], ['role', 'roll'], ['sail', 'sale'], ['sent', 'cent', 'scent'],
+  ['son', 'sun'], ['some', 'sum'], ['steal', 'steel'], ['tail', 'tale'], ['threw', 'through'], ['flour', 'flower'], ['made', 'maid'],
+  ['mail', 'male'], ['allowed', 'aloud'], ['blew', 'blue'], ['brake', 'break'], ['cell', 'sell'], ['dear', 'deer'], ['die', 'dye'],
+  ['fair', 'fare'], ['heal', 'heel'], ['heard', 'herd'], ['higher', 'hire'], ['in', 'inn'], ['led', 'lead'], ['lessen', 'lesson'],
+  ['passed', 'past'], ['red', 'read'], ['soul', 'sole'], ['stair', 'stare'], ['their', "there're"], ['vain', 'vein'], ['waist', 'waste'],
+  ['great', 'grate'], ['bear', 'bare'], ['eye', 'i'], ['oh', 'o', 'owe'], ['ok', 'okay'], ['mr', 'mister'], ['mrs', 'missus'],
+  ['dr', 'doctor'], ['st', 'saint'], ['till', 'til', 'until'], ['alright', 'all right'], ['everyday', 'every day'],
+].map((g) => g.filter((w) => !w.includes(' '))));
+
+/** 단어 → 동음어 묶음 번호들. */
+const SOUND = new Map();
+HOMOPHONES.forEach((g, i) => { for (const w of g) SOUND.set(w, [...(SOUND.get(w) || []), i]); });
+
+/**
+ * 말하기 비교의 단어 동치: sameKey + 동음어(축약형은 정규형 조각으로 비교되므로 묶음의 축약형은 참고용).
+ * @param {string} a
+ * @param {string} b
+ */
+export function sameSpoken(a, b) {
+  if (sameKey(a, b)) return true;
+  const ga = SOUND.get(a);
+  const gb = SOUND.get(b);
+  return !!ga && !!gb && ga.some((i) => gb.includes(i));
+}
+
 /** 영국 철자 → 미국 철자(기본형). 접미사 s/es/ed/ing/er/ers/ful/ite/able도 처리한다. */
 export const UK_US = Object.freeze({
   colour: 'color', favour: 'favor', honour: 'honor', labour: 'labor', neighbour: 'neighbor', behaviour: 'behavior',
@@ -324,9 +360,10 @@ export function compareTexts(reference, input, opt = {}) {
     .map(({ raw, key }) => ({ raw, key }));
   hyp = joinCompounds(hyp, new Set(ref.map((x) => x.key)));
   ref = joinCompounds(ref, new Set(hyp.map((x) => x.key)));
+  const same = opt.speech ? sameSpoken : sameKey;
   /** @type {DiffOp[]} */
   const ops = [];
-  for (const o of align(ref.map((x) => x.key), hyp.map((x) => x.key), sameKey)) {
+  for (const o of align(ref.map((x) => x.key), hyp.map((x) => x.key), same)) {
     if (o.type === 'eq') ops.push({ type: 'eq', r: o.r, h: o.h });
     else if (o.type === 'del') ops.push({ type: 'miss', r: o.r });
     else if (o.type === 'ins') ops.push({ type: 'extra', h: o.h });
@@ -337,7 +374,7 @@ export function compareTexts(reference, input, opt = {}) {
   let pairNo = 0;
   const extras = ops.filter((o) => o.type === 'extra');
   for (const miss of ops.filter((o) => o.type === 'miss')) {
-    const ex = extras.find((e) => e.type === 'extra' && sameKey(hyp[e.h].key, ref[miss.r].key));
+    const ex = extras.find((e) => e.type === 'extra' && same(hyp[e.h].key, ref[miss.r].key));
     if (ex) { miss.type = 'order'; ex.type = 'order'; miss.pair = ex.pair = pairNo++; }
   }
   const counts = { N: 0, M: 0, A: 0, S: 0, O: pairNo };

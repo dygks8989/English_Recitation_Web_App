@@ -96,6 +96,7 @@ export async function voiceModelSection(rerender) {
         entry.kind === 'tts' ? accentLabel(entry.locale) : t('voiceModel.english'),
         entry.gender ? t(`voiceModel.gender.${entry.gender}`) : null,
         t('voiceModel.meta', { size: mb(modelSize(entry)), license: entry.license }),
+        entry.noteKey ? t(entry.noteKey) : null,
       ].filter(Boolean).join(' · ')),
       h('a', { class: 'small', href: entry.sourceUrl, target: '_blank', rel: 'noopener' }, entry.source),
       d ? h('div', { style: 'margin-top: 8px' },

@@ -115,7 +115,8 @@ export function createDeviceSTT(deps = {}) {
     isAvailable: () => installed.length > 0,
 
     async refresh() {
-      installed = await listInstalled().catch(() => []);
+      // 여러 모델이 있으면 더 정확한 모델(rank 큰 것)을 쓴다.
+      installed = (await listInstalled().catch(() => [])).slice().sort((a, b) => (findModel(b.id)?.rank || 0) - (findModel(a.id)?.rank || 0));
       if (loadedId && !installed.some((m) => m.id === loadedId)) reset();
       return installed;
     },

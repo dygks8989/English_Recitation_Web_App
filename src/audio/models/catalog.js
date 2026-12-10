@@ -30,9 +30,12 @@ const HF = 'https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en';
  * @property {string} sourceUrl 출처 URL
  * @property {ModelFile[]} files 내려받을 파일(첫 파일이 모델 본체)
  * @property {object} [engine] STT 디코딩 설정(kind·tokenizer·start·eos·maxTokens·tokensPerSec)
+ * @property {number} [rank] STT: 여러 개 설치되어 있으면 큰 값(더 정확한 모델)을 쓴다
+ * @property {string} [noteKey] 목록에 보일 한 줄 설명(ko.json 키)
  */
 
 const MOONSHINE = 'https://huggingface.co/onnx-community/moonshine-tiny-ONNX/resolve/a6da1241cd305dcd64eab1edbd615f2bb9aabb95';
+const MOONSHINE_BASE = 'https://huggingface.co/onnx-community/moonshine-base-ONNX/resolve/b1e9b6aae3c3c7298f10c3798393fdf38e8fbbad';
 
 /** @type {ModelEntry[]} */
 export const MODEL_CATALOG = Object.freeze([
@@ -69,6 +72,20 @@ export const MODEL_CATALOG = Object.freeze([
       { url: `${MOONSHINE}/tokenizer.json`, size: 3761754, sha256: '7b913404bdd039af4756783218af4440bc07fb7d6d8258d677e34f95b3ec416f' },
     ],
     engine: { kind: 'moonshine', tokenizer: 'sentencepiece', start: [1], eos: 2, maxTokens: 194, tokensPerSec: 6.5 },
+    rank: 1, noteKey: 'voiceModel.note.sttTiny',
+  },
+  // Moonshine base(q8, 67MB): 실제 사람 음성(LibriSpeech 표본 73문장, 8분) WER 8.7%(tiny 10.0%, Whisper base.en 9.8%),
+  // PC 처리 시간 ÷ 음성 길이 0.15(tiny 0.07, Whisper base.en 0.6). 설치되어 있으면 tiny보다 먼저 쓴다(rank).
+  {
+    id: 'moonshine-base-en-q8', kind: 'stt', name: 'Moonshine base', locale: 'en', gender: null, version: 'onnx-community b1e9b6a',
+    license: 'MIT (Useful Sensors)', source: 'Moonshine (Useful Sensors), ONNX: onnx-community', sourceUrl: 'https://huggingface.co/onnx-community/moonshine-base-ONNX',
+    files: [
+      { url: `${MOONSHINE_BASE}/onnx/encoder_model_quantized.onnx`, size: 20513063, sha256: '1dd9ab0a7f987113d30affcba5a068d11c8f90fa0223caa3e491ade431ad9751' },
+      { url: `${MOONSHINE_BASE}/onnx/decoder_model_merged_quantized.onnx`, size: 42498870, sha256: 'cc9f3cd6698a369c6008b41aa60aa3fb3322e7f03c9bdf19d8e6b7200afca4f3' },
+      { url: `${MOONSHINE_BASE}/tokenizer.json`, size: 3761754, sha256: '7b913404bdd039af4756783218af4440bc07fb7d6d8258d677e34f95b3ec416f' },
+    ],
+    engine: { kind: 'moonshine', tokenizer: 'sentencepiece', start: [1], eos: 2, maxTokens: 194, tokensPerSec: 6.5 },
+    rank: 2, noteKey: 'voiceModel.note.sttBase',
   },
 ]);
 

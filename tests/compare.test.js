@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  compareTexts, matchRate, isSpellingError, errorSentences, blankedSentence, errorRefIndexes, CONTRACTIONS, diffJson,
+  compareTexts, matchRate, isSpellingError, errorSentences, blankedSentence, errorRefIndexes, CONTRACTIONS, diffJson, HOMOPHONES,
 } from '../src/learning/index.js';
 
 const types = (r) => r.ops.map((o) => o.type);
@@ -146,4 +146,15 @@ test('WRT-003: 1,000단어 비교 ≤ 500ms', () => {
   const ms = performance.now() - t0;
   assert.ok(ms <= 500, `${ms.toFixed(0)}ms`);
   assert.ok(r.rate > 70 && r.rate < 100);
+});
+
+test('SPK-005: 말하기 동음어·약어 동치(인식기가 소리로 구별 못 하는 철자), 쓰기는 구별', () => {
+  const sp = (r, h) => compareTexts(r, h, { speech: true }).rate;
+  assert.equal(sp('Here I stand for two hours.', 'hear i stand 4 to hours'), 100);
+  assert.equal(sp('Their house is right there.', 'there house is write their'), 100);
+  assert.equal(sp('I know Mr. Smith.', 'I no mister Smith'), 100);
+  assert.equal(sp('I knew it was new.', 'I new it was knew'), 100);
+  assert.ok(sp('Here I stand.', 'there I stand') < 100, '동음어가 아니면 오류');
+  assert.ok(compareTexts('Here I stand.', 'hear I stand').rate < 100, '쓰기는 철자를 구별');
+  assert.ok(HOMOPHONES.length >= 60);
 });

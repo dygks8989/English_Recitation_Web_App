@@ -1739,5 +1739,8 @@
   "eval.myRecordingStop": "정지",
   "eval.sttEngine": "인식 방식: {name}",
   "app.updated": "새 버전 {version}으로 업데이트했어요.",
-  "app.version": "버전 {version}"
+  "app.version": "버전 {version}",
+  "voiceModel.note.sttTiny": "빠름",
+  "voiceModel.note.sttBase": "더 정확함(오류 약 13% 적음) · 인식 시간 약 2배 · 설치하면 이 모델을 씀",
+  "eval.micStarting": "마이크 준비 중… 녹음 화면이 나오면 말하세요"
 }

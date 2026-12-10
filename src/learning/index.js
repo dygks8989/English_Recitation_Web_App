@@ -14,7 +14,7 @@ export {
 export { StepRunner, WAIT_TICK_MS } from './runner.js';
 export { ActivityClock, buildHistoryRecords, buildQuizHistory, IDLE_LIMIT_MS } from './history.js';
 export {
-  compareTexts, matchRate, tokenize, align, charDistance, isSpellingError, sameKey, errorSentences, errorRefIndexes,
+  compareTexts, matchRate, tokenize, align, charDistance, isSpellingError, sameKey, sameSpoken, HOMOPHONES, errorSentences, errorRefIndexes,
   blankedSentence, diffJson, CONTRACTIONS, UK_US, FILLERS,
 } from './compare.js';
 export { EvalSession } from './evaluate.js';

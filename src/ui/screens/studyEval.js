@@ -227,7 +227,7 @@ export function mountEval(p) {
 
   // ---------- 말하기 ----------
   async function startRecording() {
-    if (rec === 'recording' || rec === 'recognizing') return;
+    if (rec === 'recording' || rec === 'recognizing' || rec === 'starting') return;
     p.onActivity();
     stopAudio();
     const provider = stt();
@@ -237,6 +237,9 @@ export function mountEval(p) {
     liveOnly = provider.mode === 'live' && liveSttBlocksRecording();
     if (liveOnly) recorder.release(); // 열린 마이크를 닫아 인식기가 소리를 받게 한다
     activeRec = liveOnly ? timerRec : recorder;
+    // 마이크가 실제로 소리를 받기 시작할 때까지 '준비 중'을 보인다(바로 말하면 앞부분이 잘리던 문제).
+    rec = 'starting';
+    paint();
     try {
       await activeRec.start({
         maxMs,
@@ -514,8 +517,9 @@ export function mountEval(p) {
           recErr === 'error.stt.unsupported' ? h('button', { class: 'btn primary', onClick: () => { dispose(); p.onFallbackWrite(); } }, t('eval.toWriting'))
             : h('button', { class: 'btn primary', onClick: () => { rec = 'ready'; startRecording(); } }, t('eval.rerecord'))));
     }
-    if (rec === 'recognizing') {
-      return h('section', { class: 'rec-panel', 'aria-live': 'polite' }, h('div', { class: 'spinner', 'aria-hidden': 'true' }), h('strong', null, t('eval.recognizing')));
+    if (rec === 'recognizing' || rec === 'starting') {
+      return h('section', { class: 'rec-panel', 'aria-live': 'polite' }, h('div', { class: 'spinner', 'aria-hidden': 'true' }),
+        h('strong', null, t(rec === 'starting' ? 'eval.micStarting' : 'eval.recognizing')));
     }
     const recording = rec === 'recording';
     if (recording) paintMeter();

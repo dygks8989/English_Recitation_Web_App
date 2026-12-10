@@ -6,6 +6,8 @@
 
 /** 녹음 감시 주기. */
 export const MONITOR_TICK_MS = 100;
+/** 마이크를 막 연 뒤 음량 자동 조절이 자리 잡을 때까지 기다리는 시간(ms). */
+const MIC_SETTLE_MS = 250;
 /** 레벨을 측정할 수 없을 때의 값(무음으로 보지 않는다). */
 const NO_LEVEL = null;
 
@@ -117,9 +119,12 @@ export function createRecorder(env = {}) {
      *           onAutoStop?: (reason: 'max' | 'silence') => void }} [opt] 감시 옵션(없으면 감시하지 않음)
      */
     async start(opt) {
+      const opened = !stream;
       if (!stream) {
         try {
-          stream = await getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+          // 음성 인식용 원음: 잡음 억제·에코 제거를 끈다. Android의 잡음 억제는 말 시작 부분을 깎아 인식 정확도를 떨어뜨리고,
+          // 에코 제거를 켜면 통화 모드로 열려 소리가 수화기 음질이 된다. 음량 자동 조절은 켜 둔다(작은 목소리 보정).
+          stream = await getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: true } });
         } catch (err) {
           throw Object.assign(new Error('mic'), mapMicError(err));
         }
@@ -128,7 +133,14 @@ export function createRecorder(env = {}) {
       chunks = [];
       rec = new Rec(stream, mimeType ? { mimeType } : undefined);
       rec.ondataavailable = (e) => { if (e.data?.size) chunks.push(e.data); };
-      rec.start();
+      // 녹음기가 실제로 시작될 때(start 이벤트)까지 기다린 뒤 돌아간다: 그 전에 '녹음 중'을 보이면 바로 말한 앞부분이 빠진다.
+      // 마이크를 막 연 직후의 짧은 구간은 음량 자동 조절이 자리 잡는 중이므로 조금 더 기다린다(MIC_SETTLE_MS).
+      const r = rec;
+      if ('onstart' in r) {
+        await new Promise((resolve) => { const timer = setTimeout(resolve, 1000); r.onstart = () => { clearTimeout(timer); resolve(); }; r.start(); });
+        if (opened) await new Promise((resolve) => setTimeout(resolve, MIC_SETTLE_MS));
+      } else r.start();
+      if (rec !== r) return; // 기다리는 동안 release()·stop()됨
       if (opt && (opt.onTick || opt.onAutoStop)) {
         const level = levelOf();
         const monitor = new RecordingMonitor({ maxMs: opt.maxMs ?? 120000, silenceMs: opt.silenceMs, silenceDb: opt.silenceDb });
