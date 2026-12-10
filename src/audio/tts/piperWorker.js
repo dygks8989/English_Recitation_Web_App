@@ -9,14 +9,10 @@
  *    여러 스레드(최대 4)로, 아니면 단일 스레드로 돈다.
  *    - Piper: 입력 input(int64 ID)·input_lengths·scales[noise, length, noise_w] → output(float32 PCM).
  *      속도는 length_scale을 나눠 반영한다(rate 2 = 길이 절반).
- *    - Kokoro: 음소 문자열(espeak 출력의 phonemes, kokoro.js와 같은 치환)을 토크나이저 표로 문자별 ID로 바꾸고
- *      앞뒤에 0을 붙여 input_ids로, 음성 스타일 표(510×256)의 (토큰 수 − 2)번째 행을 style로, rate를 speed로 넣어
- *      waveform(24kHz)을 얻는다. 510 토큰을 넘으면 구두점·공백에서 나눠 합성하고 이어 붙인다.
  * 모든 파일은 같은 출처(vendor/)와 OPFS 모델에서만 읽으므로 합성 중 외부 네트워크 요청이 없다(ITF-001 ②).
  *
- * 메시지: { type:'load', id, modelId, onnx: Blob, config, voices? } → { id, ok }
- *          (Kokoro는 config = { engine: 'kokoro', vocab, sampleRate }, voices = { 음성ID: Blob })
- *        { type:'synth', id, text, rate, voice?, lang? } → { id, ok, pcm: Float32Array, sampleRate }
+ * 메시지: { type:'load', id, modelId, onnx: Blob, config } → { id, ok }
+ *        { type:'synth', id, text, rate } → { id, ok, pcm: Float32Array, sampleRate }
  */
 /* eslint-env worker */
 /* global importScripts, createPiperPhonemize */
@@ -26,7 +22,7 @@ const ESPEAK_FILES = ['phontab', 'phonindex', 'phondata', 'intonations', 'en_dic
 
 let phonemizer = null; // Promise<{ M, takeOut }>
 let ort = null;
-let session = null; // { modelId, s, config, styles? }
+let session = null; // { modelId, s, config }
 
 /** 스레드 수: 교차 출처 격리일 때만 SharedArrayBuffer를 쓸 수 있다. */
 const threads = () => (self.crossOriginIsolated ? Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1)) : 1);
@@ -68,20 +64,18 @@ async function loadOrt() {
   return ort;
 }
 
-async function load({ modelId, onnx, config, voices }) {
+async function load({ modelId, onnx, config }) {
   if (session?.modelId === modelId) return;
   const o = await loadOrt();
   await loadPhonemizer();
   const buf = new Uint8Array(await onnx.arrayBuffer());
-  const styles = {};
-  for (const [k, b] of Object.entries(voices || {})) styles[k] = new Float32Array(await b.arrayBuffer());
   const prev = session;
   session = null;
   prev?.s.release?.();
-  session = { modelId, s: await o.InferenceSession.create(buf), config, styles };
+  session = { modelId, s: await o.InferenceSession.create(buf), config };
 }
 
-/** 텍스트 → espeak 출력(JSON: phoneme_ids, phonemes). */
+/** 텍스트 → espeak 출력(JSON: phoneme_ids). */
 async function phonemize(text, voice) {
   const { M, takeOut } = await loadPhonemizer();
   M.callMain(['-l', voice, '--input', JSON.stringify([{ text }]), '--espeak_data', '/espeak-ng-data']);
@@ -90,60 +84,8 @@ async function phonemize(text, voice) {
   return JSON.parse(out);
 }
 
-const KOKORO_MAX = 510; // 스타일 표 행 수 = 앞뒤 0을 뺀 최대 토큰 수
-
-/** Kokoro 음소 문자열: 구두점 뒤 공백, espeak 기호를 Kokoro 표 기호로(kokoro.js와 같은 치환). */
-const kokoroPhonemes = (list) => list.join(' ')
-  .replace(/([.!?;:,])(?=\S)/g, '$1 ').replace(/ʲ/g, 'j').replace(/r/g, 'ɹ').replace(/x/g, 'k').replace(/ɬ/g, 'l')
-  .replace(/\s+/g, ' ').trim();
-
-/** 음소 문자열을 KOKORO_MAX 이하 조각으로: 구두점 뒤 → 공백 → 강제 순으로 자른다. */
-function chunkPhonemes(ps, max = KOKORO_MAX - 10) {
-  const out = [];
-  let rest = ps;
-  while (rest.length > max) { // 음소 기호는 모두 BMP 문자라 길이 = 토큰 수
-    const head = rest.slice(0, max);
-    let cut = Math.max(...['. ', '! ', '? ', '; ', ': ', ', '].map((p) => head.lastIndexOf(p)));
-    cut = cut > max / 3 ? cut + 1 : head.lastIndexOf(' ');
-    if (cut <= 0) cut = head.length;
-    out.push(rest.slice(0, cut).trim());
-    rest = rest.slice(cut).trim();
-  }
-  if (rest) out.push(rest);
-  return out;
-}
-
-async function synthKokoro({ id, text, rate, voice, lang }) {
-  const { s, config, styles } = session;
-  const style = styles[voice] || Object.values(styles)[0];
-  if (!style) throw new Error('voice not loaded');
-  const ps = kokoroPhonemes((await phonemize(text, lang || 'en-us')).phonemes || []);
-  const parts = [];
-  const pieces = chunkPhonemes(ps);
-  let done = 0;
-  for (const piece of pieces) {
-    // 긴 문장은 조각마다 진행을 알린다(화면의 "음성 합성 중 n%", 마지막 조각은 결과와 함께 끝난다)
-    if (pieces.length > 1 && done > 0) self.postMessage({ id, progress: { done, total: pieces.length } });
-    done++;
-    const ids = [...piece].map((c) => config.vocab[c]).filter((x) => x != null);
-    if (!ids.length) continue;
-    const n = Math.min(ids.length, KOKORO_MAX - 1);
-    const feeds = {
-      input_ids: new ort.Tensor('int64', BigInt64Array.from([0, ...ids.slice(0, n), 0], (x) => BigInt(x)), [1, n + 2]),
-      style: new ort.Tensor('float32', style.slice(n * 256, n * 256 + 256), [1, 256]),
-      speed: new ort.Tensor('float32', Float32Array.from([rate || 1]), [1]),
-    };
-    parts.push((await s.run(feeds)).waveform.data);
-  }
-  const pcm = new Float32Array(parts.reduce((a, p) => a + p.length, 0));
-  let o = 0;
-  for (const p of parts) { pcm.set(p, o); o += p.length; }
-  return { pcm, sampleRate: config.sampleRate || 24000 };
-}
-
-async function synth({ id, text, rate, voice, lang }) {
+async function synth({ text, rate }) {
   if (!session) throw new Error('model not loaded');
-  if (session.config.engine === 'kokoro') return synthKokoro({ id, text, rate, voice, lang });
   const { s, config } = session;
   const ids = (await phonemize(text, config.espeak?.voice || 'en-us')).phoneme_ids;
   const inf = config.inference || {};

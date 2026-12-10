@@ -34,11 +34,9 @@ Now we are engaged in a great civil war, testing whether that nation, or any nat
 // S7 기기 내 TTS 시험 모델(LJSpeech)을 .cache/piper에 준비한다(SHA-256 확인).
 const TTS_MODEL = MODEL_CATALOG.find((m) => m.id === 'piper-en_US-ljspeech-medium');
 const STT_MODEL = MODEL_CATALOG.find((m) => m.id === 'moonshine-tiny-en-q8');
-const KOKORO = MODEL_CATALOG.find((m) => m.id === 'kokoro-82m-v1.0-q8');
 mkdirSync('.cache/piper', { recursive: true });
-/** 캐시 파일 경로: 파일명이 겹치는 모델(tokenizer.json)은 Kokoro 쪽에 접두사를 붙인다. */
-const cachePath = (url) => '.cache/piper/' + (url.includes('/Kokoro-') ? 'kokoro-' : '') + url.split('/').pop();
-for (const f of [...TTS_MODEL.files, ...STT_MODEL.files, ...KOKORO.files]) {
+const cachePath = (url) => '.cache/piper/' + url.split('/').pop();
+for (const f of [...TTS_MODEL.files, ...STT_MODEL.files]) {
   const path = cachePath(f.url);
   if (existsSync(path) && createHash('sha256').update(readFileSync(path)).digest('hex') === f.sha256) continue;
   const res = await fetch(f.url);
@@ -2471,49 +2469,59 @@ try {
   console.log(`접근성 점검: 화면 ${screensA11y.length}×2, 위반 ${a11y.length}`);
   if (a11y.length) fail(`접근성 위반 ${a11y.length}건(a11y.txt): ` + a11y.slice(0, 8).join(" | "));
 
-  // ---------- 자연스러운 기기 내 음성 Kokoro(SRS-ITF-016, VCE-001/002) ----------
-  await page.goto(base + '#/settings');
-  const kRow = page.locator('[data-model="kokoro-82m-v1.0-q8"]');
-  await kRow.getByText('목소리 7개(미국 억양·영국 억양)', { exact: false }).waitFor();
-  await kRow.getByRole('button', { name: '내려받기' }).click();
-  await page.getByRole('alertdialog').getByRole('button', { name: '내려받기' }).click();
-  await kRow.getByText('설치됨').waitFor({ timeout: 180000 });
-  await vItem('Kokoro Heart').locator('[aria-checked="true"]').waitFor();
-  await vItem('Kokoro Heart').getByText('여성 · 미국 억양 · 오프라인 · 매우 자연스러운 억양').waitFor();
-  await vItem('Kokoro George').getByText('남성 · 영국 억양', { exact: false }).waitFor();
-  const kk = await page.evaluate(async () => {
-    const a = await import('./src/audio/index.js');
-    const out = { iso: self.crossOriginIsolated };
-    for (const v of ['af_heart', 'bm_george']) {
-      const t0 = performance.now();
-      const blob = await a.piperProvider.synthesize('We have come to dedicate a portion of that field, as a final resting place.', { voiceId: `kokoro-82m-v1.0-q8/${v}`, locale: 'en-US', rate: 1, volume: 1 });
-      const dv = new DataView(await blob.arrayBuffer());
-      out[v] = { ms: Math.round(performance.now() - t0), rate: dv.getUint32(24, true), sec: (dv.getUint32(40, true) / 2 / dv.getUint32(24, true)) };
-    }
-    return out;
+  // ---------- 지원 끝낸 기기 내 모델 정리(예전 Kokoro 설치분): 앱 시작 때 레코드·파일 삭제, 고른 음성은 브라우저 음성으로 ----------
+  await page.evaluate(async () => {
+    const d = await import('/src/data/index.js');
+    await d.put(d.STORES.voiceModels, { id: 'kokoro-82m-v1.0-q8', kind: 'tts', name: 'Kokoro', locale: 'en-US', installed_at: Date.now() });
+    const root = await navigator.storage.getDirectory();
+    const dir = await (await root.getDirectoryHandle('models', { create: true })).getDirectoryHandle('kokoro-82m-v1.0-q8', { create: true });
+    const w = await (await dir.getFileHandle('model_quantized.onnx', { create: true })).createWritable();
+    await w.write(new Uint8Array(16)); await w.close();
+    await d.setSetting('voice.provider', 'piper');
+    await d.setSetting('voice.voiceName', 'kokoro-82m-v1.0-q8/af_heart');
   });
-  if (!kk.iso) fail('교차 출처 격리 안 됨(멀티스레드 합성 불가)');
-  for (const v of ['af_heart', 'bm_george']) if (kk[v].rate !== 24000 || !(kk[v].sec > 2 && kk[v].sec < 12)) fail('Kokoro 합성 ' + JSON.stringify(kk));
-  console.log('Kokoro 14단어 합성(PC, 적재 포함/적재 후) ms:', kk.af_heart.ms, kk.bm_george.ms, '음성 길이 s:', kk.bm_george.sec.toFixed(1));
-  await vItem('Kokoro Heart').scrollIntoViewIfNeeded();
-  await page.screenshot({ path: `${OUT}/42b-voice-kokoro.png` });
-  // VCE-007: 합성이 늦으면 "음성 합성 중… n%" 표시 → 끝나면 사라짐(처음 읽는 문장 = 캐시 없음)
+  await page.goto(base + '#/settings');
+  await page.reload();
+  await page.locator('.voice-list').waitFor();
+  const pruned = await page.evaluate(async () => {
+    const d = await import('/src/data/index.js');
+    const models = await (await navigator.storage.getDirectory()).getDirectoryHandle('models');
+    let dirGone = false;
+    try { await models.getDirectoryHandle('kokoro-82m-v1.0-q8'); } catch { dirGone = true; }
+    return { iso: self.crossOriginIsolated, rec: !!(await d.get(d.STORES.voiceModels, 'kokoro-82m-v1.0-q8')), dirGone, provider: d.getSetting('voice.provider'), name: d.getSetting('voice.voiceName') };
+  });
+  if (!pruned.iso) fail('교차 출처 격리 안 됨(멀티스레드 합성 불가)');
+  if (pruned.rec || !pruned.dirGone || pruned.provider !== 'webspeech' || pruned.name !== '') fail('지원 끝낸 모델 정리 ' + JSON.stringify(pruned));
+  if (await page.locator('.voice-list').getByText('Kokoro').count()) fail('음성 목록에 Kokoro가 남음');
+  // VCE-007: 합성이 늦으면 "음성 합성 중… n%" 표시 → 끝나면 사라짐(새로 연 화면 = 모델 적재부터, 처음 쓰는 속도 = 캐시 없음)
+  await page.evaluate(async () => {
+    const d = await import('/src/data/index.js');
+    await d.setSetting('voice.provider', 'piper');
+    await d.setSetting('voice.voiceName', 'piper-en_US-ljspeech-medium');
+    await d.setSetting('voice.rate', 0.9);
+  });
   await page.goto(base + `#/doc/${gid}`);
+  await page.reload();
   await page.locator('.reader .s').first().waitFor();
   await page.locator('.reader .s').nth(0).click();
   await selPlay();
   const ttsWait = page.locator('.tts-wait:not([hidden])');
   await ttsWait.waitFor({ timeout: 5000 });
   await ttsWait.getByText(/음성 (합성 중|모델 불러오는 중)…/).waitFor();
-  await ttsWait.locator('.tts-wait-pct', { hasText: /^\d+%$/ }).waitFor({ timeout: 10000 });
   await page.screenshot({ path: `${OUT}/42c-tts-wait.png` });
-  const pctA = Number((await ttsWait.locator('.tts-wait-pct').textContent()).replace('%', ''));
-  await page.waitForTimeout(700);
-  const pctB = Number(((await ttsWait.locator('.tts-wait-pct').textContent().catch(() => '100%')) || '100%').replace('%', ''));
-  if (!(pctB >= pctA)) fail(`VCE-007: 진행률이 줄어듦 ${pctA} → ${pctB}`);
+  // 진행률은 합성 단계에서만 보인다(Piper는 합성이 짧아 못 볼 수도 있음): 보이면 줄지 않는지 확인
+  const pcts = [];
+  while (await ttsWait.count()) {
+    const txt = (await ttsWait.locator('.tts-wait-pct').textContent().catch(() => '')) || '';
+    if (/^\d+%$/.test(txt)) pcts.push(Number(txt.replace('%', '')));
+    await page.waitForTimeout(100);
+  }
+  if (pcts.some((v, i) => i && v < pcts[i - 1])) fail('VCE-007: 진행률이 줄어듦 ' + pcts.join(','));
   await page.locator('.tts-wait').waitFor({ state: 'hidden', timeout: 60000 });
   await page.locator('.selbar').getByRole('button', { name: '선택 해제' }).click();
+  const [pctA, pctB] = [pcts[0] ?? '-', pcts.at(-1) ?? '-'];
   console.log('합성 대기 표시: 진행률', pctA, '→', pctB);
+  await page.evaluate(async () => { const d = await import('/src/data/index.js'); await d.setSetting('voice.rate', 1); });
 
   // ---------- S7 데이터 삭제(SRS-SEC-009) ----------
   const countAll = (names) => idb((db, ns) => new Promise((res) => {

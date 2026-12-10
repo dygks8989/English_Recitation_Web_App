@@ -133,32 +133,7 @@ test('AUD-005: 일시정지 후 재개는 같은 오디오를 그 위치부터 �
   player.stop();
 });
 
-test('VCE-004/ITF-016: Kokoro — 모델 하나의 목소리가 각각 항목이 되고, 합성 요청에 목소리·espeak 억양을 넘긴다', async () => {
-  const msgs = [];
-  const worker = () => {
-    const w = { postMessage(msg) { msgs.push(msg); setTimeout(() => w.onmessage({ data: msg.type === 'synth'
-      ? { id: msg.id, ok: true, pcm: new Float32Array(2400), sampleRate: 24000, ms: 1 } : { id: msg.id, ok: true } }), 0); } };
-    return w;
-  };
-  const loads = [];
-  const p = createPiperProvider({ createWorker: worker, cache: memCache(),
-    readModel: async (id) => { loads.push(id); return { onnx: new Blob([]), config: { engine: 'kokoro' }, voices: { af_heart: new Blob([]), bm_george: new Blob([]) } }; },
-    listInstalled: async () => [{ id: 'kokoro-82m-v1.0-q8', name: 'Kokoro', locale: 'en-US' }, { id: 'us', name: 'US', locale: 'en-US' }] });
-  await p.refresh();
-  const voices = await p.listVoices();
-  assert.equal(voices.length, 8, 'Kokoro 7 + Piper 1');
-  const george = voices.find((v) => v.id === 'kokoro-82m-v1.0-q8/bm_george');
-  assert.deepEqual([george.name, george.locale, george.gender, george.engine, george.local], ['Kokoro George', 'en-GB', 'male', 'kokoro', true]);
-  assert.equal(p.resolveVoice({ locale: 'en-GB' }).id, 'kokoro-82m-v1.0-q8/bf_emma', '이름이 없으면 억양으로');
-  await p.synthesize('Hello.', { voiceId: george.id, locale: 'en-US', rate: 1.2 });
-  await p.synthesize('Hello.', { voiceId: 'kokoro-82m-v1.0-q8/af_heart', locale: 'en-US', rate: 1.2 });
-  assert.deepEqual(loads, ['kokoro-82m-v1.0-q8'], '같은 모델은 한 번만 적재');
-  const synth = msgs.filter((m) => m.type === 'synth');
-  assert.deepEqual(synth.map((m) => [m.voice, m.lang]), [['bm_george', 'en-gb-x-rp'], ['af_heart', 'en-us']]);
-  assert.ok(msgs.find((m) => m.type === 'load').voices.af_heart, '목소리 스타일을 함께 적재');
-});
-
-test('VCE-007: 합성 대기 상태 — 모델 적재 → 합성(조각 진행) → 끝, 캐시 적중은 적재·합성 단계 없음, 미리 합성을 기다리면 이어서 알림', async () => {
+test('VCE-007: 합성 대기 상태 — 모델 적재 → 합성 → 끝, 캐시 적중은 적재·합성 단계 없음, 미리 합성을 기다리면 이어서 알림', async () => {
   const { beginTtsWait, currentTtsWait, onTtsWait, estimateFraction } = await import('../src/audio/tts/activity.js');
   // 진행률: 조각 진행과 예상 시간 중 큰 값, 95% 상한, 합성 전 단계는 0
   assert.equal(estimateFraction({ phase: 'load', startedAt: 0, estimateMs: 100, chunkDone: 0, chunkTotal: 0 }, 50), 0);
@@ -170,13 +145,11 @@ test('VCE-007: 합성 대기 상태 — 모델 적재 → 합성(조각 진행) 
   w.end();
   assert.equal(currentTtsWait(), null);
 
-  // 워커가 조각 진행을 먼저 보내고 결과를 보낸다
   const log = [];
   const worker = () => {
     const wk = { postMessage(msg) {
       log.push(msg.type);
       setTimeout(() => {
-        if (msg.type === 'synth') wk.onmessage({ data: { id: msg.id, progress: { done: 1, total: 2 } } });
         wk.onmessage({ data: msg.type === 'synth' ? { id: msg.id, ok: true, pcm: new Float32Array(2205), sampleRate: 22050, ms: 5 } : { id: msg.id, ok: true } });
       }, 0);
     } };
@@ -191,7 +164,6 @@ test('VCE-007: 합성 대기 상태 — 모델 적재 → 합성(조각 진행) 
   await new Promise((r) => { p.speak('A fairly long sentence to synthesize.', { voiceId: 'us', locale: 'en-US' }); const t = setInterval(() => { if (audios.length) { clearInterval(t); r(); } }, 1); });
   assert.ok(seen.includes('load:0/0'), seen.join(','));
   assert.ok(seen.includes('synth:0/0'), seen.join(','));
-  assert.ok(seen.includes('synth:1/2'), seen.join(','));
   assert.equal(seen.at(-1), 'none');
   // 같은 문장 다시 = 캐시 적중: 적재·합성 단계 없이 끝
   seen.length = 0;

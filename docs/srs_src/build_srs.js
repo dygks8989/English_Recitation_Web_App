@@ -9,7 +9,7 @@ const {
 } = require('docx');
 
 const SRC = __dirname;
-const OUT = path.join(SRC, '..', 'SRS_영어발음암송학습웹앱_v1.19.docx');
+const OUT = path.join(SRC, '..', 'SRS_영어발음암송학습웹앱_v1.20.docx');
 const FONT = '맑은 고딕';
 const DOC_TITLE = '영어 발음·암송 학습 웹 애플리케이션';
 
@@ -120,7 +120,7 @@ const LANDSCAPE_W = 16838 - 2 * 1134; // 14570
 
 function headerFooter() {
   return {
-    headers: { default: new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [run(`${DOC_TITLE} 소프트웨어 요구사항 명세서(SRS) v1.19`, { size: 16, color: '7F7F7F' })] })] }) },
+    headers: { default: new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [run(`${DOC_TITLE} 소프트웨어 요구사항 명세서(SRS) v1.20`, { size: 16, color: '7F7F7F' })] })] }) },
     footers: { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ children: ['- ', PageNumber.CURRENT, ' -'], font: FONT, size: 18 })] })] }) },
   };
 }
@@ -132,7 +132,7 @@ front.push(para(DOC_TITLE, { size: 40, bold: true, align: AlignmentType.CENTER, 
 front.push(para('소프트웨어 요구사항 명세서', { size: 48, bold: true, align: AlignmentType.CENTER, after: 120 }));
 front.push(para('(Software Requirements Specification, SRS)', { size: 24, align: AlignmentType.CENTER, after: 1600 }));
 front.push(table(['항목', '내용'], [
-  ['문서 버전', '1.19'],
+  ['문서 버전', '1.20'],
   ['작성일', '2026-12-07'],
   ['상위 문서', '시스템 요구사항 명세서(SSRS) v1.1'],
   ['문서 목적', 'SSRS 요구사항의 소프트웨어 수준 구체화, 정량적 합격 기준 정의 및 시험평가 기준 수립'],
@@ -157,6 +157,7 @@ front.push(table(['버전', '일자', '변경 내용', '작성'], [
   ['1.17', '2026-12-10', '번역 어댑터에 본인 무료 키 공급자(Microsoft Azure AI Translator F0, 월 200만 자) 추가: 브라우저 내장 번역기 → 본인 키 번역 → 키 없는 무료 번역 → 직역 순, 키 오류·한도 시 다음 공급자로(ITF-012), 월 사용량·한도(ITF-015, P-32), 무료 원칙 범위에 선택 번역 포함(DEC-002)', '개발팀'],
   ['1.18', '2026-12-10', '음성 합성 대기 표시 추가(VCE-007): 기기 내 음성 합성이 0.3초 넘게 걸리면 단계·진행률(%)을 화면 위쪽에 표시', '개발팀'],
   ['1.19', '2026-12-10', '쪽 넘김 효과를 종이 모서리가 말려 올라가는 모습으로 변경, 짧은 끌기는 원래 쪽으로 되돌림(VWR-001). 문장 선택 막대에 메모 버튼을 두고 콘텐츠에 추가는 더보기로 이동(VWR-005)', '개발팀'],
+  ['1.20', '2026-12-10', '기기 내 음성에서 Kokoro-82M 제외(사용자 평가: 브라우저 음성보다 부자연스러움), 지원을 끝낸 모델은 앱 시작 때 자동 삭제·음성 선택은 브라우저 음성으로 복귀(ITF-016, DEC-003)', '개발팀'],
   ['1.14', '2026-12-10', '페이지 넘김 모드의 쪽 경계를 줄 단위로 정해 잘린 줄 제거, 책장 넘김 효과 추가(VWR-001)', '개발팀'],
   ['1.13', '2026-12-10', '장·절 자유 배치(임의 문장 앞·뒤 삽입, 선택 후 버튼·끌어 놓기 이동, 기울임 표시)와 문장 앞 간격(TXT-009), 문단 첫 줄 들여쓰기(VWR-010), 문장 하이라이트·메모 추가(VWR-012). 엔터티 SentenceNote 추가, Paragraph.cont·Sentence.gap_before 추가', '개발팀'],
   ['1.12', '2026-12-10', '구조 편집 선택 개선(떨어진 문장 선택 불가, 적용 후 자동 해제, 한 줄 아이콘 바: TXT-005), 뒤로 가기 기록 규칙(SYS-006)', '개발팀'],
@@ -279,7 +280,7 @@ front.push(para('SSRS 14장의 설계 검토 항목(DEC-001~012)을 다음과 �
 const decRows = [
   ['DEC-001', '실행 환경', '서버 없는 PWA. HTTPS 정적 호스팅으로 배포하고 모든 처리를 사용자 기기 브라우저에서 수행. Android Chrome 우선, PC Chrome/Edge 지원, iOS 미지원. SSRS CON-003의 로컬 백엔드 권장은 모바일 우선 요구로 채택하지 않으며, 그 목적(로컬 저장·API 키 보호)은 SRS-REL-007, SRS-SEC-001로 대체 충족'],
   ['DEC-002', 'AI 처리 방식', '무료 원칙. 사용자에게 비용이 발생하는 유료 API는 사용하지 않는다. TTS·STT는 브라우저 내장 기능(Web Speech API)을 기본으로 하고, 무료 라이선스의 기기 내 음성 모델을 사용자가 선택해 한 번 내려받아 오프라인으로 쓴다(SRS-ITF-016). 발음 평가(DEC-005)와 선택 기능인 문장 번역(SRS-ITF-012)만 무료 등급 온라인 API를 사용자 본인 무료 키로 브라우저에서 직접 호출한다(무료 등급은 한도를 넘으면 거부될 뿐 과금되지 않고, 앱이 한도 전에 멈춘다). SSRS의 외부 TTS·STT API 연동(IF-001~008)은 기기 내 모델 어댑터로 대체 충족한다. 공급자 추상화 인터페이스로 교체 가능. 단어 사전은 공개 라이선스 영한 사전 데이터를 앱에 내장해 오프라인 기본 공급자로 쓰고, 외부 사전 API·번역 어댑터는 보강용으로 사용(SRS-ITF-012)'],
-  ['DEC-003', 'TTS 공급자', '브라우저 Web Speech API를 기본 어댑터로 적용(Android는 OS 설정의 무료 오프라인 영어 음성 설치 안내). 상업 이용 제한이 없는 무료 라이선스의 기기 내 신경망 TTS 모델(Piper 계열 영어 음성, 자연스러운 억양의 Kokoro-82M 다중 목소리 모델)을 선택 다운로드 어댑터로 적용. 설정은 공급자·억양 구분 없이 쓸 수 있는 음성 전체를 한 목록으로 보여 준다. 기기 내 모델이 없는 억양은 브라우저 음성으로 대체'],
+  ['DEC-003', 'TTS 공급자', '브라우저 Web Speech API를 기본 어댑터로 적용(Android는 OS 설정의 무료 오프라인 영어 음성 설치 안내). 상업 이용 제한이 없는 무료 라이선스의 기기 내 신경망 TTS 모델(Piper 계열 영어 음성. Kokoro-82M은 실사용 품질 평가에서 브라우저 음성보다 낮아 v1.20에서 제외)을 선택 다운로드 어댑터로 적용. 설정은 공급자·억양 구분 없이 쓸 수 있는 음성 전체를 한 목록으로 보여 준다. 기기 내 모델이 없는 억양은 브라우저 음성으로 대체'],
   ['DEC-004', 'STT 공급자', '브라우저 Web Speech API(실시간 인식, 브라우저에 따라 외부 서버 경유, 사용자 비용 없음)를 기본, 무료 라이선스의 기기 내 영어 음성 인식 모델(예: Whisper·Moonshine 계열 소형 모델)을 선택 다운로드 어댑터(녹음 파일 인식·오프라인)로 적용'],
   ['DEC-005', '발음 평가', '"암송 일치율"(내부 텍스트 비교 알고리즘)과 "발음 평가"(외부 발음 평가 API: 정확도·유창성·완전성·운율)를 별도 항목으로 구분. 발음 평가는 무료 등급 온라인 API(예: Microsoft Azure AI Speech F0 — 월 무료 한도를 넘으면 요청이 거부될 뿐 과금되지 않음)에 사용자가 본인 무료 키를 등록한 경우에만 활성. 유료 등급·유료 공급자는 지원하지 않으며, 무료 등급에서 발음 평가가 제공되지 않는 것으로 확인되면 기능을 제외한다'],
   ['DEC-006', '파일 저장', 'DB 서버·SQLite를 사용하지 않음. 구조화 데이터는 브라우저 IndexedDB, 파일은 OPFS에 저장하고, 영구 저장 요청·사용량 감시·백업 파일 내보내기(다운로드·공유)로 브라우저 저장소 삭제 위험에 대응'],

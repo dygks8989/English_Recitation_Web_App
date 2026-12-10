@@ -1,6 +1,6 @@
 /**
  * 설정 > 음성의 음성 목록(SRS-VCE-001~005): 억양 구분 없이 쓸 수 있는 영어 음성을 모두 보여 주고 고르게 한다.
- * - 기기 내 음성(내려받은 Kokoro·Piper 모델)과 브라우저·시스템 음성(Web Speech)을 한 목록에 둔다.
+ * - 기기 내 음성(내려받은 Piper 모델)과 브라우저·시스템 음성(Web Speech)을 한 목록에 둔다.
  * - 항목마다 설명(성별·억양 나라·오프라인 여부·자연스러움)과 미리 듣기 버튼이 있다.
  * - 미리 듣기는 한 번 누르면 한 번만 읽고, 읽는 중에 다시 누르면 멈춘다(겹쳐 쌓이지 않음).
  * - 시스템 음성이 나중에 설치·로딩되면(voiceschanged) 목록을 다시 그린다.
@@ -38,7 +38,7 @@ export function voiceDescription(v) {
     v.gender === 'female' || v.gender === 'male' ? t(`voiceModel.gender.${v.gender}`) : null,
     accentLabel(v.locale),
     v.local === false ? t('voice.online') : t('voice.offline'),
-    v.engine === 'kokoro' ? t('voice.veryNatural') : v.natural ? t('voice.natural') : null,
+    v.natural ? t('voice.natural') : null,
   ].filter(Boolean).join(' · ');
 }
 

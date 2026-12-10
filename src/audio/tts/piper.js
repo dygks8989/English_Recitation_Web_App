@@ -31,38 +31,27 @@ export async function warmPiperEngine() {
 }
 const FORMAT = 'wav';
 
-/** 기본 모델 적재: OPFS의 .onnx·.onnx.json(Piper) / .onnx·tokenizer.json·voices/*.bin(Kokoro). */
+/** 기본 모델 적재: OPFS의 .onnx·.onnx.json. */
 async function readModelDefault(id) {
   const entry = findModel(id);
   if (!entry) throw new KeyedError('voiceModel.err.unknown');
   const names = entry.files.map((f) => decodeURIComponent(new URL(f.url).pathname.split('/').pop()));
   const files = await Promise.all(names.map((n) => readModelFile(id, n)));
   if (files.some((f) => !f)) throw new KeyedError('tts.piper.missing');
-  if (entry.engine?.kind === 'kokoro') {
-    const vocab = JSON.parse(await files[1].text()).model.vocab;
-    const voices = Object.fromEntries(entry.voices.map((v) => [v.id, files[names.indexOf(`${v.id}.bin`)]]));
-    return { onnx: files[0], config: { engine: 'kokoro', vocab, sampleRate: entry.engine.sampleRate }, voices };
-  }
   return { onnx: files[0], config: JSON.parse(await files[1].text()) };
 }
 
 /**
- * 설치 모델 → 고를 수 있는 목소리 목록. 여러 목소리가 든 모델(Kokoro)은 목소리마다 `모델ID/음성ID` 항목이 된다.
+ * 설치 모델 → 고를 수 있는 목소리 목록(모델 하나 = 목소리 하나).
  * @param {{ id: string, name: string, locale: string, gender?: string }[]} models
- * @returns {{ id: string, modelId: string, voice?: string, name: string, locale: string, gender: string, engine: string }[]}
+ * @returns {{ id: string, modelId: string, name: string, locale: string, gender: string, engine: string }[]}
  */
 export function expandVoices(models) {
   return models.flatMap((m) => {
     const entry = findModel(m.id);
-    if (entry?.voices) {
-      return entry.voices.map((v) => ({ id: `${m.id}/${v.id}`, modelId: m.id, voice: v.id, name: `${entry.name} ${v.name}`, locale: v.locale, gender: v.gender, engine: entry.engine.kind }));
-    }
     return [{ id: m.id, modelId: m.id, name: m.name, locale: m.locale, gender: m.gender || entry?.gender || 'unknown', engine: 'piper' }];
   });
 }
-
-/** espeak 음성: 영국 억양은 RP, 나머지는 미국. */
-const espeakLang = (locale) => (/^en-GB/i.test(locale) ? 'en-gb-x-rp' : 'en-us');
 
 /**
  * @param {{ createWorker?: () => Worker, readModel?: (id: string) => Promise<{ onnx: Blob, config: object }>,
@@ -122,14 +111,14 @@ export function createPiperProvider(deps = {}) {
     if (loadedId === modelId && loadedModel) return loadedModel;
     loadedId = modelId;
     modelReady = false;
-    const p = readModel(modelId).then((m) => call({ type: 'load', modelId, onnx: m.onnx, config: m.config, voices: m.voices }).then(() => undefined));
+    const p = readModel(modelId).then((m) => call({ type: 'load', modelId, onnx: m.onnx, config: m.config }).then(() => undefined));
     loadedModel = p;
     p.then(() => { if (loadedModel === p) modelReady = true; }, () => { if (loadedId === modelId) { loadedModel = null; loadedId = null; } });
     return p;
   }
 
   /** 엔진별 글자당 합성 시간(ms, 최근 값의 이동 평균). 대기 표시의 예상 진행률에 쓴다. 기본값은 기준 기기 추정치. */
-  const msPerChar = { kokoro: 90, piper: 15 };
+  let msPerChar = 15;
   /** 진행 중 합성 작업의 대기 상태(같은 문장을 여러 곳에서 기다리면 모두에게 알린다). */
   const jobInfo = new Map();
 
@@ -161,17 +150,15 @@ export function createPiperProvider(deps = {}) {
     const info = { state: {}, watchers: new Set(watch ? [watch] : []) };
     const notify = (patch) => { Object.assign(info.state, patch); for (const w of info.watchers) w(patch); };
     jobInfo.set(key, info);
-    const engine = model.engine === 'kokoro' ? 'kokoro' : 'piper';
     const job = (async () => {
       const hit = await cache.get(key).catch(() => null);
       if (hit) return hit;
       if (!(loadedId === model.modelId && modelReady)) notify({ phase: 'load' });
       await ensureModel(model.modelId);
-      notify({ phase: 'synth', startedAt: performance.now(), estimateMs: text.length * msPerChar[engine], chunkDone: 0, chunkTotal: 0 });
-      const r = await call({ type: 'synth', text, rate, voice: model.voice, lang: espeakLang(model.locale) }, undefined,
-        (p) => notify({ chunkDone: p.done, chunkTotal: p.total }));
+      notify({ phase: 'synth', startedAt: performance.now(), estimateMs: text.length * msPerChar, chunkDone: 0, chunkTotal: 0 });
+      const r = await call({ type: 'synth', text, rate });
       stats.synthCount++; stats.lastMs = r.ms;
-      if (text.length >= 20) msPerChar[engine] = Math.round(msPerChar[engine] * 0.5 + (r.ms / text.length) * 0.5);
+      if (text.length >= 20) msPerChar = Math.round(msPerChar * 0.5 + (r.ms / text.length) * 0.5);
       const wav = pcmToWav(r.pcm, r.sampleRate);
       const blob = new Blob([wav], { type: 'audio/wav' });
       await cache.put(key, blob, { ...meta, text, durationMs: wavDurationMs(wav), sentenceId: opt.sentenceId, documentId: opt.documentId })

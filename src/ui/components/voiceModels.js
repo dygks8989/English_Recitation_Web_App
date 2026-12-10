@@ -37,11 +37,10 @@ export async function voiceModelSection(rerender) {
       if (entry.kind === 'tts') {
         await warmPiperEngine().catch(() => {}); // 엔진 파일을 미리 받아 서비스 워커에 캐시(오프라인 대비)
         await piperProvider?.refresh();
-        // 방금 받은 음성으로 바로 읽는다(여러 목소리 모델은 첫 목소리).
-        const first = entry.voices?.[0];
+        // 방금 받은 음성으로 바로 읽는다.
         await setSetting('voice.provider', 'piper');
-        await setSetting('voice.voiceName', first ? `${entry.id}/${first.id}` : entry.id);
-        await setSetting('voice.locale', first ? first.locale : entry.locale);
+        await setSetting('voice.voiceName', entry.id);
+        await setSetting('voice.locale', entry.locale);
         toast(t('voiceModel.done', { name: entry.name }));
       } else {
         await warmSttEngine().catch(() => {});
@@ -94,13 +93,10 @@ export async function voiceModelSection(rerender) {
         h('span', { class: 'spacer' }), action),
       h('div', { class: 'small muted' }, [
         t(`voiceModel.kind.${entry.kind}`),
-        entry.voices ? t('voiceModel.voices', { n: entry.voices.length, accents: [...new Set(entry.voices.map((v) => accentLabel(v.locale)))].join('·') })
-          : entry.kind === 'tts' ? accentLabel(entry.locale) : t('voiceModel.english'),
+        entry.kind === 'tts' ? accentLabel(entry.locale) : t('voiceModel.english'),
         entry.gender ? t(`voiceModel.gender.${entry.gender}`) : null,
-        entry.engine?.kind === 'kokoro' ? t('voice.veryNatural') : null,
         t('voiceModel.meta', { size: mb(modelSize(entry)), license: entry.license }),
       ].filter(Boolean).join(' · ')),
-      entry.engine?.kind === 'kokoro' ? h('span', { class: 'small muted' }, t('voiceModel.kokoroNote')) : null,
       h('a', { class: 'small', href: entry.sourceUrl, target: '_blank', rel: 'noopener' }, entry.source),
       d ? h('div', { style: 'margin-top: 8px' },
         h('div', { class: 'track', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': pct }, h('div', { id: `vm-bar-${entry.id}`, style: `width: ${pct}%` })),

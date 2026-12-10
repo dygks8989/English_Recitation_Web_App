@@ -118,6 +118,17 @@ export async function listInstalledModels(kind) {
   return kind ? all.filter((m) => m.kind === kind) : all;
 }
 
+/**
+ * 목록에서 빠진(지원을 끝낸) 모델을 지운다: 레코드와 OPFS 파일. 앱 시작 때 부른다.
+ * @param {{ root?: FileSystemDirectoryHandle }} [opt]
+ * @returns {Promise<string[]>} 지운 모델 ID
+ */
+export async function pruneRetiredModels(opt = {}) {
+  const gone = (await getAll(STORES.voiceModels)).filter((m) => !findModel(m.id)).map((m) => m.id);
+  for (const id of gone) await deleteModel(id, opt).catch(() => {});
+  return gone;
+}
+
 /** 설치된 모델 1건. @param {string} id */
 export const getInstalledModel = (id) => get(STORES.voiceModels, id);
 

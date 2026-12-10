@@ -9,12 +9,14 @@ import { createWebSpeechSTT } from './stt/webspeech.js';
 import { createDeviceSTT } from './stt/device.js';
 import { createAzurePronProvider, registerPronProvider } from './pron/provider.js';
 import { createMp3Service } from './mp3/export.js';
+import { pruneRetiredModels } from './models/manager.js';
+import { getSetting, setSetting } from '../data/index.js';
 
 export { registerTTSProvider, getTTSProvider, listTTSProviders } from './tts/provider.js';
 export { Player, REPEAT_LIMITS, normalizeRepeat, nextPosition } from './player.js';
 export { bindMediaSession, mediaTitle } from './mediaSession.js';
 export { MODEL_CATALOG, findModel, modelSize } from './models/catalog.js';
-export { installModel, deleteModel, listInstalledModels, getInstalledModel, readModelFile } from './models/manager.js';
+export { installModel, deleteModel, pruneRetiredModels, listInstalledModels, getInstalledModel, readModelFile } from './models/manager.js';
 export { createRecorder, mapMicError, RecordingMonitor, rmsDb } from './recorder.js';
 export { registerSTTProvider, getSTTProvider, listSTTProviders, STT_TIMEOUT_MS } from './stt/provider.js';
 export { createWebSpeechSTT, mapSpeechError } from './stt/webspeech.js';
@@ -53,5 +55,12 @@ export async function initAudio() {
   registerSTTProvider(deviceSTT);
   const pron = createAzurePronProvider();
   registerPronProvider(pron);
+  // 지원을 끝낸 모델(예: Kokoro)이 남아 있으면 지우고, 그 음성을 고른 상태였으면 브라우저 음성으로 되돌린다.
+  const gone = await pruneRetiredModels().catch(() => []);
+  const cur = String(getSetting('voice.voiceName') || '');
+  if (gone.some((id) => cur === id || cur.startsWith(`${id}/`))) {
+    await setSetting('voice.voiceName', '').catch(() => {});
+    await setSetting('voice.provider', 'webspeech').catch(() => {});
+  }
   await Promise.all([piperProvider.refresh(), deviceSTT.refresh(), pron.refresh()]);
 }
