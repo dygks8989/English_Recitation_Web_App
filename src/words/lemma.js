@@ -41,7 +41,7 @@ const ARCHAIC = Object.freeze({
   hast: 'have', hath: 'have', hadst: 'have', art: 'be', wast: 'be', wert: 'be', doth: 'do', dost: 'do', didst: 'do',
   shalt: 'shall', wilt: 'will', canst: 'can', couldst: 'could', shouldst: 'should', wouldst: 'would', mayest: 'may',
   saith: 'say', goeth: 'go', cometh: 'come', knoweth: 'know', maketh: 'make', giveth: 'give', taketh: 'take', loveth: 'love',
-  thee: 'thou', thy: 'thou', thine: 'thou', ye: 'you',
+  thee: 'thou', thy: 'thou', thine: 'thou', ye: 'you', whosoever: 'whoever', whatsoever: 'whatever',
 });
 
 /**
@@ -65,6 +65,13 @@ export function suffixCandidates(w) {
     if (/i$/.test(b) && suf !== 'ing') add(b.slice(0, -1) + 'y');
   }
   if (/'d$|n't$/.test(w)) add(w.replace(/'d$|n't$/, ''));
+  // -ly 부사 → 형용사(nobly → noble, happily → happy, basically → basic, quickly → quick)
+  if (/ly$/.test(w) && w.length > 4) {
+    if (/ily$/.test(w)) add(w.slice(0, -3) + 'y');
+    if (/bly$|ply$|tly$|dly$/.test(w)) add(w.slice(0, -1) + 'e');
+    if (/ically$/.test(w)) add(w.slice(0, -4));
+    add(w.slice(0, -2));
+  }
   return out;
 }
 

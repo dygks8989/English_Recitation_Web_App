@@ -416,3 +416,38 @@ test('TC-DIC-008: 보충 숙어(내장 사전에 없는 in order that 등)를 �
   const b = await svc().lookupPhrase(['in', 'spite', 'of']);
   assert.notEqual(b.idiom.source, 'bundled:app');
 });
+
+import { cleanKo, refineSenses } from '../src/words/senses.js';
+import { tagWords } from '../src/learning/index.js';
+
+test('TC-DIC-003: 뜻 정리 — 메타 설명 정리·대표 뜻 우선·중복 제거', async () => {
+  assert.equal(cleanKo('(타동사) 얻다; 획득하다'), '얻다, 획득하다');
+  assert.equal(cleanKo('...에 따르면'), '...에 따르면');
+  const r = refineSenses('zz', [{ pos: 'noun', ko: '라틴어(로마자) 알파벳의 셋째 소문자' }, { pos: 'noun', ko: '시험' }]);
+  assert.equal(r[0].ko, '시험'); // 메타 뜻은 뒤로
+  for (const [w, ko] of [['him', '그를'], ['should', '해야'], ['want', '원하다'], ['to', '로']]) {
+    const res = await svc().lookupWord(w);
+    assert.match(res.entry.senses[0].ko, new RegExp(ko), w);
+  }
+  const him = await svc().lookupWord('him');
+  const kos = him.entry.senses.map((s) => s.ko);
+  assert.equal(new Set(kos).size, kos.length);
+});
+
+test('TC-DIC-002: 문맥 품사로 표제어·뜻 순서를 고른다', async () => {
+  const ctx = async (sentence, word) => {
+    const words = sentence.split(' ');
+    const i = words.indexOf(word);
+    const tag = tagWords(words)[i];
+    return svc().lookupWord(word, { tag });
+  };
+  const g = await ctx('we can not hallow this ground', 'ground');
+  assert.equal(g.lemma, 'ground'); // grind의 과거형이 아님
+  assert.equal(g.entry.senses[0].pos, 'noun');
+  const k = await ctx('what kind of book is it', 'kind');
+  assert.equal(k.entry.senses[0].pos, 'noun');
+  const l = await ctx('I like apples', 'like');
+  assert.equal(l.entry.senses[0].pos, 'verb');
+  const s = await ctx('the still water', 'still');
+  assert.equal(s.entry.senses[0].pos, 'adjective');
+});

@@ -5,7 +5,8 @@
  */
 import { DictData } from './data.js';
 import { normalizePos } from './provider.js';
-import { SUPPLEMENT } from './supplement.js';
+import { SUPPLEMENT, PRIMARY } from './supplement.js';
+import { refineSenses } from './senses.js';
 
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
@@ -34,11 +35,12 @@ export function createBundledDictionary(data = new DictData()) {
   }
 
   /** 소문자 표제어 존재 여부(ready 후 동기). */
-  const has = (w) => !!loaded && (loaded.lower.some((s) => own(s, w)) || own(SUPPLEMENT, w));
-  /** 원시 항목 [뜻 목록, 출처 번호]. 내장 사전에 없으면 보충 숙어(출처 'app'). */
+  const has = (w) => !!loaded && (loaded.lower.some((s) => own(s, w)) || own(SUPPLEMENT, w) || own(PRIMARY, w));
+  /** 원시 항목 [뜻 목록, 출처 번호]. 내장 사전에 없으면 보충 숙어·대표 뜻 보정표(출처 'app'). */
   const raw = (w) => {
     for (const s of loaded?.lower || []) if (own(s, w)) return s[w];
-    return own(SUPPLEMENT, w) ? [SUPPLEMENT[w].map(([pos, ko]) => [pos, ko, '']), 'app'] : null;
+    const sup = own(SUPPLEMENT, w) ? SUPPLEMENT[w] : own(PRIMARY, w) ? PRIMARY[w] : null;
+    return sup ? [sup.map(([pos, ko]) => [pos, ko, '']), 'app'] : null;
   };
 
   /**
@@ -82,7 +84,8 @@ export function createBundledDictionary(data = new DictData()) {
       return {
         term: hit.key,
         phonetic: loaded?.ipa[hit.key.toLowerCase()] || '',
-        senses: senses.map(([pos, ko, en]) => ({ pos: normalizePos(pos), ko: ko || '', en: en || '', examples: [] })),
+        // 표시용 정리·대표 뜻 보정(senses.js)
+        senses: refineSenses(hit.key, senses.map(([pos, ko, en]) => ({ pos: normalizePos(pos), ko: ko || '', en: en || '', examples: [] }))),
         source: `bundled:${source}`,
         kind: hit.key.includes(' ') ? 'idiom' : 'word',
       };

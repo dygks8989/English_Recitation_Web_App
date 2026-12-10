@@ -9,7 +9,8 @@ import { h } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { getSetting } from '../../data/index.js';
 import { getTTSProvider } from '../../audio/index.js';
-import { getDictionary, POS_KEYS, PHRASE_MIN } from '../../words/index.js';
+import { getDictionary, POS_KEYS, PHRASE_MIN, wordTokens } from '../../words/index.js';
+import { tagWords } from '../../learning/index.js';
 import { icon } from './icons.js';
 import { clearPick } from './wordPick.js';
 import { favoriteButton, openManualEntry } from './vocabUi.js';
@@ -193,7 +194,7 @@ export function openDictionary(query, opt = {}) {
         h('span', { class: 'muted' }, e.senses.find((s) => s.ko)?.ko || ''), icon('chevron', 16)));
     }
     out.push(h('div', { class: 'field' }, h('span', { class: 'label' }, t('dict.wordList')),
-      h('ul', { class: 'dict-words' }, res.wordList.map((w) => h('li', null, h('button', { onClick: () => go({ kind: 'word', surface: w.surface }) },
+      h('ul', { class: 'dict-words' }, res.wordList.map((w, i) => h('li', null, h('button', { onClick: () => go({ kind: 'word', surface: w.surface, tag: res.tags?.[i] }) },
         h('strong', { lang: 'en' }, w.surface), w.lemma !== w.surface.toLowerCase() ? h('span', { class: 'muted small', lang: 'en' }, ` (${w.lemma})`) : null,
         h('span', { class: 'mean' }, w.meaning || t('dict.noMeaning')), icon('chevron', 16)))))));
     return out;
@@ -209,8 +210,9 @@ export function openDictionary(query, opt = {}) {
     try {
       const cats = opt.categories;
       const res = current.kind === 'phrase' && current.words.length >= PHRASE_MIN
-        ? await dict.lookupPhrase(current.words, { signal, categories: cats })
-        : await dict.lookupWord(current.kind === 'word' ? current.surface : current.words[0], { signal, lemma: current.kind === 'word' ? current.lemma : undefined, categories: cats });
+        ? await dict.lookupPhrase(current.words, { signal, categories: cats, tags: current.tags })
+        : await dict.lookupWord(current.kind === 'word' ? current.surface : current.words[0],
+          { signal, lemma: current.kind === 'word' ? current.lemma : undefined, categories: cats, tag: current.kind === 'word' ? current.tag : current.tags?.[0] });
       if (signal.aborted) return;
       const nodes = (res.type === 'phrase' ? renderPhrase(res) : renderWord(res)).flat().filter(Boolean);
       // 사용자 사전(SRS-DIC-009): 표제어 바로 아래에 "내 사전" 뜻, 없으면 등록 버튼
@@ -281,5 +283,19 @@ export function openWordChooser(text, tokens, onPick) {
 export function openDictionaryForPick(pick, opt = {}) {
   const words = pick.tokens.slice(pick.from, pick.to + 1).map((x) => x.text);
   const context = { text: pick.text, start: pick.tokens[pick.from].start, end: pick.tokens[pick.to].end };
-  return openDictionary(words.length > 1 ? { kind: 'phrase', words } : { kind: 'word', surface: words[0] }, { context, ...opt });
+  const tags = contextTags(pick.text, pick.tokens.slice(pick.from, pick.to + 1));
+  return openDictionary(words.length > 1 ? { kind: 'phrase', words, tags } : { kind: 'word', surface: words[0], tag: tags[0] }, { context, ...opt });
+}
+
+/**
+ * 문장 속 품사(SRS-DIC-002): 문장 전체를 태깅해 고른 단어들의 태그를 돌려준다(못 맞추면 null).
+ * @param {string} text @param {{ start: number }[]} picked
+ * @returns {(string | null)[]}
+ */
+export function contextTags(text, picked) {
+  try {
+    const toks = wordTokens(text);
+    const tags = tagWords(toks.map((x) => x.text));
+    return picked.map((p) => { const i = toks.findIndex((x) => x.start === p.start); return i < 0 ? null : tags[i] || null; });
+  } catch { return picked.map(() => null); }
 }

@@ -19,6 +19,8 @@
  *    관사(a·an·the)는 뺀 뒤 이어 붙인다(glossPhrase). 단어별 뜻 목록을 함께 만든다.
  */
 import { lemmaCandidates, normalizeWord, phraseCandidates } from './lemma.js';
+import { orderByPos, hasPos } from './senses.js';
+import { PRIMARY } from './supplement.js';
 import { DictError } from './provider.js';
 
 /** 온라인 사전 결과 캐시 유효 기간(SRS-PRF-005, P-19). */
@@ -166,17 +168,42 @@ export function createDictionaryService(deps) {
   }
 
   /**
+   * 원형 후보 → 내장 사전 항목(문맥 품사 반영). 단어 검색과 구의 단어별 뜻이 함께 쓴다.
+   * @param {string} surface @param {string | null} [tag] @param {string} [lemmaOpt]
+   * @returns {Promise<{ entry: any, candidates: string[] }>}
+   */
+  async function lookupEntry(surface, tag, lemmaOpt) {
+    const opt = { tag, lemma: lemmaOpt };
+    let candidates = opt.lemma ? [opt.lemma] : lemmaCandidates(surface, bundled.lemmaDict());
+    // 문맥 품사(SRS-DIC-002): 원형 후보 중 그 품사 뜻이 있는 것을 고른다(this ground → ground 명사, grind 아님).
+    // 조동사 자리의 should·would·could·might는 원형(shall·will·can·may)보다 원래 형태 표제어가 뜻이 정확하다.
+    const surf = normalizeWord(surface);
+    if (!opt.lemma && opt.tag && surf && !candidates.includes(surf) && bundled.has(surf)) candidates = [...candidates, surf];
+    // 앱 대표 뜻이 있는 형태(should·him·living 등)는 원형보다 그 형태 자체를 먼저 보인다(문맥 없을 때).
+    if (!opt.lemma && !opt.tag && surf && Object.hasOwn(PRIMARY, surf) && candidates[0] !== surf) candidates = [surf, ...candidates.filter((c) => c !== surf)];
+    const found = [];
+    for (const c of candidates) { const e = await bundled.lookup(c); if (e) found.push(e); }
+    let entry = found[0] || null;
+    if (!opt.lemma && opt.tag) {
+      const own = found.find((e) => e.term === surf);
+      if (opt.tag === 'AUX' && own) entry = own;
+      else if (entry && !hasPos(entry.senses, opt.tag)) entry = found.find((e) => hasPos(e.senses, opt.tag)) || entry;
+      if (entry && entry !== found[0]) candidates = [entry.term, ...candidates.filter((c) => c !== entry.term)];
+    }
+    if (entry && opt.tag) entry = { ...entry, senses: orderByPos(entry.senses, opt.tag) };
+    return { entry, candidates };
+  }
+
+  /**
    * 단어 검색.
    * @param {string} surface 원문 단어
-   * @param {{ signal?: AbortSignal, lemma?: string, categories?: string[] }} [opt] lemma를 주면 원형 복원 없이 그 표제어를 찾는다(후보 전환).
-   *   categories: 패키지 카테고리(사용자 사전 적용 범위)
+   * @param {{ signal?: AbortSignal, lemma?: string, categories?: string[], tag?: string }} [opt] lemma를 주면 원형 복원 없이 그 표제어를 찾는다(후보 전환).
+   *   categories: 패키지 카테고리(사용자 사전 적용 범위), tag: 문장 속 품사 태그(learning tagWords, 없으면 문맥 없음)
    * @returns {Promise<WordResult>}
    */
   async function lookupWord(surface, opt = {}) {
     await bundled.ready();
-    const candidates = opt.lemma ? [opt.lemma] : lemmaCandidates(surface, bundled.lemmaDict());
-    let entry = null;
-    for (const c of candidates) { entry = await bundled.lookup(c); if (entry) break; }
+    let { entry, candidates } = await lookupEntry(surface, opt.tag, opt.lemma);
     if (!entry && !opt.lemma) {
       const cased = String(surface).replace(/[’‘]/g, "'").trim().replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9.]+$/g, '').replace(/'s$/i, '');
       if (/[A-Z]/.test(cased)) entry = await bundled.lookup(cased);
@@ -210,14 +237,14 @@ export function createDictionaryService(deps) {
   /**
    * 구 검색(2~5단어).
    * @param {string[]} words 원문 단어
-   * @param {{ signal?: AbortSignal, categories?: string[] }} [opt]
+   * @param {{ signal?: AbortSignal, categories?: string[], tags?: (string | null)[] }} [opt] tags: 단어별 문장 속 품사 태그(직역·단어별 뜻)
    * @returns {Promise<PhraseResult>}
    */
   async function lookupPhrase(words, opt = {}) {
     await bundled.ready();
     const ws = words.slice(0, PHRASE_MAX);
     /** @type {PhraseResult} */
-    const res = { type: 'phrase', query: ws.join(' '), words: ws, status: 'ok', idiom: null, inner: null, literal: null, wordList: [], user: [] };
+    const res = { type: 'phrase', query: ws.join(' '), words: ws, tags: opt.tags || null, status: 'ok', idiom: null, inner: null, literal: null, wordList: [], user: [] };
     if (deps.userEntries) res.user = await deps.userEntries([res.query], opt.categories);
     const whole = matchIdiom(ws);
     if (whole) { res.idiom = await bundled.lookup(whole); return res; }
@@ -228,10 +255,10 @@ export function createDictionaryService(deps) {
         if (k) { const e = await bundled.lookup(k); if (e) { res.inner = { entry: e, start: s, end: s + len }; break outer; } }
       }
     }
-    for (const w of ws) {
-      const cands = lemmaCandidates(w, bundled.lemmaDict());
-      let e = null;
-      for (const c of cands) { e = await bundled.lookup(c); if (e) break; }
+    for (const [i, w] of ws.entries()) {
+      const tag = opt.tags?.[i] || null;
+      const r = await lookupEntry(w, tag);
+      const { entry: e, candidates: cands } = r;
       const lemma = e?.term || cands[0] || normalizeWord(w);
       const mine = deps.userEntries ? (await deps.userEntries([...new Set([lemma, ...cands, normalizeWord(w)])], opt.categories))[0] : null;
       res.wordList.push(mine ? { surface: w, lemma, meaning: firstMeaning(mine.meaning), user: true }

@@ -76,6 +76,9 @@ export function tagWords(words) {
     const w = ws[i];
     const prev = i ? ws[i - 1] : '';
     const pt = i ? tags[i - 1] : '';
+    // 닫힌 품사 중 문맥으로 갈리는 것: 주어 대명사 뒤 like = 동사(I like), 관사 뒤 still + 명사 = 형용사(the still waters)
+    if (w === 'like' && pt === 'PRON' && /^(i|you|we|they|he|she|it|who)$/.test(prev)) { tags[i] = 'VERB'; continue; }
+    if (w === 'still' && pt === 'DET' && i + 1 < ws.length && !CLOSED.has(ws[i + 1])) { tags[i] = 'ADJ'; continue; }
     if (CLOSED.has(w) || tags[i] === 'NUM') continue;
     // 문장 중간 대문자 = 고유명사
     if (i > 0 && /^[A-Z]/.test(words[i]) && !/^I$/.test(words[i]) && !CLOSED.has(w)) { tags[i] = 'NOUN'; continue; }
