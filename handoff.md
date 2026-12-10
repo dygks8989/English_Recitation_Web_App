@@ -82,7 +82,7 @@
   - 반복 재생(AUD-009~011): 뷰어 반복 버튼(문장별/범위 전체, 1~99회·무한), 재생 바 회차 표시. Media Session(AUD-014): 제목(80자)·문서명·회차, 재생/일시정지/이전/다음/정지 동작. 브라우저 내장 음성으로 첫 재생 시 백그라운드 비보장 안내(세션당 1회).
   - 저장소(REL-007): 첫 실행 `persist()` 요청, 설정 "저장 공간" 카드(영구/일반·사용량·80% 경고·삭제 고지·다시 요청), 홈 80% 경고 카드, 빈 라이브러리 안내.
   - 취약 부분 재학습(SPK-013): `learning/weakSpots.js`(콘텐츠별 최근 말하기 시도에서 통과 미만·누락/추가/순서·발음 60점 미만 단어), `#/weak/:id` 화면(단어 듣기·말하기 반복, 문장 다시 말하기). 학습 목록 카드에 진입 링크.
-  - 배포: `tools/build-site.mjs`(`npm run site` → `_site/`), `.github/workflows/pages.yml`. **사용자 작업 필요**: 저장소 Settings › Pages › Source를 "GitHub Actions"로 지정하고 main에 병합.
+  - 배포: `tools/build-site.mjs`(`npm run site` → `_site/`), `.github/workflows/pages.yml`. 저장소 공개·기본 브랜치 main·Pages 소스 GitHub Actions 설정 완료(2026-12-10), 주소 https://dygks8989.github.io/English_Recitation_Web_App/ (워크플로의 HTTPS 확인 통과). main에 push하면 자동 배포. 이 클라우드 환경은 github.io 접속이 막혀 있어 배포 사이트 확인은 워크플로 결과로만 한다.
   - 성능: `docs/perf.md`(기준 기기 측정 절차 + PC 참고값). 스모크에 화면 전환 95백분위(PRF-001, > 1초면 실패) 추가. 데이터 삭제 화면이 이력 2만 건을 두 번 전부 읽어 2.1초 걸리던 것을 색인 집계(`historyOverview`)·단계 소유 기준(`listRecordings`)으로 바꿔 41ms.
   - 접근성: 스모크가 12화면 × 라이트/다크에서 이름 없는 조작 요소·48px 미만 터치 대상·대비·중복 id·lang을 점검(`a11y.txt`, 위반 있으면 실패). 모바일(768px 미만)은 `app.css` 끝의 미디어 쿼리로 버튼·칩·요약·행 링크를 48px로 올린다(데스크톱은 촘촘한 크기 유지). 예외: 원문 문장(.reader)과 문장 안 단어 버튼(.pw·빈칸 입력).
   - 검증: `npm test` 228건, 스모크 03b·59·60·70~76.
