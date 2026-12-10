@@ -12,6 +12,7 @@ export { splitSentences, ABBREVIATIONS } from './segment.js';
 export { extractFile, summarize, DocError, extOf, SUPPORTED, IMAGE_PDF } from './extract/index.js';
 export { detectHeadings, matchPattern, looksLikeTitle } from './headings.js';
 export * as structure from './structure.js';
+export { listNotes, updateNotes, HIGHLIGHT_COLORS, NOTE_MAX } from './notes.js';
 export { searchSentences, searchRegex, QUERY_MAX } from './search.js';
 
 /** 입력·메타 필드 길이 제한(SRS-DOC-001, SRS-DOC-006). */
@@ -353,10 +354,13 @@ export async function saveStructure(model, saved) {
   const revisions = model.revisions.splice(0);
   if (!changes.length && !revisions.length) return 0;
   const store = { chapters: STORES.chapters, paragraphs: STORES.paragraphs, sentences: STORES.sentences };
-  await transaction([STORES.documents, STORES.chapters, STORES.paragraphs, STORES.sentences, STORES.sentenceRevisions, ...REF_STORES], 'readwrite', async (tx) => {
+  await transaction([STORES.documents, STORES.chapters, STORES.paragraphs, STORES.sentences, STORES.sentenceRevisions, STORES.sentenceNotes, ...REF_STORES], 'readwrite', async (tx) => {
     for (const [op, kind, r] of changes) {
       if (op === 'put') tx.objectStore(store[kind]).put(r);
-      else tx.objectStore(store[kind]).delete(r);
+      else {
+        tx.objectStore(store[kind]).delete(r);
+        if (kind === 'sentences') tx.objectStore(STORES.sentenceNotes).delete(r); // 영구 삭제한 문장의 하이라이트·메모
+      }
     }
     for (const rv of revisions) tx.objectStore(STORES.sentenceRevisions).put(rv);
     if (newlyGone.length) await remapReferences(tx, new Map(newlyGone.map((g) => [g.id, g.merged_into])));

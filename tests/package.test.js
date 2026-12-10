@@ -133,3 +133,15 @@ test('TC-PKG-011: 내보내기 파일 이름', () => {
   assert.equal(packageFileName('a/b:c', new Date(2026, 11, 9)), 'a_b_c-20261209.rpkg');
   assert.equal(packageFileName('', new Date(2026, 0, 2)), 'package-20260102.rpkg');
 });
+
+test('TC-VWR-012: 패키지의 하이라이트·메모 — 이전 패키지(저장소 없음)는 통과, 없는 문장을 가리키면 참조 오류', () => {
+  const old = sample();
+  delete old.data.stores[S.sentenceNotes];
+  assert.equal(checkPackage(old).ok, true);
+  const ok = sample();
+  ok.data.stores[S.sentenceNotes] = [{ sentence_id: ok.ids.s1, document_id: ok.ids.doc, color: 'yellow', note: 'n' }];
+  assert.equal(checkPackage(ok).ok, true);
+  const bad = sample();
+  bad.data.stores[S.sentenceNotes] = [{ sentence_id: U(88), document_id: bad.ids.doc, color: 'yellow', note: '' }];
+  assert.equal(failedAt(checkPackage(bad)), 'refs');
+});

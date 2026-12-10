@@ -12,7 +12,7 @@ import { AutoSaver } from '../../data/index.js';
 import { loadStructure, saveStructure, countReferences, detectHeadings, structure as S } from '../../document/index.js';
 import { appBar } from '../components/shell.js';
 import { icon } from '../components/icons.js';
-import { toast, openSheet, confirmDialog, promptDialog } from '../components/feedback.js';
+import { toast, openSheet, confirmDialog } from '../components/feedback.js';
 import { startDrag, altArrowMove } from '../components/sortable.js';
 
 /** 실행 취소 단계 수(SRS-TXT-005). */
@@ -36,6 +36,8 @@ export async function renderStructure(main, documentId, focusId) {
   const undo = [];
   /** @type {Set<string>} 선택한 문장 ID */
   let sel = new Set(focusId ? [focusId] : []);
+  /** @type {string|null} 선택한 장·절 ID(문장 선택과 동시에 쓰지 않는다) */
+  let selCh = null;
   let editing = null;
 
   const statusEl = h('span', { role: 'status' }, t('struct.status.saved0'));
@@ -87,17 +89,22 @@ export async function renderStructure(main, documentId, focusId) {
     let pno = 0;
     list.replaceChildren(...m.items.map((it, idx) => {
       if (it.kind === 'chapter') {
-        return h('li', { class: `st-ch lv${it.level}`, dataset: { id: it.id } },
-          h('button', { class: 'st-ch-btn', onClick: () => chapterMenu(it) },
-            h('span', { class: 'chip' }, t('struct.level', { n: it.level })),
-            h('span', { class: 'st-ch-label' }, S.chapterLabel(it) || t('struct.untitled'))));
+        const on = selCh === it.id;
+        // 장·절: 탭 = 선택(아래 바에서 위·아래 이동·이름·삭제), 핸들 끌기 = 어느 문장 앞으로든 이동(SRS-TXT-009)
+        return h('li', { class: `st-ch lv${it.level}${on ? ' selected' : ''}`, dataset: { id: it.id } },
+          h('span', { class: 'drag', 'aria-hidden': 'true', title: t('struct.chDragHint'), onPointerdown: (e) => dragChapter(e, it.id) }, icon('drag', 20)),
+          h('button', { class: 'st-ch-btn', 'aria-pressed': String(on),
+            onClick: () => { selCh = on ? null : it.id; sel = new Set(); render(); },
+            onKeydown: (e) => { if (altArrowMove(e, 0, (_f, to) => apply(() => S.moveChapter(m, it.id, to < 0 ? -1 : 1)))) focusChapter(it.id); } },
+          h('span', { class: 'chip' }, t('struct.level', { n: it.level })),
+          h('span', { class: 'st-ch-label' }, S.chapterLabel(it) || t('struct.untitled'))));
       }
       pno++;
       const sl = h('ol', { class: 'st-sents' }, it.sentences.map((s, si) => sentenceRow(it, s, si, no.get(s.id))));
       const head = h('div', { class: 'st-para-head', tabindex: 0, 'aria-label': t('struct.paraAria', { n: pno }),
         onKeydown: (e) => altArrowMove(e, idx, (_f, to) => apply(() => S.moveParagraph(m, it.id, to < idx ? -1 : 1))) },
       h('span', { class: 'drag', 'aria-hidden': 'true', title: t('editor.dragHint'), onPointerdown: (e) => startDrag(e, list, idx, (from, to) => { if (from !== to) apply(() => S.moveItem(m, from, to)); }) }, icon('drag', 20)),
-      h('span', { class: 'small muted' }, t('viewer.paragraph', { n: pno }), it.restored ? ` · ${t('struct.restoredPara')}` : '', !it.sentences.length ? ` · ${t('struct.emptyPara')}` : ''),
+      h('span', { class: 'small muted' }, t('viewer.paragraph', { n: pno }), it.restored ? ` · ${t('struct.restoredPara')}` : '', it.cont ? ` · ${t('struct.contPara')}` : '', !it.sentences.length ? ` · ${t('struct.emptyPara')}` : ''),
       h('span', { class: 'spacer' }),
       h('button', { class: 'icon-btn sm', 'aria-label': t('struct.paraUp', { n: pno }), disabled: idx === 0, onClick: () => apply(() => S.moveParagraph(m, it.id, -1)) }, icon('up', 18)),
       h('button', { class: 'icon-btn sm', 'aria-label': t('struct.paraDown', { n: pno }), disabled: idx === m.items.length - 1, onClick: () => apply(() => S.moveParagraph(m, it.id, 1)) }, icon('down', 18)),
@@ -140,8 +147,9 @@ export async function renderStructure(main, documentId, focusId) {
         apply(() => { const [x] = para.sentences.splice(from, 1); para.sentences.splice(to, 0, x); });
       }) }, icon('drag', 16)),
       h('button', { class: 'st-s-btn', 'aria-pressed': String(sel.has(s.id)), lang: 'en',
-        onClick: () => { toggleSelect(s.id); render(); },
+        onClick: () => { selCh = null; toggleSelect(s.id); render(); },
         onKeydown: (e) => { if (altArrowMove(e, 0, (_f, to) => apply(() => S.moveSentence(m, s.id, to < 0 ? -1 : 1)))) focusSentence(s.id); } },
+      si > 0 && s.gap ? h('span', { class: 'st-gap', lang: 'ko' }, icon('enter', 14), t(s.gap === 2 ? 'struct.gapBlank' : 'struct.gapLine')) : null,
       h('span', { class: 'st-no', lang: 'ko' }, n), s.text,
       suspect ? h('span', { class: 'chip warn', lang: 'ko' }, t('struct.suspect')) : null));
     return li;
@@ -163,18 +171,89 @@ export async function renderStructure(main, documentId, focusId) {
     sel = new Set(next.length === 1 || S.canMerge(m, next) ? next : [id]);
   }
 
+  const focusChapter = (id) => queueMicrotask(() => list.querySelector(`.st-ch[data-id="${id}"] .st-ch-btn`)?.focus());
+
+  /**
+   * 장·절 끌어 놓기: 문장 사이 어디든 놓을 수 있다. 가장 가까운 문장 경계에 선을 보이고, 화면 끝에서는 자동 스크롤한다.
+   * @param {PointerEvent} e
+   * @param {string} id
+   */
+  function dragChapter(e, id) {
+    e.preventDefault();
+    selCh = id; sel = new Set();
+    list.querySelector(`.st-ch[data-id="${id}"]`)?.classList.add('dragging', 'selected');
+    const line = h('div', { class: 'drop-line', 'aria-hidden': 'true' });
+    document.body.append(line);
+    let y = e.clientY;
+    let pos = null;
+    let raf = 0;
+    const pick = () => {
+      const rows = [...list.querySelectorAll('.st-s')];
+      if (!rows.length) return;
+      // 경계 i = i번째 문장 바로 앞. 그 문장의 윗변과 앞 문장의 아랫변 둘 다 후보(사이에 문단 머리·장·절이 끼어 있어도 가까운 쪽).
+      const gaps = rows.flatMap((el, i) => { const r = el.getBoundingClientRect(); return [{ pos: i, y: r.top }, { pos: i + 1, y: r.bottom }]; });
+      const best = gaps.reduce((a, g) => (Math.abs(g.y - y) < Math.abs(a.y - y) ? g : a));
+      pos = best.pos;
+      const lr = list.getBoundingClientRect();
+      Object.assign(line.style, { top: `${best.y - 1}px`, left: `${lr.left}px`, width: `${lr.width}px` });
+    };
+    const tick = () => {
+      const edge = 90;
+      if (y < edge) scrollBy(0, -Math.ceil((edge - y) / 6));
+      else if (y > innerHeight - edge) scrollBy(0, Math.ceil((y - innerHeight + edge) / 6));
+      pick();
+      raf = requestAnimationFrame(tick);
+    };
+    const onMove = (ev) => { y = ev.clientY; };
+    const end = (ok) => {
+      cancelAnimationFrame(raf);
+      removeEventListener('pointermove', onMove);
+      removeEventListener('pointerup', onUp);
+      removeEventListener('pointercancel', onCancel);
+      line.remove();
+      if (ok && pos != null) apply(() => S.placeChapter(m, id, pos));
+      render();
+      list.querySelector(`.st-ch[data-id="${id}"]`)?.scrollIntoView({ block: 'nearest' });
+    };
+    const onUp = () => end(true);
+    const onCancel = () => end(false);
+    addEventListener('pointermove', onMove);
+    addEventListener('pointerup', onUp);
+    addEventListener('pointercancel', onCancel);
+    raf = requestAnimationFrame(tick);
+  }
+
   const focusSentence = (id) => queueMicrotask(() => list.querySelector(`[data-id="${id}"] .st-s-btn`)?.focus());
 
   // ---------- 선택 바 ----------
   function paintBar() {
     const ids = S.liveSentences(m).map((x) => x.s.id).filter((id) => sel.has(id));
     sel = new Set(ids);
-    bar.hidden = !ids.length || !!editing;
+    const chIdx = selCh ? m.items.findIndex((x) => x.kind === 'chapter' && x.id === selCh) : -1;
+    if (chIdx < 0) selCh = null;
+    bar.hidden = (!ids.length && !selCh) || !!editing;
     page.classList.toggle('has-bar', !bar.hidden);
     if (bar.hidden) return;
-    const one = ids.length === 1;
     // 좁은 화면에서도 한 줄: 아이콘 + 작은 이름, 쓸 수 없는 동작은 숨긴다.
     const b = (label, ic, fn, cls = '') => h('button', { class: `bar-btn ${cls}`, title: label, onClick: fn }, icon(ic, 20), h('span', null, label));
+    if (selCh) {
+      const c = /** @type {any} */ (m.items[chIdx]);
+      const move = (dir) => { if (apply(() => S.moveChapter(m, c.id, dir)) !== false) { focusChapter(c.id); list.querySelector(`.st-ch[data-id="${c.id}"]`)?.scrollIntoView({ block: 'nearest' }); } };
+      bar.replaceChildren(...[
+        h('span', { class: 'sel-count ch', 'aria-label': t('struct.chSelected', { name: S.chapterLabel(c) || t('struct.untitled') }) }, t('struct.chShort')),
+        h('span', { class: 'spacer' }),
+        chIdx > 0 ? b(t('struct.up'), 'up', () => move(-1)) : null,
+        chIdx < m.items.length - 1 ? b(t('struct.down'), 'down', () => move(1)) : null,
+        b(t('struct.edit'), 'edit', () => chapterDialog({ item: c })),
+        b(t('struct.delete'), 'trash', async () => {
+          if (await confirmDialog({ title: t('struct.deleteChapterTitle', { name: S.chapterLabel(c) || t('struct.untitled') }), body: t('struct.deleteChapterBody'), confirmLabel: t('struct.delete'), danger: true })) {
+            apply(() => S.deleteChapter(m, c.id)); selCh = null; render();
+          }
+        }, 'danger-text'),
+        b(t('struct.clear'), 'close', () => { selCh = null; render(); })].filter(Boolean));
+      return;
+    }
+    const one = ids.length === 1;
     const merge = S.canMerge(m, ids);
     bar.replaceChildren(...[
       h('span', { class: 'sel-count', 'aria-label': t('struct.selected', { n: ids.length }) }, String(ids.length)),
@@ -182,13 +261,8 @@ export async function renderStructure(main, documentId, focusId) {
       merge ? b(t('struct.merge'), 'merge', () => { apply(() => S.mergeSentences(m, ids)); sel = new Set(); render(); toast(t('struct.merged', { n: ids.length })); }) : null,
       one ? b(t('struct.split'), 'split', () => splitDialog(ids[0])) : null,
       one ? b(t('struct.edit'), 'edit', () => { editing = ids[0]; render(); }) : null,
-      one ? b(t('struct.moveMenu'), 'drag', () => openSheet({
-        title: t('struct.moveMenu'),
-        items: [
-          { label: t('struct.up'), icon: icon('up', 20), onSelect: () => { apply(() => S.moveSentence(m, ids[0], -1)); focusSentence(ids[0]); } },
-          { label: t('struct.down'), icon: icon('down', 20), onSelect: () => { apply(() => S.moveSentence(m, ids[0], 1)); focusSentence(ids[0]); } },
-        ],
-      })) : null,
+      one ? b(t('struct.addChapterShort'), 'plus', () => chapterDialog({ at: ids[0] })) : null,
+      one ? b(t('struct.more'), 'more', () => sentenceMore(ids[0])) : null,
       b(t('struct.delete'), 'trash', () => deleteSelected(ids), 'danger-text'),
       b(t('struct.clear'), 'close', () => { sel = new Set(); render(); })].filter(Boolean));
   }
@@ -244,7 +318,7 @@ export async function renderStructure(main, documentId, focusId) {
     openSheet({
       title: t('viewer.paragraph', { n: pno }),
       items: [
-        { label: t('struct.addChapterBefore'), icon: icon('plus', 20), onSelect: () => addChapterDialog(it.id) },
+        { label: t('struct.addChapterBefore'), icon: icon('plus', 20), onSelect: () => chapterDialog({ beforeId: it.id }) },
         { label: t('struct.assign'), disabled: !chapters.length, onSelect: () => openSheet({
           title: t('struct.assign'),
           items: [{ label: t('struct.noChapter'), onSelect: () => apply(() => S.assignParagraph(m, it.id, null)) },
@@ -254,47 +328,76 @@ export async function renderStructure(main, documentId, focusId) {
     });
   }
 
-  async function addChapterDialog(beforeId) {
-    let level = 1;
-    const prev = m.items.slice(0, Math.max(0, m.items.findIndex((x) => x.id === beforeId))).reverse().find((x) => x.kind === 'chapter');
-    if (prev) level = prev.level;
-    const title = h('input', { id: 'ch-title', class: 'input', maxlength: 200 });
-    const number = h('input', { id: 'ch-number', class: 'input', maxlength: 30 });
-    const seg = h('div', { class: 'segmented', role: 'radiogroup', 'aria-label': t('struct.levelLabel') });
-    const paintSeg = () => seg.replaceChildren(...[1, 2, 3].map((n) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(n === level), onClick: () => { level = n; paintSeg(); } }, t('struct.level', { n }))));
-    paintSeg();
-    const ok = await confirmDialog({
-      title: t('struct.addChapter'),
-      content: h('div', { style: 'display: flex; flex-direction: column; gap: 12px' },
-        h('div', { class: 'field' }, h('label', { for: 'ch-number' }, t('struct.number'), h('span', { class: 'muted small' }, ` (${t('common.optional')})`)), number),
-        h('div', { class: 'field' }, h('label', { for: 'ch-title' }, t('struct.chapterTitle')), title),
-        h('div', { class: 'field' }, h('span', { class: 'label' }, t('struct.levelLabel')), seg)),
-      confirmLabel: t('struct.add'),
-      onConfirm: () => { if (!title.value.trim() && !number.value.trim()) { title.focus(); return false; } return true; },
-    });
-    if (ok) apply(() => S.addChapter(m, { level, number: number.value, title: title.value }, beforeId));
-  }
-
-  function chapterMenu(c) {
-    const label = S.chapterLabel(c) || t('struct.untitled');
+  /** 문장 더보기: 한 칸 이동, 앞 간격(이어 쓰기·줄바꿈·빈 줄). */
+  function sentenceMore(id) {
+    const x = S.liveSentences(m).find((y) => y.s.id === id);
+    if (!x) return;
+    const first = x.index === 0;
+    const gap = x.s.gap || 0;
+    const setGap = (g) => { apply(() => S.setGap(m, id, g)); sel = new Set(); render(); };
+    const mark = (g) => (gap === g ? icon('check', 20) : h('span', { style: 'width: 20px; display: inline-block' }));
     openSheet({
-      title: label,
+      title: t('struct.more'),
       items: [
-        { label: t('struct.rename'), icon: icon('edit', 20), onSelect: async () => {
-          const v = await promptDialog({ title: t('struct.rename'), label: t('struct.chapterTitle'), value: c.title, maxlength: 200 });
-          if (v != null) apply(() => S.updateChapter(m, c.id, { title: v }));
-        } },
-        { label: t('struct.renumber'), onSelect: async () => {
-          const v = await promptDialog({ title: t('struct.renumber'), label: t('struct.number'), value: c.number, maxlength: 30 });
-          if (v != null) apply(() => S.updateChapter(m, c.id, { number: v }));
-        } },
-        { label: t('struct.promote'), icon: icon('up', 20), disabled: c.level <= 1, onSelect: () => apply(() => S.shiftLevel(m, c.id, -1)) },
-        { label: t('struct.demote'), icon: icon('down', 20), disabled: c.level >= S.MAX_LEVEL, onSelect: () => { if (apply(() => S.shiftLevel(m, c.id, 1)) === false) toast(t('struct.demoteLimit')); } },
-        { label: t('struct.deleteChapter'), onSelect: async () => {
-          if (await confirmDialog({ title: t('struct.deleteChapterTitle', { name: label }), body: t('struct.deleteChapterBody'), confirmLabel: t('struct.delete'), danger: true })) apply(() => S.deleteChapter(m, c.id));
-        } },
+        { label: t('struct.up'), icon: icon('up', 20), onSelect: () => { apply(() => S.moveSentence(m, id, -1)); focusSentence(id); } },
+        { label: t('struct.down'), icon: icon('down', 20), onSelect: () => { apply(() => S.moveSentence(m, id, 1)); focusSentence(id); } },
+        { label: t('struct.gapNone'), icon: mark(0), disabled: first, onSelect: () => setGap(0) },
+        { label: t('struct.gapLineBefore'), icon: mark(1), disabled: first, onSelect: () => setGap(1) },
+        { label: t('struct.gapBlankBefore'), icon: mark(2), disabled: first, onSelect: () => setGap(2) },
       ],
     });
+  }
+
+  /**
+   * 장·절 추가·수정 대화상자(SRS-TXT-009).
+   * @param {{ item?: any, at?: string, beforeId?: string|null }} o item = 수정, at = 이 문장 앞/뒤에 추가, beforeId = 이 항목 앞에 추가
+   */
+  async function chapterDialog(o) {
+    const c = o.item;
+    let level = c?.level ?? 1;
+    if (!c) {
+      const anchorId = o.at ? S.liveSentences(m).find((x) => x.s.id === o.at)?.para.id : o.beforeId;
+      const k = m.items.findIndex((x) => x.id === anchorId);
+      const prev = m.items.slice(0, k < 0 ? m.items.length : k).reverse().find((x) => x.kind === 'chapter');
+      if (prev) level = prev.level;
+    }
+    let where = 'before';
+    const title = h('input', { id: 'ch-title', class: 'input', maxlength: 200, value: c?.title ?? '' });
+    const number = h('input', { id: 'ch-number', class: 'input', maxlength: 30, value: c?.number ?? '' });
+    const seg = (label, opts, get, setv) => {
+      const box = h('div', { class: 'segmented', role: 'radiogroup', 'aria-label': label });
+      const paint = () => box.replaceChildren(...opts.map(([v, l]) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(get() === v), onClick: () => { setv(v); paint(); } }, l)));
+      paint();
+      return h('div', { class: 'field' }, h('span', { class: 'label' }, label), box);
+    };
+    const ok = await confirmDialog({
+      title: t(c ? 'struct.editChapter' : 'struct.addChapter'),
+      content: h('div', { style: 'display: flex; flex-direction: column; gap: 12px' },
+        o.at ? seg(t('struct.where'), [['before', t('struct.whereBefore')], ['after', t('struct.whereAfter')]], () => where, (v) => { where = v; }) : null,
+        h('div', { class: 'field' }, h('label', { for: 'ch-number' }, t('struct.number'), h('span', { class: 'muted small' }, ` (${t('common.optional')})`)), number),
+        h('div', { class: 'field' }, h('label', { for: 'ch-title' }, t('struct.chapterTitle')), title),
+        seg(t('struct.levelLabel'), [1, 2, 3].map((n) => [n, t('struct.level', { n })]), () => level, (v) => { level = v; })),
+      confirmLabel: t(c ? 'common.save' : 'struct.add'),
+      onConfirm: () => { if (!title.value.trim() && !number.value.trim()) { title.focus(); return false; } return true; },
+    });
+    if (!ok) return;
+    if (c) {
+      apply(() => {
+        S.updateChapter(m, c.id, { title: title.value, number: number.value });
+        const cur = /** @type {any} */ (m.items.find((x) => x.id === c.id));
+        while (cur.level !== level && S.shiftLevel(m, c.id, level > cur.level ? 1 : -1)) { /* 한 단계씩 */ }
+      });
+      if (c.level !== level && /** @type {any} */ (m.items.find((x) => x.id === c.id))?.level !== level) toast(t('struct.demoteLimit'));
+      return;
+    }
+    let id = null;
+    const val = { level, number: number.value, title: title.value };
+    apply(() => { id = o.at ? S.insertChapterAt(m, val, o.at, /** @type {any} */ (where)) : S.addChapter(m, val, o.beforeId ?? null); });
+    sel = new Set();
+    selCh = null;
+    render();
+    toast(t('struct.chapterAdded'));
+    if (id) list.querySelector(`.st-ch[data-id="${id}"]`)?.scrollIntoView({ block: 'nearest' });
   }
 
   // ---------- 휴지통(SRS-TXT-013) ----------
@@ -363,7 +466,7 @@ export async function renderStructure(main, documentId, focusId) {
     h('p', { class: 'small muted', style: 'margin: 0' }, doc.title, ' · ', t('struct.hint')),
     h('div', { class: 'row', style: 'flex-wrap: wrap' },
       h('button', { class: 'btn small-btn', onClick: autoDetect }, t('struct.detect')),
-      h('button', { class: 'btn small-btn', onClick: () => addChapterDialog(m.items[0]?.id ?? null) }, icon('plus', 16), t('struct.addChapter')),
+      h('button', { class: 'btn small-btn', onClick: () => chapterDialog({ beforeId: m.items[0]?.id ?? null }) }, icon('plus', 16), t('struct.addChapter')),
       suspectBtn, trashBtn),
     list);
   main.replaceChildren(

@@ -673,6 +673,25 @@ try {
   await sbtn('Source: public domain.').waitFor();
   await page.keyboard.press('Control+z');
   await page.getByRole('button', { name: '휴지통 1' }).waitFor();
+  // TXT-009: 문장 앞에 장·절 넣기(문단 나눔) → 선택해 삭제하면 문단이 다시 붙는다. 문장 앞 줄바꿈.
+  const famousPara = () => page.locator('.st-para', { has: sbtn('It became very famous.') });
+  await sbtn('It became very famous.').click();
+  await page.locator('.struct-bar').getByRole('button', { name: '장·절' }).click();
+  await page.locator('#ch-title').fill('Inserted');
+  await page.getByRole('alertdialog').getByRole('button', { name: '추가' }).click();
+  await page.locator('.st-ch-label', { hasText: 'Inserted' }).waitFor();
+  if (await famousPara().locator('.st-s-btn', { hasText: 'Abraham Lincoln' }).count()) fail('TXT-009: 문장 앞 장·절이 문단을 나누지 않음');
+  if (!(await page.locator('.st-ch-label', { hasText: 'Inserted' }).evaluate((e) => getComputedStyle(e).fontStyle === 'italic'))) fail('TXT-009: 장·절 기울임');
+  await page.locator('.st-ch-btn', { hasText: 'Inserted' }).click();
+  await page.locator('.struct-bar').getByRole('button', { name: '위로' }).click();
+  await page.locator('.struct-bar').getByRole('button', { name: '삭제' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: '삭제' }).click();
+  await page.locator('.st-ch-label', { hasText: 'Inserted' }).waitFor({ state: 'detached' });
+  if (!(await famousPara().locator('.st-s-btn', { hasText: 'Abraham Lincoln' }).count())) fail('TXT-009: 장·절 삭제 후 문단이 다시 붙지 않음');
+  await sbtn('It became very famous.').click();
+  await page.locator('.struct-bar').getByRole('button', { name: '더보기' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '앞에서 줄바꿈' }).click();
+  await famousPara().locator('.st-gap').waitFor();
   await page.screenshot({ path: `${OUT}/27-structure.png`, fullPage: true });
   await page.locator('.appbar').getByRole('button', { name: '저장', exact: true }).click();
   await page.locator('.appbar').getByText(/저장됨/).waitFor();
@@ -693,6 +712,28 @@ try {
   await page.waitForFunction(() => !/structure/.test(location.hash) && !/^#\/doc\//.test(location.hash));
   await page.goForward();
   await page.locator('.reader .s', { hasText: 'It became very famous.' }).waitFor();
+  if ((await page.locator('.reader br.gap').count()) !== 1) fail('TXT-009: 뷰어 줄바꿈 표시');
+  if (!(await page.locator('.reader .rh').first().evaluate((e) => getComputedStyle(e).fontStyle === 'italic'))) fail('VWR: 장·절 제목 기울임');
+  // VWR-012: 하이라이트·메모(문장 선택 → 하이라이트 → 색, 메모), 목록
+  const famous = page.locator('.reader .s', { hasText: 'It became very famous.' });
+  await famous.click();
+  await page.locator('.selbar').getByRole('button', { name: '하이라이트' }).click();
+  await page.locator('.selbar').getByRole('menuitemradio', { name: '초록' }).click();
+  await page.locator('.reader .s.hl-green').waitFor();
+  if (!(await page.locator('.selbar').isHidden())) fail('VWR-012: 하이라이트 후 선택 해제');
+  await famous.click();
+  await page.locator('.selbar').getByRole('button', { name: '하이라이트' }).click();
+  await page.locator('.selbar').getByRole('menuitem', { name: '메모' }).click();
+  await page.locator('#note-text').fill('Lincoln was brief.');
+  await page.getByRole('alertdialog').getByRole('button', { name: '저장' }).click();
+  await page.locator('.note-mark').waitFor();
+  const noteRows = await idb((db) => new Promise((res) => { db.transaction('sentence_notes').objectStore('sentence_notes').getAll().onsuccess = (e) => res(e.target.result); }));
+  if (noteRows.length !== 1 || noteRows[0].color !== 'green' || noteRows[0].note !== 'Lincoln was brief.') fail('VWR-012: 저장 ' + JSON.stringify(noteRows));
+  await page.getByRole('button', { name: '더보기' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '하이라이트·메모 목록' }).click();
+  await page.getByRole('dialog').getByText('Lincoln was brief.').waitFor();
+  await page.screenshot({ path: `${OUT}/27b-notes.png` });
+  await page.getByRole('dialog').getByRole('button', { name: '닫기' }).click();
   // 5-2) 뷰어: 목차(접기·이동·현재 장·절), 검색(옵션·이동), 표시 설정·페이지 모드(재실행 유지), 문서 정보 수정
   await page.getByRole('button', { name: '목차' }).click();
   const toc = page.locator('.toc-panel');
@@ -1159,7 +1200,8 @@ try {
   // ---------- S7 MP3-001 ②: 기기 내 음성 없이 MP3 → 모델 내려받기 안내 ----------
   await page.goto(base + `#/doc/${gid}`);
   await page.locator('.reader .s').first().click();
-  await page.locator('.selbar').getByRole('button', { name: 'MP3 만들기' }).click();
+  await page.locator('.selbar').getByRole('button', { name: '더보기' }).click();
+  await page.locator('.sel-menu').getByRole('menuitem', { name: 'MP3 만들기' }).click();
   await page.getByRole('alertdialog').getByText('기기 내 음성이 필요합니다').waitFor();
   await page.screenshot({ path: `${OUT}/58-mp3-need-model.png` });
   await page.getByRole('alertdialog').getByRole('button', { name: '취소' }).click();
@@ -1295,7 +1337,8 @@ try {
   await page.keyboard.press('Escape');
   await page.locator('.reader .s').nth(1).click();
   await page.locator('.selbar .sel-count', { hasText: /^1$/ }).waitFor();
-  await page.locator('.selbar').getByRole('button', { name: 'MP3 만들기' }).click();
+  await page.locator('.selbar').getByRole('button', { name: '더보기' }).click();
+  await page.locator('.sel-menu').getByRole('menuitem', { name: 'MP3 만들기' }).click();
   await page.getByRole('alertdialog').filter({ hasText: 'MP3 만들기' }).getByRole('button', { name: '만들기' }).click();
   const onePath = await saveMp3();
   if (!onePath.endsWith('/The Gettysburg Address_0002_LJSpeech.mp3')) fail('MP3-002 ②: 이름 ' + onePath);

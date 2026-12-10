@@ -6,9 +6,12 @@
  * - 저장할 때 toRecords()가 parent_chapter_id·parent_id·순서 값(order_no)을 중복·누락 없이 다시 매긴다(SRS-TXT-010 ②).
  * - 휴지통(trash)과 병합으로 흡수된 문장(gone)도 모델에 들어 있어, 실행 취소는 모델 전체 사본으로 처리한다.
  *
- * @typedef {{ id: string, text: string, merged_from?: string[] }} SentenceItem
+ * - 장·절은 어느 문장 앞뒤에도 둘 수 있다. 문단 가운데에 넣으면 문단을 나누고 뒷부분에 cont(이어지는 문단) 표시를 하며,
+ *   그 장·절이 빠지면 cont 문단을 앞 문단에 다시 붙인다.
+ *
+ * @typedef {{ id: string, text: string, merged_from?: string[], gap?: number }} SentenceItem gap: 앞 문장과의 간격(0 이어 쓰기, 1 줄바꿈, 2 빈 줄)
  * @typedef {{ kind: 'chapter', id: string, level: number, number: string, title: string }} ChapterItem
- * @typedef {{ kind: 'para', id: string, block_type: string, restored?: boolean, sentences: SentenceItem[] }} ParaItem
+ * @typedef {{ kind: 'para', id: string, block_type: string, restored?: boolean, cont?: boolean, sentences: SentenceItem[] }} ParaItem
  * @typedef {{ id: string, text: string, paragraph_id: string, after_id: string|null, deleted_at: string, merged_from?: string[] }} TrashItem
  * @typedef {{ id: string, text: string, paragraph_id: string, merged_into: string, deleted_at: string }} GoneItem
  * @typedef {{ id: string, sentence_id: string, prev_text: string, change_type: 'edit'|'merge'|'split', created_at: string }} Revision
@@ -46,7 +49,7 @@ export function isSuspect(text) {
 export function fromRecords(documentId, rec) {
   const flow = [
     ...rec.chapters.map((c) => ({ f: c.flow_no ?? 0, item: /** @type {ChapterItem} */ ({ kind: 'chapter', id: c.id, level: c.level, number: c.number || '', title: c.title || '' }) })),
-    ...rec.paragraphs.map((p) => ({ f: p.flow_no ?? p.order_no, item: /** @type {ParaItem} */ ({ kind: 'para', id: p.id, block_type: p.block_type || 'paragraph', restored: !!p.restored, sentences: [] }) })),
+    ...rec.paragraphs.map((p) => ({ f: p.flow_no ?? p.order_no, item: /** @type {ParaItem} */ ({ kind: 'para', id: p.id, block_type: p.block_type || 'paragraph', restored: !!p.restored, cont: !!p.cont, sentences: [] }) })),
   ].sort((a, b) => a.f - b.f || (a.item.kind === 'chapter' ? -1 : 1));
   const items = flow.map((x) => x.item);
   const paraById = new Map(items.filter((i) => i.kind === 'para').map((p) => [p.id, p]));
@@ -55,7 +58,7 @@ export function fromRecords(documentId, rec) {
   for (const s of [...rec.sentences].sort((a, b) => a.order_no - b.order_no)) {
     if (s.merged_into) gone.push({ id: s.id, text: s.text, paragraph_id: s.paragraph_id, merged_into: s.merged_into, deleted_at: s.deleted_at });
     else if (s.deleted_at) trash.push({ id: s.id, text: s.text, paragraph_id: s.paragraph_id, after_id: s.restore_after ?? null, deleted_at: s.deleted_at, merged_from: s.merged_from || undefined });
-    else paraById.get(s.paragraph_id)?.sentences.push({ id: s.id, text: s.text, merged_from: s.merged_from || undefined });
+    else paraById.get(s.paragraph_id)?.sentences.push({ id: s.id, text: s.text, merged_from: s.merged_from || undefined, gap: s.gap_before || 0 });
   }
   return { documentId, items, trash, gone, revisions: [] };
 }
@@ -104,11 +107,11 @@ export function toRecords(m) {
     const parent = stack[stack.length - 1]?.id ?? null;
     paragraphs.push({
       id: it.id, document_id: m.documentId, parent_id: parent, parent_type: parent ? 'chapter' : null, order_no: pOrder++, flow_no: flow,
-      block_type: it.block_type, level: null, content: it.sentences.map((s) => s.text).join(' '), restored: !!it.restored,
+      block_type: it.block_type, level: null, content: it.sentences.map((s) => s.text).join(' '), restored: !!it.restored, cont: !!it.cont,
     });
     let prev = null;
     for (const s of it.sentences) {
-      sentences.push({ id: s.id, document_id: m.documentId, paragraph_id: it.id, order_no: sOrder++, text: s.text, deleted_at: null, merged_from: s.merged_from?.length ? s.merged_from : null, merged_into: null, restore_after: null });
+      sentences.push({ id: s.id, document_id: m.documentId, paragraph_id: it.id, order_no: sOrder++, text: s.text, deleted_at: null, merged_from: s.merged_from?.length ? s.merged_from : null, merged_into: null, restore_after: null, gap_before: s.gap || 0 });
       prev = s.id;
     }
     void prev;
@@ -300,6 +303,7 @@ export function moveParagraph(m, paraId, dir) {
 export function moveItem(m, from, to) {
   if (from === to || to < 0 || to >= m.items.length) return;
   const [it] = m.items.splice(from, 1);
+  if (it.kind === 'para') it.cont = false; // 직접 옮긴 문단은 독립 문단
   m.items.splice(to, 0, it);
 }
 
@@ -336,10 +340,134 @@ export function addChapter(m, c, beforeId) {
   return item.id;
 }
 
-/** 장·절 삭제: 제목만 지우고 문단은 앞 장·절(또는 문서 처음)에 붙는다. */
+/** 장·절 삭제: 제목만 지우고 문단은 앞 장·절(또는 문서 처음)에 붙는다. 장·절 때문에 나뉜 문단은 다시 붙인다. */
 export function deleteChapter(m, id) {
+  takeChapter(m, id);
+}
+
+/** 문서 순 살아 있는 문장 수. */
+const liveCount = (m) => m.items.reduce((n, it) => n + (it.kind === 'para' ? it.sentences.length : 0), 0);
+const hasText = (it) => it.kind === 'para' && it.sentences.length > 0;
+
+/**
+ * 장·절의 위치 = 그 뒤에 오는 첫 문장의 문서 순 번호(0부터). 뒤에 문장이 없으면 문장 수.
+ * @param {StructModel} m
+ * @param {string} id
+ * @returns {number} 없으면 -1
+ */
+export function chapterPosition(m, id) {
+  let n = 0;
+  let found = false;
+  for (const it of m.items) {
+    if (it.kind === 'chapter') { if (it.id === id) found = true; continue; }
+    if (found && it.sentences.length) return n;
+    n += it.sentences.length;
+  }
+  return found ? n : -1;
+}
+
+/** 장·절 항목을 빼고, 그 자리에서 cont 문단이 앞 문단과 맞닿으면 다시 붙인다. */
+function takeChapter(m, id) {
   const i = chapterIndex(m, id);
-  if (i >= 0) m.items.splice(i, 1);
+  if (i < 0) return null;
+  const [item] = m.items.splice(i, 1);
+  const a = m.items[i - 1];
+  const b = m.items[i];
+  if (a?.kind === 'para' && b?.kind === 'para' && b.cont) {
+    a.sentences.push(...b.sentences);
+    m.items.splice(i, 1);
+    for (const t of m.trash) if (t.paragraph_id === b.id) t.paragraph_id = a.id;
+  }
+  return /** @type {ChapterItem} */ (item);
+}
+
+/**
+ * 장·절을 문서 순 pos번째 문장 바로 앞에 넣는다(pos = 문장 수면 문서 끝). 문단 가운데면 문단을 나눈다.
+ * 같은 자리에 다른 장·절이 있으면 arrive가 'top'(위에서 내려옴)일 때 그 앞, 'bottom'일 때 그 뒤(문장 바로 앞)에 둔다.
+ */
+function putChapter(m, item, pos, arrive) {
+  let k = m.items.length;
+  let n = 0;
+  for (let j = 0; j < m.items.length; j++) {
+    const it = m.items[j];
+    if (it.kind !== 'para' || !it.sentences.length) continue;
+    if (pos < n + it.sentences.length) {
+      const at = pos - n;
+      if (at === 0) k = j;
+      else {
+        const rest = { kind: 'para', id: uid(), block_type: it.block_type, cont: true, sentences: it.sentences.splice(at) };
+        m.items.splice(j + 1, 0, /** @type {ParaItem} */ (rest));
+        k = j + 1;
+      }
+      break;
+    }
+    n += it.sentences.length;
+  }
+  if (arrive === 'top') while (k > 0 && !hasText(m.items[k - 1])) k--;
+  m.items.splice(k, 0, item);
+}
+
+/**
+ * 장·절을 문장 앞이나 뒤에 새로 넣는다(SRS-TXT-009).
+ * @param {StructModel} m
+ * @param {{ level: number, number?: string, title: string }} c
+ * @param {string} sentenceId
+ * @param {'before'|'after'} where
+ * @returns {string} 새 장·절 ID
+ */
+export function insertChapterAt(m, c, sentenceId, where) {
+  const pos = liveSentences(m).findIndex((x) => x.s.id === sentenceId);
+  if (pos < 0) throw new Error('chapter: sentence not found');
+  const item = { kind: 'chapter', id: uid(), level: Math.min(Math.max(c.level, 1), MAX_LEVEL), number: c.number || '', title: c.title };
+  putChapter(m, item, where === 'after' ? pos + 1 : pos, where === 'after' ? 'top' : 'bottom');
+  return item.id;
+}
+
+/**
+ * 장·절 한 칸 이동: 바로 옆이 장·절(또는 빈 문단)이면 순서만 바꾸고, 아니면 문장 하나를 건너 그 앞·뒤로 간다.
+ * @param {StructModel} m
+ * @param {string} id
+ * @param {-1|1} dir
+ * @returns {boolean}
+ */
+export function moveChapter(m, id, dir) {
+  const i = chapterIndex(m, id);
+  if (i < 0) return false;
+  const nb = m.items[i + dir];
+  if (!nb) return false;
+  if (!hasText(nb)) { [m.items[i], m.items[i + dir]] = [nb, m.items[i]]; return true; }
+  const to = chapterPosition(m, id) + dir;
+  if (to < 0 || to > liveCount(m)) return false;
+  const item = takeChapter(m, id);
+  putChapter(m, item, to, dir > 0 ? 'top' : 'bottom');
+  return true;
+}
+
+/**
+ * 장·절을 pos번째 문장 바로 앞으로 옮긴다(끌어 놓기). pos = 문장 수면 문서 끝.
+ * @param {StructModel} m
+ * @param {string} id
+ * @param {number} pos
+ */
+export function placeChapter(m, id, pos) {
+  const from = chapterPosition(m, id);
+  if (from < 0 || from === pos) return false;
+  const item = takeChapter(m, id);
+  putChapter(m, item, Math.min(Math.max(0, pos), liveCount(m)), pos > from ? 'top' : 'bottom');
+  return true;
+}
+
+/**
+ * 문장 앞 간격(줄바꿈·빈 줄). 문단 첫 문장은 의미가 없어 0으로 둔다.
+ * @param {StructModel} m
+ * @param {string} id
+ * @param {0|1|2} gap
+ */
+export function setGap(m, id, gap) {
+  const x = findSentence(m, id);
+  if (!x) return false;
+  x.s.gap = x.index === 0 ? 0 : gap;
+  return true;
 }
 
 /** 장·절 이름·번호 변경. */
@@ -400,7 +528,15 @@ export function chapterTree(m) {
  * @returns {number} 인식한 장·절 수
  */
 export function redetect(m, detect) {
-  const paras = /** @type {ParaItem[]} */ (m.items.filter((i) => i.kind === 'para'));
+  // 장·절을 모두 지우므로 장·절 때문에 나뉜(cont) 문단은 앞 문단에 다시 붙인다.
+  /** @type {ParaItem[]} */
+  const paras = [];
+  for (const it of m.items) {
+    if (it.kind !== 'para') continue;
+    const prev = paras[paras.length - 1];
+    if (it.cont && prev) { prev.sentences.push(...it.sentences); for (const t of m.trash) if (t.paragraph_id === it.id) t.paragraph_id = prev.id; }
+    else paras.push(it);
+  }
   const found = detect(paras.map((p) => p.sentences.map((s) => s.text).join(' ')));
   const items = [];
   let n = 0;

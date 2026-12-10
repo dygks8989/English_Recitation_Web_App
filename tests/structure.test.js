@@ -206,3 +206,43 @@ test('purgeExpired: 30일 지난 휴지통 문장만 영구 삭제', () => {
   assert.equal(S.purgeExpired(/** @type {any} */ (m), Date.parse('2026-02-05T00:00:00Z')), 1);
   assert.deepEqual(m.trash.map((x) => x.id), ['b']);
 });
+
+test('TXT-009: 장·절을 어느 문장 앞뒤에도 넣고(문단 나눔), 한 칸·끌어 놓기로 옮기면 나뉜 문단이 다시 붙는다', () => {
+  const m = S.fromStructure('doc', [{ block_type: 'paragraph', text: '', sentences: ['One.', 'Two.', 'Three.'] }]);
+  const [a, b, c] = ids(m);
+  const kinds = () => m.items.map((it) => (it.kind === 'chapter' ? `#${it.title}` : it.sentences.map((s) => s.text).join(' ')));
+  const ch = S.insertChapterAt(m, { level: 1, title: 'H' }, b, 'before');
+  assert.deepEqual(kinds(), ['One.', '#H', 'Two. Three.']);
+  assert.equal(m.items[2].cont, true);
+  assert.equal(S.chapterPosition(m, ch), 1);
+  assert.ok(S.moveChapter(m, ch, 1));
+  assert.deepEqual(kinds(), ['One. Two.', '#H', 'Three.'], '아래로 한 칸: 앞 문단에 다시 붙음');
+  assert.ok(S.moveChapter(m, ch, -1));
+  assert.ok(S.moveChapter(m, ch, -1));
+  assert.deepEqual(kinds(), ['#H', 'One. Two. Three.'], '문단 처음: 나뉜 문단 없음');
+  assert.ok(!S.moveChapter(m, ch, -1));
+  assert.ok(S.placeChapter(m, ch, 3));
+  assert.deepEqual(kinds(), ['One. Two. Three.', '#H'], '끝으로 끌어 놓기');
+  const h2 = S.insertChapterAt(m, { level: 2, title: 'G' }, c, 'after');
+  assert.deepEqual(kinds(), ['One. Two. Three.', '#G', '#H'], '뒤에서 넣으면 같은 자리 장·절 앞');
+  assert.ok(S.moveChapter(m, h2, 1));
+  assert.deepEqual(kinds(), ['One. Two. Three.', '#H', '#G'], '맞닿은 장·절은 순서만 바꿈');
+  S.insertChapterAt(m, { level: 1, title: 'X' }, a, 'after');
+  const r = S.toRecords(m);
+  recordsOk(r);
+  assert.deepEqual(S.toRecords(S.fromRecords('doc', r)), r, 'cont 저장·복원');
+  const x = m.items.find((it) => it.kind === 'chapter' && it.title === 'X');
+  S.deleteChapter(m, x.id);
+  assert.deepEqual(kinds(), ['One. Two. Three.', '#H', '#G'], '삭제하면 다시 붙음');
+  assert.deepEqual(ids(m), [a, b, c]);
+});
+
+test('TXT-009: 문장 앞 간격(줄바꿈·빈 줄) 저장', () => {
+  const m = S.fromStructure('doc', [{ block_type: 'paragraph', text: '', sentences: ['One.', 'Two.'] }]);
+  const [a, b] = ids(m);
+  S.setGap(m, b, 2);
+  S.setGap(m, a, 1);
+  const r = S.toRecords(m);
+  assert.deepEqual(r.sentences.map((s) => s.gap_before), [0, 2], '문단 첫 문장은 0');
+  assert.equal(S.fromRecords('doc', r).items[0].sentences[1].gap, 2);
+});

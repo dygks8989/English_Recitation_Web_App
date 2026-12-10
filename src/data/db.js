@@ -6,7 +6,7 @@
 import { PRESET_CATEGORIES, categoryNameKey } from './categoryPresets.js';
 
 export const DB_NAME = 'recitation';
-export const DB_VERSION = 11;
+export const DB_VERSION = 12;
 
 /** 저장소 이름 상수. 데이터 사전(SRS 5장) 엔터티와 1:1. */
 export const STORES = Object.freeze({
@@ -41,6 +41,7 @@ export const STORES = Object.freeze({
   logs: 'logs',
   categories: 'categories',
   userDict: 'user_dict',
+  sentenceNotes: 'sentence_notes',
 });
 
 /**
@@ -169,6 +170,10 @@ function upgrade(db, oldVersion, tx) {
     u.createIndex('categories', 'categories', { multiEntry: true });
     tx.objectStore(STORES.packages).createIndex('categories', 'categories', { multiEntry: true });
     if (oldVersion >= 1) migratePackageCategories(tx);
+  }
+  if (to(12)) {
+    // 문장 하이라이트·메모(SRS-VWR-012): 문장당 1건(문장 ID 키), 문서 단위 조회·삭제용 색인.
+    db.createObjectStore(STORES.sentenceNotes, { keyPath: 'sentence_id' }).createIndex('document_id', 'document_id');
   }
 }
 

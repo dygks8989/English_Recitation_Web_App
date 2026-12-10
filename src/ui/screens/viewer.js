@@ -12,7 +12,7 @@
 import { h } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { loadDocument, getPackageByDocument, saveReadingPosition, structure, searchSentences, QUERY_MAX,
-  updateDocumentInfo, LIMITS } from '../../document/index.js';
+  updateDocumentInfo, LIMITS, listNotes, updateNotes, HIGHLIGHT_COLORS, NOTE_MAX } from '../../document/index.js';
 import { Player, getTTSProvider, bindMediaSession, normalizeRepeat, REPEAT_LIMITS } from '../../audio/index.js';
 import { AutoSaver, getSetting, setSetting, listAllCategories, categoryMap } from '../../data/index.js';
 import { appBar } from '../components/shell.js';
@@ -51,6 +51,8 @@ export async function renderViewer(main, documentId, focusSid) {
   const total = sentences.length;
   const indexOf = new Map(sentences.map((s, i) => [s.id, i]));
   let pkg = await getPackageByDocument(documentId);
+  /** 문장 하이라이트·메모(SRS-VWR-012): 문장 ID → 레코드 */
+  let notes = await listNotes(documentId).catch(() => new Map());
 
   // ---------- 상태 ----------
   /** @type {Set<number>} */
@@ -81,11 +83,13 @@ export async function renderViewer(main, documentId, focusSid) {
   const reader = h('article', { class: 'reader', lang: 'en', 'aria-label': doc.title },
     items.map((p) => p.kind === 'chapter' ? h(`h${p.level + 1}`, { class: `rh rh${p.level}`, id: `ch-${p.id}` }, chapterLabel(p)) : !p.sentences.length ? null : [
       h('div', { class: 'pno', 'aria-hidden': 'true' }, t('viewer.paragraph', { n: ++pno })),
-      h('p', { class: p.block_type === 'list' ? 'li' : p.block_type === 'table' ? 'tr' : null }, p.sentences.flatMap((s) => {
+      h('p', { class: p.block_type === 'list' ? 'li' : p.block_type === 'table' ? 'tr' : null }, p.sentences.flatMap((s, k) => {
         const i = indexOf.get(s.id);
         const el = h('span', { class: 's', tabindex: 0, role: 'button', 'aria-label': `${t('viewer.sentenceLabel', { n: i + 1 })}: ${s.text}`, dataset: { i, n: i + 1 } }, s.text);
         spans[i] = el;
-        return [el, ' '];
+        // 구조 편집의 문장 앞 간격(1 줄바꿈, 2 빈 줄)
+        const gap = k > 0 ? s.gap_before || 0 : 0;
+        return [...(gap ? [h('br', { class: 'gap' }), gap === 2 ? h('span', { class: 'gap-blank', 'aria-hidden': 'true' }) : null].filter(Boolean) : []), el, ' '];
       })),
     ]));
 
@@ -95,15 +99,16 @@ export async function renderViewer(main, documentId, focusSid) {
   const selBtn = (name, key, onClick, extra = {}) => h('button', { class: 'icon-btn', 'aria-label': t(key), title: t(key), onClick, ...extra }, icon(name, 22));
   const trBtn = selBtn('translate', 'viewer.translate', () => translateSelection(), { 'aria-pressed': 'false' });
   const moreSelBtn = selBtn('more', 'viewer.selMore', () => openSelMore(), { 'aria-haspopup': 'menu', 'aria-expanded': 'false' });
+  const hlBtn = selBtn('highlight', 'viewer.highlight', () => openPalette(), { 'aria-haspopup': 'menu', 'aria-expanded': 'false' });
   const selbar = h('div', { class: 'selbar vsel', hidden: true, role: 'toolbar', 'aria-label': t('viewer.selTools') },
     selBtn('close', 'viewer.clear', () => clearSelection()),
     selText,
     h('span', { class: 'spacer' }),
     selBtn('play', 'viewer.play', () => playSelection()),
+    hlBtn,
     trBtn,
     selBtn('book', 'viewer.lookup', () => chooseWord(anchor ?? sortedSelection()[0])),
     selBtn('recite', 'viewer.recitation', () => openEntry(), { disabled: !pkg }),
-    selBtn('download', 'mp3.title', () => makeMp3(sortedSelection())),
     moreSelBtn);
   const status = h('span', { class: 'sub' });
 
@@ -221,9 +226,88 @@ export async function renderViewer(main, documentId, focusSid) {
     if (!selMenu) return;
     selMenu.remove(); selMenu = null;
     moreSelBtn.setAttribute('aria-expanded', 'false');
+    hlBtn.setAttribute('aria-expanded', 'false');
     document.removeEventListener('pointerdown', onMenuOutside, true);
   }
-  function onMenuOutside(e) { if (selMenu && !selMenu.contains(e.target) && !moreSelBtn.contains(e.target)) closeSelMore(); }
+  function onMenuOutside(e) { if (selMenu && !selMenu.contains(e.target) && !moreSelBtn.contains(e.target) && !hlBtn.contains(e.target)) closeSelMore(); }
+
+  // ---------- 하이라이트·메모(SRS-VWR-012) ----------
+  /** @type {Map<number, HTMLElement>} 메모 표시(문장 뒤 작은 아이콘) */
+  const noteEls = new Map();
+  /** 문장 하나(없으면 전체)의 하이라이트 색·메모 표시를 그린다. */
+  function paintNotes(only) {
+    for (const i of only ?? sentences.map((_, k) => k)) {
+      const el = spans[i];
+      if (!el) continue;
+      const r = notes.get(sentences[i].id);
+      for (const c of HIGHLIGHT_COLORS) el.classList.toggle(`hl-${c}`, r?.color === c);
+      el.classList.toggle('hl', !!r?.color);
+      const has = !!r?.note;
+      if (has && !noteEls.has(i)) {
+        const b = h('button', { class: 'note-mark', lang: 'ko', 'aria-label': t('viewer.noteOpen', { n: i + 1 }), title: t('viewer.note'),
+          onClick: (e) => { e.stopPropagation(); editNote(i); } }, icon('note', 14));
+        el.after(b);
+        noteEls.set(i, b);
+      } else if (!has && noteEls.has(i)) { noteEls.get(i).remove(); noteEls.delete(i); }
+    }
+  }
+  async function saveNotes(idxs, patch) {
+    const ids = idxs.map((i) => sentences[i].id);
+    try {
+      await updateNotes(documentId, ids, patch);
+      notes = await listNotes(documentId);
+      paintNotes(idxs);
+    } catch { toast(t('error.save')); }
+  }
+  /** 하이라이트 색 고르기: 선택 막대 아래 작은 팔레트. 고르면 적용하고 선택을 푼다. */
+  function openPalette() {
+    if (selMenu) { const was = selMenu.classList.contains('palette'); closeSelMore(); if (was) return; }
+    const idxs = sortedSelection();
+    const cur = new Set(idxs.map((i) => notes.get(sentences[i].id)?.color || ''));
+    const done = async (color) => { closeSelMore(); await saveNotes(idxs, { color }); clearSelection(); toast(t(color ? 'viewer.highlighted' : 'viewer.highlightRemoved', { n: idxs.length })); };
+    selMenu = h('div', { class: 'sel-menu palette', role: 'menu', 'aria-label': t('viewer.highlight') },
+      h('div', { class: 'hl-swatches' }, HIGHLIGHT_COLORS.map((c) => h('button', { class: `hl-swatch hl-${c}`, role: 'menuitemradio', 'aria-checked': String(cur.size === 1 && cur.has(c)),
+        'aria-label': t(`viewer.hl.${c}`), title: t(`viewer.hl.${c}`), onClick: () => done(c) }))),
+      h('button', { class: 'menu-item', role: 'menuitem', disabled: !idxs.some((i) => notes.get(sentences[i].id)?.color), onClick: () => done(null) }, icon('close', 20), t('viewer.highlightRemove')),
+      h('button', { class: 'menu-item', role: 'menuitem', onClick: () => { closeSelMore(); editNote(idxs[0]); } }, icon('note', 20), t('viewer.note')));
+    selbar.append(selMenu);
+    hlBtn.setAttribute('aria-expanded', 'true');
+    document.addEventListener('pointerdown', onMenuOutside, true);
+    /** @type {HTMLElement} */ (selMenu.querySelector('button'))?.focus();
+  }
+  /** 메모 쓰기·고치기. 비우고 저장하면 메모를 지운다. */
+  async function editNote(i) {
+    const r = notes.get(sentences[i].id);
+    const ta = h('textarea', { id: 'note-text', class: 'textarea', maxlength: NOTE_MAX, rows: 5, placeholder: t('viewer.notePlaceholder') }, r?.note || '');
+    queueMicrotask(() => ta.focus());
+    const ok = await confirmDialog({
+      title: t('viewer.noteTitle', { n: i + 1 }),
+      content: h('div', { class: 'stack', style: 'gap: 8px' },
+        h('p', { class: 'note-quote', lang: 'en' }, sentences[i].text),
+        h('label', { for: 'note-text', class: 'visually-hidden' }, t('viewer.note')), ta,
+        h('span', { class: 'small muted' }, t('viewer.noteHint'))),
+      confirmLabel: t('common.save'),
+    });
+    if (!ok) return;
+    await saveNotes([i], { note: ta.value });
+    clearSelection();
+    toast(t(ta.value.trim() ? 'viewer.noteSaved' : 'viewer.noteRemoved'));
+  }
+  /** 하이라이트·메모 목록: 문서 순, 누르면 그 문장으로 간다. */
+  function openNotesList() {
+    const rows = sentences.map((s, i) => ({ i, r: notes.get(s.id) })).filter((x) => x.r);
+    openSheet({
+      title: t('viewer.notesList'),
+      sub: rows.length ? t('viewer.notesCount', { n: rows.length }) : t('viewer.notesEmpty'),
+      closeLabel: t('common.close'),
+      items: rows.map(({ i, r }) => ({
+        icon: h('span', { class: `swatch-dot${r.color ? ` hl-${r.color}` : ''}`, 'aria-hidden': 'true' }, r.color ? null : icon('note', 14)),
+        label: `${i + 1}. ${sentences[i].text}`,
+        desc: r.note || t(`viewer.hl.${r.color}`),
+        onSelect: () => { current = i; reveal(spans[i], 'center'); spans[i].focus({ preventScroll: true }); paint(); },
+      })),
+    });
+  }
   function openSelMore() {
     if (selMenu) { closeSelMore(); return; }
     const idxs = sortedSelection();
@@ -233,6 +317,7 @@ export async function renderViewer(main, documentId, focusSid) {
       onClick: () => { closeSelMore(); onClick(); } }, icon(name, 20), t(key));
     selMenu = h('div', { class: 'sel-menu', role: 'menu', 'aria-label': t('viewer.selMore') },
       item('next', 'viewer.playFromHere', () => { const from = first; clearSelection(); playItems(sentences.map((_, k) => k).slice(from)); }),
+      item('download', 'mp3.title', () => makeMp3(sortedSelection())),
       item('range', 'viewer.fillRange', () => { selectRange(idxs[0], idxs.at(-1)); paint(); }, !gaps),
       item('edit', 'viewer.editStructure', () => { location.hash = `#/doc/${doc.id}/structure/${sentences[anchor ?? first].id}`; }));
     selbar.append(selMenu);
@@ -673,6 +758,7 @@ export async function renderViewer(main, documentId, focusSid) {
     if (th === 'app') delete viewer.dataset.rt; else viewer.dataset.rt = th;
     viewer.dataset.font = getSetting('viewer.font');
     viewer.classList.toggle('show-no', !!getSetting('viewer.showNumbers'));
+    viewer.classList.toggle('indent', !!getSetting('viewer.indent'));
     if (paged) layout();
   }
   function openDisplay() {
@@ -700,7 +786,8 @@ export async function renderViewer(main, documentId, focusSid) {
       seg('viewer.width', t('viewer.width'), [['narrow', t('viewer.widthNarrow')], ['normal', t('viewer.widthNormal')], ['wide', t('viewer.widthWide')]]),
       seg('viewer.theme', t('viewer.theme'), [['app', t('viewer.themeApp')], ['light', t('viewer.themeLight')], ['dark', t('viewer.themeDark')], ['sepia', t('viewer.themeSepia')]]),
       seg('viewer.font', t('viewer.font'), [['serif', t('viewer.fontSerif')], ['sans', t('viewer.fontSans')]]),
-      h('label', { class: 'toggle' }, t('viewer.showNumbers'), h('input', { type: 'checkbox', checked: !!getSetting('viewer.showNumbers'), onChange: (e) => set('viewer.showNumbers', e.currentTarget.checked) })));
+      h('label', { class: 'toggle' }, t('viewer.showNumbers'), h('input', { type: 'checkbox', checked: !!getSetting('viewer.showNumbers'), onChange: (e) => set('viewer.showNumbers', e.currentTarget.checked) })),
+      h('label', { class: 'toggle' }, t('viewer.indent'), h('input', { type: 'checkbox', checked: !!getSetting('viewer.indent'), onChange: (e) => set('viewer.indent', e.currentTarget.checked) })));
     paintSheet();
     const sheet = h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('viewer.display') },
       h('h2', null, t('viewer.display')), body, h('button', { class: 'sheet-item muted', onClick: close }, t('common.close')));
@@ -749,6 +836,7 @@ export async function renderViewer(main, documentId, focusSid) {
       items: [
         { label: t('viewer.docInfo'), icon: icon('file', 20), onSelect: editInfo },
         { label: t('viewer.display'), icon: icon('settings', 20), onSelect: openDisplay },
+        { label: t('viewer.notesList'), icon: icon('highlight', 20), onSelect: openNotesList },
         { label: t('viewer.voiceSettings'), icon: icon('volume', 20), onSelect: () => { location.hash = '#/settings/g/voice'; } },
         { label: t('viewer.mp3All'), icon: icon('download', 20), onSelect: () => makeMp3(sentences.map((_, k) => k)) },
         { label: t(paged ? 'viewer.toScroll' : 'viewer.toPage'), onSelect: () => setMode(paged ? 'scroll' : 'page') },
@@ -767,6 +855,7 @@ export async function renderViewer(main, documentId, focusSid) {
   const viewer = h('div', { class: 'viewer' }, titleBar, searchbar, selbar,
     h('div', { class: 'viewer-body' }, reader, tocPanel), pageInd, tocScrim, playerbar);
   main.replaceChildren(viewer);
+  paintNotes();
   applyDisplay();
   paint();
   layout();

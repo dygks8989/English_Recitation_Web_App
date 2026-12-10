@@ -26,6 +26,7 @@ export const DEFAULTS = Object.freeze({
   'viewer.theme': 'app', // app(앱 화면 설정) | light | dark | sepia
   'viewer.font': 'serif', // serif | sans
   'viewer.showNumbers': false, // 문장 번호 표시
+  'viewer.indent': false, // 문단 첫 줄 들여쓰기
   'viewer.repeatCount': 1, // 반복 횟수 1~99, 0 = 무한(SRS-AUD-009~011)
   'viewer.repeatMode': 'each', // each(문장별 n회 후 다음) | range(범위 전체 n회)
   'learning.autoNextStep': true, // 단계 완료 시 다음 단계 자동 진행(SRS-LRN-007)
