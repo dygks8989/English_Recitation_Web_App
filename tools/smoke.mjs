@@ -988,7 +988,7 @@ try {
   // 4) 구(비숙어) → 직역(번역 어댑터 차단 → 숙어 반영 단어별 직역) + 단어별 뜻 → 단어 탭 이동 → 뒤로
   trDown = true;
   await page.locator('.selbar').getByRole('button', { name: '단어 찾기' }).click();
-  await page.getByRole('dialog').getByText('구 선택(2~20단어)').click();
+  await page.getByRole('dialog').getByText('구 선택(2~50단어)').click();
   await page.getByRole('dialog').getByRole('button', { name: 'great', exact: true }).first().click();
   await page.getByRole('dialog').getByRole('button', { name: 'war', exact: true }).first().click();
   // SEC-003: 온라인 번역은 처음 보내기 전에 동의를 묻고, 동의 전 요청 0건
@@ -1007,7 +1007,7 @@ try {
   // 4-1) 번역 가능 → 같은 구가 기계 번역(공급자 표시)으로
   trDown = false;
   await page.locator('.selbar').getByRole('button', { name: '단어 찾기' }).click();
-  await page.getByRole('dialog').getByText('구 선택(2~20단어)').click();
+  await page.getByRole('dialog').getByText('구 선택(2~50단어)').click();
   await page.getByRole('dialog').getByRole('button', { name: 'great', exact: true }).first().click();
   await page.getByRole('dialog').getByRole('button', { name: 'war', exact: true }).first().click();
   await dsheet.locator('.chip', { hasText: '기계 번역' }).waitFor();

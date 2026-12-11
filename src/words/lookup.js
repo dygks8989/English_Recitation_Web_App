@@ -30,7 +30,7 @@ export const SUGGEST_MAX_DISTANCE = 2;
 export const SUGGEST_MAX = 5;
 /** 구 검색 단어 수(SRS-DIC-008). */
 export const PHRASE_MIN = 2;
-export const PHRASE_MAX = 20;
+export const PHRASE_MAX = 50;
 /** 숙어 대조 창의 최대 단어 수(숙어·구동사는 이보다 길지 않다). */
 const IDIOM_SPAN_MAX = 8;
 
@@ -237,7 +237,7 @@ export function createDictionaryService(deps) {
   }
 
   /**
-   * 구 검색(2~20단어).
+   * 구 검색(2~50단어).
    * @param {string[]} words 원문 단어
    * @param {{ signal?: AbortSignal, categories?: string[], tags?: (string | null)[] }} [opt] tags: 단어별 문장 속 품사 태그(직역·단어별 뜻)
    * @returns {Promise<PhraseResult>}

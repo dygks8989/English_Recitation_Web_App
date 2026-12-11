@@ -285,7 +285,7 @@ export function openWordChooser(text, tokens, onPick) {
 }
 
 /**
- * 선택 결과(WordPick)로 사전 팝업을 연다: 1단어 = 단어 검색, 2~20단어 = 구 검색.
+ * 선택 결과(WordPick)로 사전 팝업을 연다: 1단어 = 단어 검색, 2~50단어 = 구 검색.
  * @param {{ text: string, tokens: { text: string, start: number, end: number }[], from: number, to: number }} pick
  * @param {DictPopupOptions} [opt]
  */

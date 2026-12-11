@@ -1,6 +1,6 @@
 /**
  * 문장 안 단어·구 선택(SRS-DIC-001/008).
- * - 터치: 단어를 길게 누르기(500ms) → 놓으면 그 단어, 누른 채 끌면 끝 단어까지 구(최대 20단어). 길게 누른 뒤에는 화면이 스크롤되지 않는다.
+ * - 터치: 단어를 길게 누르기(500ms) → 놓으면 그 단어, 누른 채 끌면 끝 단어까지 구(최대 50단어). 길게 누른 뒤에는 화면이 스크롤되지 않는다.
  * - 마우스(PC): 더블클릭 → 단어, 단어에서 눌러 다른 단어까지 끌기 → 구.
  * - 선택 구간은 CSS Custom Highlight(::highlight(word-pick))로 표시해 문장 DOM을 바꾸지 않는다(검색 하이라이트와 공존).
  * 원문 텍스트 위치는 caretPositionFromPoint/caretRangeFromPoint로 구해 문장 요소 안 글자 위치로 바꾼다.
@@ -96,7 +96,7 @@ export function attachWordPicker(root, opt) {
     if (!st) return;
     const k = tokenAt(st.tokens, offsetAt(st.el, x, y));
     if (k < 0) return;
-    // 최대 20단어(SRS-DIC-008): 시작 단어에서 19칸까지
+    // 최대 50단어(SRS-DIC-008): 시작 단어에서 49칸까지
     st.to = Math.max(st.from - (PHRASE_MAX - 1), Math.min(st.from + (PHRASE_MAX - 1), k));
     paintPick(st.el, st.tokens, st.from, st.to);
   }
