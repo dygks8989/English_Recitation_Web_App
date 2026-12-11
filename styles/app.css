@@ -518,8 +518,10 @@ span.block { display: block; }
 .viewer.paged .page-sheet { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; width: calc(100% - 16px); max-width: calc(var(--read-width, 640px) + 48px);
   margin: 4px auto 8px; padding: 16px 24px 0; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,.08); overflow: hidden; touch-action: pinch-zoom; }
 .viewer.paged .reader { flex: 1; min-height: 0; max-width: none; margin: 0; padding: 0; overflow: hidden; column-fill: auto; }
-.viewer.paged .reader .rh { break-before: column; break-after: avoid; margin-top: 0; }
-.viewer.paged .reader .rh + .rh { break-before: auto; margin-top: 6px; }
+/* 새 쪽은 1단계 소제목에서만. 2·3단계 소제목과 문단은 이어서 흐른다(제목만 쪽 끝에 남지 않게 break-after: avoid). */
+.viewer.paged .reader .rh { break-after: avoid; }
+.viewer.paged .reader .rh1 { break-before: column; margin-top: 0; }
+.viewer.paged .reader .rh + .rh { margin-top: 6px; }
 .viewer.paged .reader .pno { break-after: avoid; }
 .viewer.paged .page-foot { display: flex; flex: none; align-items: center; justify-content: center; gap: 16px; color: var(--sub); padding: 0 0 2px; }
 .page-no { min-width: 64px; text-align: center; font-variant-numeric: tabular-nums; }
