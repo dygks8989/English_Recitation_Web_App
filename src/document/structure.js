@@ -190,6 +190,34 @@ export function splitSentence(m, id, cuts) {
 }
 
 /**
+ * 본문 추가(SRS-TXT-015): 등록 때처럼 구조화한 문단(제목 문단은 장·절)을 문서 처음·끝이나 어떤 문장 바로 뒤에 넣는다.
+ * 문장 뒤가 문단 가운데면 그 문단을 나눠 뒷부분을 새 문단으로 만들고 사이에 넣는다(새 문장·문단·장·절은 새 ID).
+ * @param {StructModel} m
+ * @param {{ block_type: string, level?: number, number?: string, text: string, sentences: string[] }[]} paragraphs
+ * @param {'start'|'end'|{ after: string }} at
+ * @returns {{ items: string[], sentences: string[] }} 넣은 항목·문장 ID(문서 순)
+ */
+export function insertParagraphs(m, paragraphs, at) {
+  const items = fromStructure(m.documentId, paragraphs).items.filter((it) => it.kind === 'chapter' || it.sentences.length);
+  if (!items.length) return { items: [], sentences: [] };
+  let k;
+  if (at === 'start') k = 0;
+  else if (at === 'end') k = m.items.length;
+  else {
+    const x = findSentence(m, at.after);
+    if (!x) throw new Error('insert: sentence not found');
+    k = m.items.indexOf(x.para) + 1;
+    const rest = x.para.sentences.splice(x.index + 1);
+    if (rest.length) m.items.splice(k, 0, { kind: 'para', id: uid(), block_type: x.para.block_type, sentences: rest });
+  }
+  m.items.splice(k, 0, ...items);
+  return {
+    items: items.map((it) => it.id),
+    sentences: items.flatMap((it) => (it.kind === 'para' ? it.sentences.map((s) => s.id) : [])),
+  };
+}
+
+/**
  * 문장 텍스트 수정(SRS-TXT-011): ID 유지, 이전 텍스트는 개정 이력으로.
  * @param {StructModel} m
  * @param {string} id

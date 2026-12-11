@@ -23,11 +23,12 @@ export const LIMITS = Object.freeze({
 /**
  * 원문 텍스트를 문단·문장 구조로 변환한다(저장 없음). 제목·장·절을 자동 인식한다(SRS-TXT-007/008).
  * @param {string} text
+ * @param {{ detect?: boolean }} [opt] detect: false면 장·절 인식 없이 문단·문장만 나눈다(구조 편집 본문 추가)
  * @returns {{ paragraphs: StructParagraph[], sentenceCount: number, paragraphCount: number }}
  */
-export function structureText(text) {
+export function structureText(text, opt = {}) {
   const paragraphs = splitParagraphs(normalizeWhitespace(text)).map((p) => ({ block_type: 'paragraph', text: p, sentences: splitSentences(p) }));
-  return withCounts(applyDetection(paragraphs, true));
+  return withCounts(opt.detect === false ? paragraphs : applyDetection(paragraphs, true));
 }
 
 const withCounts = (paragraphs) => ({

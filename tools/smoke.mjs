@@ -726,6 +726,20 @@ try {
   await page.getByRole('alertdialog').getByRole('button', { name: '삭제' }).click();
   await page.locator('.st-ch-label', { hasText: 'Inserted' }).waitFor({ state: 'detached' });
   if (!(await famousPara().locator('.st-s-btn', { hasText: 'Abraham Lincoln' }).count())) fail('TXT-009: 장·절 삭제 후 문단이 다시 붙지 않음');
+  // TXT-015: 본문 추가(문장 뒤, 문단 가운데면 나눔, 장·절 자동 인식) → 실행 취소
+  await sbtn('Abraham Lincoln gave a short speech.').click();
+  await page.locator('.struct-bar').getByRole('button', { name: '더보기' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '이 문장 뒤에 본문 추가' }).click();
+  await page.locator('#st-add-text').fill('Chapter 7: Added Part\n\nAdded one is here. Added two is here.\n\nAdded three is here.');
+  await page.getByText('문단 2 · 문장 3 · 장·절 1').waitFor();
+  await page.getByRole('alertdialog').getByRole('button', { name: '추가', exact: true }).click();
+  await page.locator('.st-ch-label', { hasText: 'Chapter 7 Added Part' }).waitFor();
+  const order = await page.locator('.st-s-btn, .st-ch-label').evaluateAll((els) => els.map((e) => e.textContent));
+  const ia = order.findIndex((x) => x.includes('Abraham Lincoln')), ic = order.findIndex((x) => x.includes('Added Part')), i3 = order.findIndex((x) => x.includes('Added three')), ifm = order.findIndex((x) => x.includes('It became very famous.'));
+  if (!(ia < ic && ic < i3 && i3 < ifm)) fail('TXT-015: 본문 추가 위치 ' + JSON.stringify(order));
+  if (await famousPara().locator('.st-s-btn', { hasText: 'Abraham Lincoln' }).count()) fail('TXT-015: 문단 가운데 추가 시 문단을 나누지 않음');
+  await page.keyboard.press('Control+z');
+  await page.locator('.st-ch-label', { hasText: 'Added Part' }).waitFor({ state: 'detached' });
   await sbtn('It became very famous.').click();
   await page.locator('.struct-bar').getByRole('button', { name: '더보기' }).click();
   await page.getByRole('dialog').getByRole('button', { name: '앞에서 줄바꿈' }).click();

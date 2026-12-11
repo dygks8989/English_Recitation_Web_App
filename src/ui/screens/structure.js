@@ -3,13 +3,14 @@
  * - 장·절 제목과 문단·문장을 문서 순서로 보여 주고, 문장을 탭해 선택한 뒤 하단 바에서 병합·분리·수정·이동·삭제한다.
  * - 문단: 드래그 핸들·▲▼·Alt+↑/↓로 순서 변경, 메뉴에서 소속 장·절 변경·앞에 장·절 추가.
  * - 장·절: 탭하면 이름·번호 변경, 승격·강등, 삭제.
+ * - 본문 추가: 텍스트를 붙여 넣으면 등록 때처럼 문단·문장(장·절 자동 인식)으로 나눠 문서 처음·끝·문장 뒤에 넣는다.
  * - 모든 변경은 실행 취소(최근 50단계, Ctrl+Z)되고 1초 자동 저장 + 저장 버튼(Ctrl+S)으로 단일 트랜잭션 저장된다.
  */
 import { h } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { setLeaveGuard, trackOverlay } from '../../core/router.js';
 import { AutoSaver } from '../../data/index.js';
-import { loadStructure, saveStructure, countReferences, detectHeadings, structure as S } from '../../document/index.js';
+import { loadStructure, saveStructure, countReferences, detectHeadings, structureText, LIMITS, structure as S } from '../../document/index.js';
 import { appBar } from '../components/shell.js';
 import { icon } from '../components/icons.js';
 import { toast, openSheet, confirmDialog } from '../components/feedback.js';
@@ -377,6 +378,7 @@ export async function renderStructure(main, documentId, focusId) {
         { label: t('struct.gapBlankBefore'), icon: mark(2), disabled: first, onSelect: () => setGap(2) },
         { label: t('struct.indent'), icon: x.s.indent ? icon('check', 20) : h('span', { style: 'width: 20px; display: inline-block' }),
           onSelect: () => { apply(() => S.setIndent(m, id, !x.s.indent)); sel = new Set(); render(); } },
+        { label: t('struct.addTextAfter'), icon: icon('plus', 20), onSelect: () => addTextDialog(id) },
       ],
     });
   }
@@ -431,6 +433,70 @@ export async function renderStructure(main, documentId, focusId) {
     render();
     toast(t('struct.chapterAdded'));
     if (id) list.querySelector(`.st-ch[data-id="${id}"]`)?.scrollIntoView({ block: 'nearest' });
+  }
+
+  /**
+   * 본문 추가(SRS-TXT-015): 등록 화면처럼 텍스트를 붙여 넣으면 문단·문장으로 나눠(장·절 자동 인식 선택) 원하는 위치에 넣는다.
+   * @param {string} [afterId] 이 문장 뒤를 기본 위치로(문장 더보기에서 열었을 때)
+   */
+  async function addTextDialog(afterId) {
+    let where = afterId ? 'after' : 'end';
+    let detect = true;
+    let parsed = null;
+    const ta = h('textarea', { id: 'st-add-text', class: 'textarea', lang: 'en', spellcheck: 'false', rows: 8, maxlength: LIMITS.textMax + 1, 'aria-describedby': 'st-add-count' });
+    const count = h('p', { id: 'st-add-count', class: 'small muted', style: 'margin: 0', 'aria-live': 'polite' });
+    let timer = 0;
+    const update = () => {
+      clearTimeout(timer);
+      const len = ta.value.length;
+      if (len > LIMITS.textMax) { parsed = null; count.textContent = t('register.err.tooLong', { max: LIMITS.textMax.toLocaleString() }); count.style.color = 'var(--err-ink)'; return; }
+      count.style.color = '';
+      // 긴 붙여 넣기에서도 입력이 끊기지 않게 잠시 멈춘 뒤 나눈다.
+      timer = setTimeout(() => {
+        parsed = ta.value.trim() ? structureText(ta.value, { detect }) : null;
+        const chapters = parsed ? parsed.paragraphs.filter((p) => p.block_type === 'heading').length : 0;
+        count.textContent = parsed ? [t('register.preview', { paragraphs: parsed.paragraphCount, sentences: parsed.sentenceCount }), chapters ? t('struct.addTextChapters', { n: chapters }) : ''].filter(Boolean).join(' · ') : '';
+      }, 200);
+    };
+    ta.addEventListener('input', update);
+    const seg = (opts) => {
+      const box = h('div', { class: 'segmented', role: 'radiogroup', 'aria-label': t('struct.where') });
+      const paint = () => box.replaceChildren(...opts.map(([v, l]) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(where === v), onClick: () => { where = v; paint(); } }, l)));
+      paint();
+      return h('div', { class: 'field' }, h('span', { class: 'label' }, t('struct.where')), box);
+    };
+    const whereOpts = [
+      ...(afterId ? [['after', t('struct.whereAfter')]] : []),
+      ['start', t('struct.addTextStart')], ['end', t('struct.addTextEnd')],
+    ];
+    const content = h('div', { style: 'display: flex; flex-direction: column; gap: 12px' },
+      h('p', { class: 'small muted', style: 'margin: 0' }, t('struct.addTextHint')),
+      h('div', { class: 'field' }, h('label', { for: 'st-add-text' }, t('struct.addTextLabel')), ta, count),
+      h('label', { class: 'toggle' }, t('struct.addTextDetect'),
+        h('input', { type: 'checkbox', checked: true, onChange: (e) => { detect = e.target.checked; update(); } })),
+      seg(whereOpts));
+    queueMicrotask(() => ta.focus());
+    const ok = await confirmDialog({
+      title: t('struct.addText'),
+      content,
+      confirmLabel: t('struct.add'),
+      onConfirm: () => {
+        clearTimeout(timer);
+        if (ta.value.length > LIMITS.textMax) return false;
+        parsed = ta.value.trim() ? structureText(ta.value, { detect }) : null;
+        if (!parsed?.sentenceCount) { toast(t('struct.addTextEmpty')); ta.focus(); return false; }
+        return true;
+      },
+    });
+    if (!ok || !parsed) return;
+    const at = where === 'after' && afterId ? { after: afterId } : /** @type {'start'|'end'} */ (where === 'after' ? 'end' : where);
+    let res = { items: [], sentences: [] };
+    apply(() => { res = S.insertParagraphs(m, parsed.paragraphs, at); });
+    sel = new Set();
+    selCh = null;
+    render();
+    toast(t('struct.addTextDone', { paragraphs: parsed.paragraphCount, sentences: parsed.sentenceCount }));
+    if (res.items[0]) list.querySelector(`[data-id="${res.items[0]}"]`)?.scrollIntoView({ block: 'start' });
   }
 
   // ---------- 휴지통(SRS-TXT-013) ----------
@@ -502,6 +568,7 @@ export async function renderStructure(main, documentId, focusId) {
     h('div', { class: 'row', style: 'flex-wrap: wrap' },
       h('button', { class: 'btn small-btn', onClick: autoDetect }, t('struct.detect')),
       h('button', { class: 'btn small-btn', onClick: () => chapterDialog({ beforeId: m.items[0]?.id ?? null }) }, icon('plus', 16), t('struct.addChapter')),
+      h('button', { class: 'btn small-btn', onClick: () => addTextDialog() }, icon('plus', 16), t('struct.addText')),
       suspectBtn, trashBtn),
     list);
   main.replaceChildren(

@@ -9,7 +9,7 @@ const {
 } = require('docx');
 
 const SRC = __dirname;
-const OUT = path.join(SRC, '..', 'SRS_영어발음암송학습웹앱_v1.24.docx');
+const OUT = path.join(SRC, '..', 'SRS_영어발음암송학습웹앱_v1.25.docx');
 const FONT = '맑은 고딕';
 const DOC_TITLE = '영어 발음·암송 학습 웹 애플리케이션';
 
@@ -120,7 +120,7 @@ const LANDSCAPE_W = 16838 - 2 * 1134; // 14570
 
 function headerFooter() {
   return {
-    headers: { default: new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [run(`${DOC_TITLE} 소프트웨어 요구사항 명세서(SRS) v1.24`, { size: 16, color: '7F7F7F' })] })] }) },
+    headers: { default: new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [run(`${DOC_TITLE} 소프트웨어 요구사항 명세서(SRS) v1.25`, { size: 16, color: '7F7F7F' })] })] }) },
     footers: { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ children: ['- ', PageNumber.CURRENT, ' -'], font: FONT, size: 18 })] })] }) },
   };
 }
@@ -132,7 +132,7 @@ front.push(para(DOC_TITLE, { size: 40, bold: true, align: AlignmentType.CENTER, 
 front.push(para('소프트웨어 요구사항 명세서', { size: 48, bold: true, align: AlignmentType.CENTER, after: 120 }));
 front.push(para('(Software Requirements Specification, SRS)', { size: 24, align: AlignmentType.CENTER, after: 1600 }));
 front.push(table(['항목', '내용'], [
-  ['문서 버전', '1.24'],
+  ['문서 버전', '1.25'],
   ['작성일', '2026-12-07'],
   ['상위 문서', '시스템 요구사항 명세서(SSRS) v1.1'],
   ['문서 목적', 'SSRS 요구사항의 소프트웨어 수준 구체화, 정량적 합격 기준 정의 및 시험평가 기준 수립'],
@@ -162,6 +162,7 @@ front.push(table(['버전', '일자', '변경 내용', '작성'], [
   ['1.22', '2026-12-10', '앱 버전 관리·첫 화면 표시·새 버전 자동 반영(MNT-006 신설), 녹음 종료 시 마이크 해제·내 녹음 재생/정지 토글(SPK-012), 인식 실패 시 인식 방식·원인 표시', '개발팀'],
   ['1.23', '2026-12-10', '말하기 동음어·약어 동치(SPK-005), 기기 내 인식 무음 구간 처리·정확한 모델 우선·원음 녹음·녹음 시작 대기(ITF-006), Moonshine base 인식 모델 추가', '개발팀'],
   ['1.24', '2026-12-10', '기기 내 인식의 원문 참고 인식(문맥 바이어스, 가산점 4) 추가(ITF-006 ⑤), 설정 learning.sttReference', '개발팀'],
+  ['1.25', '2026-12-11', '구조 편집에서 본문 추가(문서 처음·끝·문장 뒤, 등록과 같은 구조화·장·절 자동 인식 선택, 실행 취소) 추가(TXT-015)', '개발팀'],
   ['1.14', '2026-12-10', '페이지 넘김 모드의 쪽 경계를 줄 단위로 정해 잘린 줄 제거, 책장 넘김 효과 추가(VWR-001)', '개발팀'],
   ['1.13', '2026-12-10', '장·절 자유 배치(임의 문장 앞·뒤 삽입, 선택 후 버튼·끌어 놓기 이동, 기울임 표시)와 문장 앞 간격(TXT-009), 문단 첫 줄 들여쓰기(VWR-010), 문장 하이라이트·메모 추가(VWR-012). 엔터티 SentenceNote 추가, Paragraph.cont·Sentence.gap_before 추가', '개발팀'],
   ['1.12', '2026-12-10', '구조 편집 선택 개선(떨어진 문장 선택 불가, 적용 후 자동 해제, 한 줄 아이콘 바: TXT-005), 뒤로 가기 기록 규칙(SYS-006)', '개발팀'],

@@ -246,3 +246,26 @@ test('TXT-009: 문장 앞 간격(줄바꿈·빈 줄) 저장', () => {
   assert.deepEqual(r.sentences.map((s) => s.gap_before), [0, 2], '문단 첫 문장은 0');
   assert.equal(S.fromRecords('doc', r).items[0].sentences[1].gap, 2);
 });
+
+test('TXT-015: 본문 추가 — 등록처럼 구조화해 처음·끝·문장 뒤(문단 가운데면 나눔)에 넣는다', () => {
+  const m = S.fromStructure('doc', [{ block_type: 'paragraph', text: '', sentences: ['One.', 'Two.', 'Three.'] }]);
+  const [a, b, c] = ids(m);
+  const kinds = () => m.items.map((it) => (it.kind === 'chapter' ? `#${it.title}` : it.sentences.map((s) => s.text).join(' ')));
+  const add = structureText('Chapter 2: More\n\nFour is here. Five is here.\n\nSix is here.');
+  assert.equal(add.sentenceCount, 3);
+  const r1 = S.insertParagraphs(m, add.paragraphs, { after: a });
+  assert.deepEqual(kinds(), ['One.', '#More', 'Four is here. Five is here.', 'Six is here.', 'Two. Three.'], '문단 가운데: 나눠서 사이에');
+  assert.equal(r1.sentences.length, 3);
+  assert.equal(r1.items.length, 3);
+  assert.deepEqual(ids(m).filter((id) => [a, b, c].includes(id)), [a, b, c], '기존 문장 ID 유지');
+  S.insertParagraphs(m, structureText('Start here.').paragraphs, 'start');
+  S.insertParagraphs(m, structureText('Chapter 9\n\nEnd here.', { detect: false }).paragraphs, 'end');
+  assert.deepEqual(kinds().at(0), 'Start here.');
+  assert.deepEqual(kinds().slice(-2), ['Chapter 9', 'End here.'], '자동 인식 끔: 제목도 문단');
+  S.insertParagraphs(m, structureText('Last.').paragraphs, { after: c });
+  assert.deepEqual(kinds().slice(-4), ['Two. Three.', 'Last.', 'Chapter 9', 'End here.'], '문단 끝 문장 뒤: 나누지 않고 그 문단 다음');
+  assert.deepEqual(S.insertParagraphs(m, structureText('  ').paragraphs, 'end'), { items: [], sentences: [] });
+  const rec = S.toRecords(m);
+  recordsOk(rec);
+  assert.deepEqual(S.toRecords(S.fromRecords('doc', rec)), rec);
+});
