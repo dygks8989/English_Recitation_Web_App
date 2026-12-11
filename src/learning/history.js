@@ -2,6 +2,8 @@
  * 학습 이력 생성(SRS-STA-001, SRS-LRN-005/006/009, SRS-DAT-010).
  */
 import { newId } from '../data/index.js';
+import { groupUnits } from './evaluate.js';
+import { countWords } from './autoBuild.js';
 
 /** 무입력 구간 기준(SRS-STA-001): 5분 이상 활동이 없으면 그 구간을 학습 시간에서 뺀다. */
 export const IDLE_LIMIT_MS = 5 * 60 * 1000;
@@ -69,7 +71,24 @@ export function buildHistoryRecords(p) {
 }
 
 function buildRecords(p, base, result) {
-  if (p.step.settings.unit === 'bundle' || p.sentences.length <= 1) {
+  const units = groupUnits(p.step.groups, p.sentences);
+  if (units && units.length > 1) {
+    // 묶음별: 학습 시간을 단어 수 비율로 나눠 배분한다(합계 보존).
+    const words = units.map((u) => u.reduce((n, i) => n + countWords(p.sentences[i].text), 0) || 1);
+    const sum = words.reduce((a, b) => a + b, 0);
+    let left = p.activeSeconds;
+    return units.map((u, k) => {
+      const secs = k === units.length - 1 ? left : Math.floor((p.activeSeconds * words[k]) / sum);
+      left -= secs;
+      const ss = u.map((i) => p.sentences[i]);
+      const ids = ss.map((s) => s.id);
+      return {
+        ...base, id: newId(), target_type: ids.length === 1 ? 'sentence' : 'sentences', target_id: ids.length === 1 ? ids[0] : p.step.id,
+        target_ids: ids, target_snapshot: ss.map((s) => s.text).join(' '), active_seconds: secs, result_json: result(ids),
+      };
+    });
+  }
+  if (p.step.settings.unit === 'bundle' || units || p.sentences.length <= 1) {
     const ids = p.sentences.map((s) => s.id);
     return [{
       ...base, id: newId(), target_type: p.sentences.length === 1 ? 'sentence' : 'sentences', target_id: p.sentences.length === 1 ? ids[0] : p.step.id,

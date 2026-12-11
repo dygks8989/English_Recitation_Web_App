@@ -9,6 +9,7 @@
  * - 자주 틀리는 문장 = 패키지 문장에 대한 쓰기·말하기 시도(연습 제외) 중 통과하지 못한 횟수가 1 이상인 문장.
  */
 import { getAll, STORES, transaction, promisify } from '../data/index.js';
+import { planAuto } from './autoBuild.js';
 
 /** 평가 방식 → 이력 method. */
 export const EVAL_METHOD = Object.freeze({ write: 'write_recite', speak: 'range_recite' });
@@ -168,6 +169,27 @@ export function evalScopes(items, label) {
     if (ids.length) out.push({ id: it.id, label: label(it), level: it.level || 1, sentenceIds: ids });
   });
   return out;
+}
+
+/** 패키지 평가 단위: 한 문장씩 · 작은 묶음씩 · 큰 묶음씩. */
+export const EVAL_UNITS = Object.freeze(['sentence', 'small', 'big']);
+
+/**
+ * 평가 단위별 묶음(SRS-STA-009). 묶음은 자동 생성(SRS-CNT-020)과 같은 규칙(planAuto 기본 한도)으로 문서 전체에서 나눈 뒤
+ * 고른 범위의 문장만 남긴다. 작은 묶음 = 문단(160단어 이하로 나누고 짧은 문단은 합침), 큰 묶음 = 1단계 장·절(1,000단어 이하로 나눔).
+ * @param {any[]} items loadDocument().items
+ * @param {string[]} scopeIds 범위 문장 ID(문서 순)
+ * @param {'sentence'|'small'|'big'} unit
+ * @returns {string[][] | undefined} 문장 단위면 undefined
+ */
+export function evalGroups(items, scopeIds, unit) {
+  if (unit !== 'small' && unit !== 'big') return undefined;
+  const inScope = new Set(scopeIds);
+  const plan = planAuto(items);
+  const groups = unit === 'big'
+    ? plan.map((b) => b.groups.flatMap((g) => g.sentenceIds))
+    : plan.flatMap((b) => b.groups.map((g) => g.sentenceIds));
+  return groups.map((g) => g.filter((id) => inScope.has(id))).filter((g) => g.length);
 }
 
 /**

@@ -152,7 +152,7 @@
 - **용어(0.13.1)**: 화면 문구의 '장·절'은 '소제목'으로 통일(ko.json). 코드 식별자(chapter)·주석·SRS 문서는 그대로 '장·절'.
 - **피드백 3차(학습 구조) 완료**:
   - 학습 모드 탭 = 암송 · 퀴즈 · 평가 · 복습(`learnList.js`, 주소 `#/pkg/:id/learn/:tab`). 암송 탭 위에 패키지 요약 카드(학습 시간·쓰기/말하기 암송율).
-  - 평가(`ui/screens/pkgEval.js`, `#/pkg/:id/eval/:kind`): 범위(문서 전체·장·절, `evalScopes`)·단위(문장별·범위 한 번에) → mountEval(가상 단계, 통과 기준 0 = 한 번 답하면 기록, 결과 머리 "평가에 기록했습니다"). 이력에 `package_id`·`eval_id`·`eval_kind`, content_id null. 지난 평가 `#/pkg/:id/eval/r/:evalId`(문장별 원문·입력/인식·일치율).
+  - 평가(`ui/screens/pkgEval.js`, `#/pkg/:id/eval/:kind`): 범위(문서 전체·장·절, `evalScopes`)·단위(한 문장씩·작은 묶음씩·큰 묶음씩, 묶음은 `evalGroups` = planAuto 기본 한도) → mountEval(가상 단계, 묶음이면 `step.groups`, 통과 기준 0 = 한 번 답하면 기록, 결과 머리 "평가에 기록했습니다"). 이력에 `package_id`·`eval_id`·`eval_kind`, content_id null. 지난 평가 `#/pkg/:id/eval/r/:evalId`(문장별 원문·입력/인식·일치율).
   - 암송율·학습 시간·자주 틀리는 문장은 `learning/packageStats.js`(순수 함수 + `loadPackageData` 색인 읽기). DB v13 = learning_history `package_id` 색인. 홈 목록 카드 요약은 그린 뒤 채움(`loadHistoryAndContents`, 문장 수로 나눔).
   - 복습 탭: `wrongSentences`(연습 제외, 통과 못 한 횟수 순) 체크 → `#/pkg/:id/practice` 보기 → 듣기(문장 흐림) → 말하기 → 쓰기(통과 기준 80, 이력 package_id + result_json.review 'package'). 하단 복습 탭 맨 위 "패키지별 복습" 목록(`loadWrongByPackage`, 그린 뒤 채움).
   - 패키지 삭제(이력 함께)·내보내기·가져오기 검사에 package_id 이력 포함(`selectHistory` packageId, `checkPackage` 참조 규칙).

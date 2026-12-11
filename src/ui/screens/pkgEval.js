@@ -1,6 +1,6 @@
 /**
  * 패키지 평가·복습(학습 모드의 "평가"·"복습" 탭).
- * - 평가 탭: 패키지 학습 시간, 쓰기·말하기 암송율(패키지 암송율), 범위(문서 전체·장·절)와 단위(문장별·한 번에)를 골라
+ * - 평가 탭: 패키지 학습 시간, 쓰기·말하기 암송율(패키지 암송율), 범위(문서 전체·장·절)와 단위(한 문장씩·작은 묶음씩·큰 묶음씩)를 골라
  *   전체 쓰기 암송·전체 말하기 암송 평가, 지난 평가 기록(평가마다 문장별 결과 보기).
  * - 복습 탭: 패키지 문장 중 자주 틀리는 문장(쓰기·말하기 시도 중 통과하지 못한 횟수 순)을 골라
  *   보기 → 듣기 → 말하기 → 쓰기 순으로 연습한다.
@@ -14,7 +14,7 @@ import { now, newId, getSetting, applyRecordingRetention } from '../../data/inde
 import { loadPackageText, loadDocument, structure } from '../../document/index.js';
 import {
   defaultSettings, ActivityClock, buildHistoryRecords, addHistory, listAttempts,
-  EVAL_METHOD, evalSessions, wrongSentences, evalScopes, loadPackageData, packageSummaryStats,
+  EVAL_METHOD, EVAL_UNITS, evalGroups, evalSessions, wrongSentences, evalScopes, loadPackageData, packageSummaryStats,
 } from '../../learning/index.js';
 import { getTTSProvider } from '../../audio/index.js';
 import { appBar } from '../components/shell.js';
@@ -30,7 +30,7 @@ const WRONG_LIST_MAX = 50;
 
 /** 화면 간 유지: 고른 평가 범위·단위, 연습할 문장. */
 const state = {
-  /** @type {Record<string, { scope: string, unit: 'sentence'|'bundle' }>} */ evalOpt: {},
+  /** @type {Record<string, { scope: string, unit: 'sentence'|'small'|'big' }>} */ evalOpt: {},
   /** @type {{ packageId: string, ids: string[] } | null} */ practice: null,
 };
 
@@ -74,7 +74,7 @@ export function evalTab(p) {
     p.scopes.map((sc) => h('option', { value: sc.id, selected: sc.id === opt.scope },
       `${'  '.repeat(Math.max(0, sc.level - 1))}${scopeName(sc)} (${t('eval.sentences', { n: sc.sentenceIds.length })})`)));
   const unitBox = h('div', { class: 'segmented', role: 'radiogroup', 'aria-label': t('eval.unit') },
-    ['sentence', 'bundle'].map((u) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(opt.unit === u),
+    EVAL_UNITS.map((u) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(opt.unit === u),
       onClick: (e) => { opt.unit = /** @type {any} */ (u); e.currentTarget.parentElement.querySelectorAll('button').forEach((b) => b.setAttribute('aria-checked', String(b === e.currentTarget))); } },
     t(`eval.unit.${u}`))));
   return h('div', { class: 'eval-tab' },
@@ -83,7 +83,8 @@ export function evalTab(p) {
       h('h2', { style: 'margin: 0; font-size: 16px' }, t('eval.start')),
       h('p', { class: 'small muted', style: 'margin: 0' }, t('eval.intro')),
       h('div', { class: 'field' }, h('label', { for: 'ev-scope' }, t('eval.scope')), scopeSel),
-      h('div', { class: 'field' }, h('span', { class: 'label' }, t('eval.unit')), unitBox),
+      h('div', { class: 'field' }, h('span', { class: 'label' }, t('eval.unit')), unitBox,
+        h('span', { class: 'small muted' }, t('eval.unitHint'))),
       h('div', { class: 'row', style: 'gap: 8px' },
         ['write', 'speak'].map((kind) => h('a', { class: 'btn primary', style: 'flex: 1', href: `#/pkg/${p.packageId}/eval/${kind}` },
           icon(kind === 'write' ? 'edit' : 'recite', 18), t(`eval.kind.${kind}`))))),
@@ -151,10 +152,10 @@ function studyFrame(title, sub, closeHref) {
   return { el, head: el.firstChild, host, status, titleEl, progress };
 }
 
-/** 평가·연습용 가상 단계(콘텐츠 없음). 평가는 통과 기준 0: 한 번 답하면 그 일치율이 점수가 된다. */
-function virtualStep(kind, sentenceIds, unit, passRate) {
-  const settings = { ...defaultSettings(EVAL_METHOD[kind]), unit, repeat: 1, showText: false, passRate, hints: { firstWord: false, listenOnce: false } };
-  return { id: null, content_id: null, step_type: EVAL_METHOD[kind], settings, sentence_ids: sentenceIds };
+/** 평가·연습용 가상 단계(콘텐츠 없음). 평가는 통과 기준 0: 한 번 답하면 그 일치율이 점수가 된다. groups가 있으면 묶음 하나가 한 단위. */
+function virtualStep(kind, sentenceIds, passRate, groups) {
+  const settings = { ...defaultSettings(EVAL_METHOD[kind]), unit: groups ? 'bundle' : 'sentence', repeat: 1, showText: false, passRate, hints: { firstWord: false, listenOnce: false } };
+  return { id: null, content_id: null, step_type: EVAL_METHOD[kind], settings, sentence_ids: sentenceIds, groups };
 }
 
 /**
@@ -178,7 +179,9 @@ export async function renderEvalRun(main, packageId, kind) {
 
   const evalId = newId();
   let curKind = kind;
-  let step = virtualStep(curKind, sentences.map((s) => s.id), opt.unit, 0);
+  const unit = EVAL_UNITS.includes(opt.unit) ? opt.unit : 'sentence';
+  const groups = evalGroups(docData.items, sentences.map((s) => s.id), unit);
+  let step = virtualStep(curKind, sentences.map((s) => s.id), 0, groups);
   const content = { id: null, name: t('eval.historyName', { kind: t(`eval.kind.${kind}`) }) };
   const clock = new ActivityClock();
   const startedAt = now();
@@ -218,7 +221,7 @@ export async function renderEvalRun(main, packageId, kind) {
       onUnit: () => {},
       onState: () => { const pr = ctl?.progress(); if (pr) f.progress(pr.pos, pr.total); },
       onComplete: (attempts, recs) => { complete(attempts, recs); },
-      onFallbackWrite: () => { ctl?.dispose(); curKind = 'write'; step = virtualStep('write', sentences.map((s) => s.id), opt.unit, 0); mount(); },
+      onFallbackWrite: () => { ctl?.dispose(); curKind = 'write'; step = virtualStep('write', sentences.map((s) => s.id), 0, groups); mount(); },
     });
   };
   mount();
@@ -325,7 +328,7 @@ export async function renderPractice(main, packageId) {
   async function finishEval(kind, attempts, recordings) {
     clock.mark();
     try {
-      const step = virtualStep(kind, sentences.map((s) => s.id), 'sentence', 80);
+      const step = virtualStep(kind, sentences.map((s) => s.id), 80);
       const records = buildHistoryRecords({ content: { id: null, name: t('pkgReview.historyName') }, step, sentences, startedAt, endedAt: now(), activeSeconds: clock.activeSeconds, round: 1, peekCount: 0, recordings, attempts });
       for (const r of records) { r.package_id = packageId; r.result_json.review = 'package'; }
       await addHistory(records, attempts);
@@ -352,7 +355,7 @@ export async function renderPractice(main, packageId) {
     if (s === 'see' || s === 'listen') { showCard(); return; }
     startedAt = now();
     const kind = s === 'speak' ? 'speak' : 'write';
-    const step = virtualStep(kind, sentences.map((x) => x.id), 'sentence', 80);
+    const step = virtualStep(kind, sentences.map((x) => x.id), 80);
     ctl = mountEval({
       host: f.host, kind, step, sentences, unitIndex: 0,
       onActivity: () => clock.mark(), onPeek: () => {}, onUnit: () => {},

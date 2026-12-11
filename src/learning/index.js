@@ -18,7 +18,7 @@ export {
   compareTexts, matchRate, tokenize, align, charDistance, isSpellingError, sameKey, sameSpoken, HOMOPHONES, errorSentences, errorRefIndexes,
   blankedSentence, diffJson, CONTRACTIONS, UK_US, FILLERS,
 } from './compare.js';
-export { EvalSession, recordLimitMs, RECORD_LIMIT_MAX_MS } from './evaluate.js';
+export { EvalSession, groupUnits, recordLimitMs, RECORD_LIMIT_MAX_MS } from './evaluate.js';
 export {
   BLANK_LIMITS, BLANK_FORMS, blankTokens, blankAnswer, generateBlanks, blankCandidates, blankTarget, toggleBlank, addSpan,
   blankCorrect, gradeBlanks, blankHint, seededRandom, shuffled, hashString, syncStepBlanks, stepBlanksFor, autoBlanksFor,
@@ -42,4 +42,4 @@ export {
   discardImport, remapIds, idMap, packageFileName,
 } from './package.js';
 export { weakSpots, attemptErrorWords, loadWeakSpots, PRON_WEAK_SCORE } from './weakSpots.js';
-export { EVAL_METHOD, evalSessions, packageRates, packageSeconds, wrongSentences, evalScopes, loadPackageData, loadHistoryAndContents, packageSummaryStats, loadWrongByPackage } from './packageStats.js';
+export { EVAL_METHOD, evalSessions, packageRates, packageSeconds, wrongSentences, evalScopes, EVAL_UNITS, evalGroups, loadPackageData, loadHistoryAndContents, packageSummaryStats, loadWrongByPackage } from './packageStats.js';

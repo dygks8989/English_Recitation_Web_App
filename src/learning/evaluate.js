@@ -40,6 +40,19 @@ export function recordLimitMs(words, sentences, baseMs) {
   return Math.max(baseMs, Math.min(RECORD_LIMIT_MAX_MS, est));
 }
 
+/**
+ * 묶음(문장 ID 배열들) → 단위 목록(대상 문장 번호 배열들). 없는 ID는 빼고 빈 묶음은 버린다.
+ * @param {string[][] | undefined} groups
+ * @param {{ id: string }[]} sentences
+ * @returns {number[][] | null} groups가 없거나 남는 묶음이 없으면 null
+ */
+export function groupUnits(groups, sentences) {
+  if (!Array.isArray(groups)) return null;
+  const at = new Map(sentences.map((s, i) => [s.id, i]));
+  const out = groups.map((g) => g.map((id) => at.get(id)).filter((i) => i != null)).filter((g) => g.length);
+  return out.length ? out : null;
+}
+
 export class EvalSession {
   /**
    * @param {{ kind: 'write'|'speak'|'blank', step: { id: string, content_id?: string, settings: any },
@@ -47,6 +60,7 @@ export class EvalSession {
    *           blanks?: { quizId: string, answers: string[] }[],
    *           compare?: { strict?: boolean, ignoreFillers?: boolean } }} p
    *   blanks: kind 'blank'일 때 sentences와 같은 순서의 문장별 빈칸 정답
+   *   step.groups: 문장 ID 배열의 배열이면 그 묶음 하나하나가 단위(패키지 평가의 작은·큰 묶음, settings.unit보다 우선)
    */
   constructor(p) {
     this.kind = p.kind;
@@ -55,7 +69,8 @@ export class EvalSession {
     this.sentences = p.sentences;
     this.blanks = p.blanks || [];
     this.compareOpt = { ...p.compare, speech: p.kind === 'speak' };
-    this.unitList = this.settings.unit === 'bundle' ? [p.sentences.map((_, i) => i)] : p.sentences.map((_, i) => [i]);
+    this.unitList = groupUnits(p.step.groups, p.sentences)
+      || (this.settings.unit === 'bundle' ? [p.sentences.map((_, i) => i)] : p.sentences.map((_, i) => [i]));
     /** @type {any[]} */
     this.attempts = [];
     /** @type {import('./compare.js').CompareResult | null} 마지막 단위(연습 제외) 결과 */

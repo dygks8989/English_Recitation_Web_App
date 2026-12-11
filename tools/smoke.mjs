@@ -2460,7 +2460,7 @@ try {
   await page.goto(base + `#/pkg/${pkgId}/learn`);
   await page.getByRole('tab', { name: '평가' }).click();
   await page.locator('.pkg-stats').getByText('쓰기 암송율').waitFor();
-  await page.getByRole('radio', { name: '범위 한 번에' }).click();
+  await page.getByRole('radio', { name: '큰 묶음씩' }).click();
   await page.screenshot({ path: `${OUT}/77-eval-tab.png`, fullPage: true });
   await page.getByRole('link', { name: '쓰기 평가', exact: true }).click();
   await page.locator('#eval-write').fill(pkgSents.slice(0, 2).map((x) => x.text).join(' ')); // 앞 절반만

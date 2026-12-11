@@ -132,3 +132,28 @@ test('CNT-020 ③: 1,000문장 문서 계획 + 구성 ≤ 2초', () => {
   assert.equal(comps.reduce((n, c) => n + new Set(c.steps.flatMap((s) => s.sentence_ids)).size, 0), 1000);
   assert.ok(ms < 2000, `${ms}ms`);
 });
+
+test('STA-009: 평가 단위 묶음(작은·큰)과 묶음별 이력', async () => {
+  const { evalGroups, groupUnits, EvalSession, buildHistoryRecords, defaultSettings } = await import('../src/learning/index.js');
+  const a = sent(100), b = sent(100), c = sent(30), d = sent(90);
+  const items = [ch(1, '1'), para(a, b), para(c), ch(1, '2'), para(d)];
+  const ids = [a, b, c, d].map((s) => s.id);
+  assert.equal(evalGroups(items, ids, 'sentence'), undefined);
+  // 작은 묶음: 자동 생성과 같은 규칙(200단어 문단은 둘로 나뉨), 모든 문장을 문서 순으로 덮는다
+  const small = evalGroups(items, ids, 'small');
+  assert.deepEqual(small.flat(), ids);
+  assert.ok(small.length >= 3);
+  assert.deepEqual(evalGroups(items, ids, 'big'), [[a.id, b.id, c.id], [d.id]]);
+  // 범위로 거른다(2장만)
+  assert.deepEqual(evalGroups(items, [d.id], 'big'), [[d.id]]);
+  const sentences = [a, b, c, d].map((s) => ({ id: s.id, text: s.text }));
+  assert.deepEqual(groupUnits([[a.id, b.id, c.id], [d.id]], sentences), [[0, 1, 2], [3]]);
+  const step = { id: null, content_id: null, step_type: 'write_recite', settings: { ...defaultSettings('write_recite'), unit: 'bundle', passRate: 0 }, groups: [[a.id, b.id, c.id], [d.id]] };
+  const s = new EvalSession({ kind: 'write', step, sentences });
+  assert.equal(s.state.units, 2);
+  const recs = buildHistoryRecords({ content: { id: null, name: 'x' }, step, sentences, startedAt: '2026-01-01T00:00:00Z', endedAt: '2026-01-01T00:01:00Z',
+    activeSeconds: 64, round: 1, peekCount: 0, recordings: [], attempts: [] });
+  assert.deepEqual(recs.map((r) => r.target_ids.length), [3, 1]);
+  assert.equal(recs.reduce((n, r) => n + r.active_seconds, 0), 64);
+  assert.equal(recs[0].active_seconds, 46); // 230 : 90 단어 비율 → 64 × 230/320
+});
