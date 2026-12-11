@@ -68,6 +68,33 @@ test('DIC-004·DIC-007: 품사 키 정규화, 의미 목록', async () => {
   assert.equal(il.entry.term, 'Israel');
 });
 
+test('DIC-002: 대소문자 구분 — god ≠ God, polish ≠ Polish, 문장 첫 단어는 소문자 우선', async () => {
+  const s = svc();
+  const god = await s.lookupWord('god');
+  assert.equal(god.entry.term, 'god');
+  assert.deepEqual(god.candidates, ['god', 'God']); // 대문자 표제어는 후보로만
+  const God = await s.lookupWord('God');
+  assert.equal(God.entry.term, 'God');
+  assert.match(God.entry.senses[0].ko, /하느님/);
+  assert.ok(God.candidates.includes('god'));
+  assert.equal((await s.lookupWord('Polish')).entry.term, 'Polish');
+  assert.equal((await s.lookupWord('polish')).entry.term, 'polish');
+  assert.equal((await s.lookupWord('Mark')).entry.term, 'Mark');
+  // 문장 첫 단어: 대문자가 문법상일 수 있으므로 소문자 표제어 먼저, 대문자 표제어는 후보
+  const first = await s.lookupWord('Mark', { initial: true });
+  assert.equal(first.entry.term, 'mark');
+  assert.ok(first.candidates.includes('Mark'));
+  // 문장 첫 단어라도 소문자 표제어가 없으면 대문자 표제어
+  assert.equal((await s.lookupWord('Israel', { initial: true })).entry.term, 'Israel');
+  // 소문자로 쓴 china는 China(중국)로 바꿔 찾지 않는다(후보로만)
+  const china = await s.lookupWord('china');
+  assert.notEqual(china.entry?.term, 'China');
+  assert.ok(china.candidates.includes('China'));
+  // 후보 전환은 그 철자 그대로
+  assert.equal((await s.lookupWord('God', { lemma: 'god' })).entry.term, 'god');
+  assert.equal((await s.lookupWord('god', { lemma: 'God' })).entry.term, 'God');
+});
+
 test('DIC-008: 활용형 숙어 원형 대조(brought forth → bring forth), 숙어 표본 30건 표시율 ≥ 90%', async () => {
   const s = svc();
   const bf = await s.lookupPhrase(['brought', 'forth']);

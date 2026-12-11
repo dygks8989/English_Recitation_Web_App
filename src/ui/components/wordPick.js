@@ -75,7 +75,7 @@ export const clearPick = () => /** @type {any} */ (globalThis).CSS?.highlights?.
  * @param {HTMLElement} root
  * @param {{ selector: string, getText?: (el: HTMLElement) => string, onPick: (p: WordPick) => void }} opt
  *   getText: 문장 원문(기본: 요소 textContent). 화면 글자와 같아야 위치가 맞는다.
- * @returns {{ dispose: () => void }}
+ * @returns {{ active: () => boolean, dispose: () => void }}
  */
 export function attachWordPicker(root, opt) {
   const getText = opt.getText || ((el) => el.textContent || '');
@@ -189,6 +189,8 @@ export function attachWordPicker(root, opt) {
   root.addEventListener('click', onClickCapture, true);
 
   return {
+    /** 단어·구 선택 중(길게 누른 뒤·마우스 끌기)인지 — 화면의 다른 끌기 동작(쪽 넘김)이 양보한다. */
+    active: () => !!st?.active,
     dispose() {
       cancel();
       root.removeEventListener('touchstart', onTouchStart);

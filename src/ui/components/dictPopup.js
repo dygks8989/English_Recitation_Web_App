@@ -24,7 +24,7 @@ export const SENSE_LIMIT = 10;
 export const EXAMPLE_LIMIT = 3;
 
 /**
- * @typedef {{ kind: 'word', surface: string, lemma?: string } | { kind: 'phrase', words: string[] }} DictQuery
+ * @typedef {{ kind: 'word', surface: string, lemma?: string, tag?: string | null, initial?: boolean } | { kind: 'phrase', words: string[], tags?: (string | null)[], initial?: boolean }} DictQuery initial: 문장 첫 단어(대소문자 구분)
  * @typedef {{ text: string, start: number, end: number }} DictContext 문맥 문장과 강조 구간(글자 위치)
  * @typedef {{
  *   context?: DictContext,
@@ -171,8 +171,9 @@ export function openDictionary(query, opt = {}) {
     if (res.candidates.length > 1 || (e && e.term.toLowerCase() !== String(res.query).toLowerCase().replace(/[^a-z'-]/g, ''))) {
       out.push(h('div', { class: 'chip-row dict-forms' },
         h('span', { class: 'small muted' }, t('dict.forms', { query: res.query })),
-        res.candidates.map((c) => h('button', { class: 'toggle-chip', lang: 'en', 'aria-pressed': String(c === term.toLowerCase() || c === term),
-          onClick: () => { if (c !== term) { current = { kind: 'word', surface: res.query, lemma: c }; run(); } } }, c))));
+        // 대소문자가 다른 표제어(god · God)는 다른 후보다: 표제어와 같은 철자만 눌림 표시
+        res.candidates.map((c) => h('button', { class: 'toggle-chip', lang: 'en', 'aria-pressed': String(c === term || (!res.candidates.includes(term) && c === term.toLowerCase())),
+          onClick: () => { if (c !== term) { current = { kind: 'word', surface: res.query, lemma: c, initial: current.initial }; run(); } } }, c))));
     }
     if (res.status !== 'ok') { out.push(problem(res, term)); return out; }
     if (e) out.push(senseList(e.senses, 'ko'));
@@ -200,7 +201,7 @@ export function openDictionary(query, opt = {}) {
         h('span', { class: 'muted' }, e.senses.find((s) => s.ko)?.ko || ''), icon('chevron', 16)));
     }
     out.push(h('div', { class: 'field' }, h('span', { class: 'label' }, t('dict.wordList')),
-      h('ul', { class: 'dict-words' }, res.wordList.map((w, i) => h('li', null, h('button', { onClick: () => go({ kind: 'word', surface: w.surface, tag: res.tags?.[i] }) },
+      h('ul', { class: 'dict-words' }, res.wordList.map((w, i) => h('li', null, h('button', { onClick: () => go({ kind: 'word', surface: w.surface, tag: res.tags?.[i], initial: i === 0 && !!current.initial }) },
         h('strong', { lang: 'en' }, w.surface), w.lemma !== w.surface.toLowerCase() ? h('span', { class: 'muted small', lang: 'en' }, ` (${w.lemma})`) : null,
         h('span', { class: 'mean' }, w.meaning || t('dict.noMeaning')), icon('chevron', 16)))))));
     return out;
@@ -216,9 +217,9 @@ export function openDictionary(query, opt = {}) {
     try {
       const cats = opt.categories;
       const res = current.kind === 'phrase' && current.words.length >= PHRASE_MIN
-        ? await dict.lookupPhrase(current.words, { signal, categories: cats, tags: current.tags })
+        ? await dict.lookupPhrase(current.words, { signal, categories: cats, tags: current.tags, initial: !!current.initial })
         : await dict.lookupWord(current.kind === 'word' ? current.surface : current.words[0],
-          { signal, lemma: current.kind === 'word' ? current.lemma : undefined, categories: cats, tag: current.kind === 'word' ? current.tag : current.tags?.[0] });
+          { signal, lemma: current.kind === 'word' ? current.lemma : undefined, categories: cats, tag: current.kind === 'word' ? current.tag : current.tags?.[0], initial: !!current.initial });
       if (signal.aborted) return;
       const nodes = (res.type === 'phrase' ? renderPhrase(res) : renderWord(res)).flat().filter(Boolean);
       // 사용자 사전(SRS-DIC-009): 표제어 바로 아래에 "내 사전" 뜻, 없으면 등록 버튼
@@ -293,7 +294,17 @@ export function openDictionaryForPick(pick, opt = {}) {
   const words = pick.tokens.slice(pick.from, pick.to + 1).map((x) => x.text);
   const context = { text: pick.text, start: pick.tokens[pick.from].start, end: pick.tokens[pick.to].end };
   const tags = contextTags(pick.text, pick.tokens.slice(pick.from, pick.to + 1));
-  return openDictionary(words.length > 1 ? { kind: 'phrase', words, tags } : { kind: 'word', surface: words[0], tag: tags[0] }, { context, ...opt });
+  const initial = isSentenceInitial(pick.text, pick.tokens[pick.from].start);
+  return openDictionary(words.length > 1 ? { kind: 'phrase', words, tags, initial } : { kind: 'word', surface: words[0], tag: tags[0], initial }, { context, ...opt });
+}
+
+/**
+ * 문장 첫 단어인지(대소문자 구분용): 앞에 따옴표·괄호만 있거나 바로 앞이 문장 끝 부호(. ! ?)이면 참.
+ * @param {string} text @param {number} start
+ */
+export function isSentenceInitial(text, start) {
+  const before = String(text).slice(0, start).replace(/[\s"'“”‘’(\[{—–-]+$/, '');
+  return !before || /[.!?…]$/.test(before);
 }
 
 /**

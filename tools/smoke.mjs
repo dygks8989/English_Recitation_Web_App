@@ -919,6 +919,22 @@ try {
   for (let k = 1; k <= 6; k++) await touch('touchMove', rbox.x + rbox.width * (0.2 + k * 0.08), ty);
   await touch('touchEnd');
   await page.locator('.viewer-body > .page-sheet .page-no', { hasText: /^1\// }).waitFor();
+  // 길게 눌러 단어를 고른 뒤 가로로 끌면 구 선택만 하고 쪽은 넘기지 않는다(오른쪽 → 왼쪽으로 끌기)
+  const wpos = (w) => page.locator('.reader .s').first().evaluate((el, w) => {
+    const tn = el.firstChild; const i = el.textContent.indexOf(w); const r = document.createRange(); r.setStart(tn, i); r.setEnd(tn, i + w.length);
+    const b = r.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  }, w);
+  // (첫 단어에서 왼쪽 여백 쪽으로 끌어 한 단어로 남긴다 — 구가 되면 번역 동의 창이 뜬다. 고치기 전에는 10px 넘게 끌면 종이가 말렸다.)
+  const wa = await wpos('Abraham');
+  await touch('touchStart', wa.x, wa.y);
+  await page.waitForTimeout(700);
+  for (let k = 1; k <= 8; k++) await touch('touchMove', wa.x - k * 5, wa.y);
+  if (await page.locator('.page-curl').count()) fail('VWR-001: 단어 끌기 중 쪽 넘김 효과');
+  await touch('touchEnd');
+  await page.locator('.dict-sheet .dict-term h2', { hasText: /^Abraham$/ }).waitFor();
+  if (!/^1\//.test(await pageNo())) fail('VWR-001: 단어 끌기에 쪽이 넘어감 ' + await pageNo());
+  await page.keyboard.press('Escape');
+  await page.locator('.dict-sheet').waitFor({ state: 'detached' });
   // 마우스: 문장(.s)이 아닌 본문 여백 지점에서 왼쪽으로 끌기
   const gap = await page.locator('.reader').evaluate((el) => {
     const r = el.getBoundingClientRect();
@@ -1109,7 +1125,7 @@ try {
   await page.screenshot({ path: `${OUT}/03f-user-dict.png` });
   // 5) 검색 실패(E-DIC-002) → 다시 시도 → 결과 없음(E-DIC-001) + 유사 단어 → 이동
   await page.goto(base + '#/register');
-  await page.locator('#reg-text').fill('The qwzlt nation was liberti.');
+  await page.locator('#reg-text').fill('The qwzlt nation was liberti. We thank God, not a god.');
   await page.locator('#reg-title').fill('Dict test');
   await page.getByRole('button', { name: '등록', exact: true }).click();
   await page.locator('.reader .s').first().waitFor();
@@ -1128,6 +1144,19 @@ try {
   await page.screenshot({ path: `${OUT}/34-dict-notfound.png` });
   await dsheet.locator('.dict-problem').getByRole('button', { name: 'liberty' }).click();
   await dsheet.locator('.dict-term h2', { hasText: 'liberty' }).waitFor();
+  await page.keyboard.press('Escape');
+  // 대소문자 구분(DIC-002): 문장 가운데 God = 하느님(고유명사), god = 신(일반 명사) + 대문자 후보 칩
+  pt = await wordAt(1, 'God');
+  await page.mouse.dblclick(pt.x, pt.y);
+  await dsheet.locator('.dict-term h2', { hasText: /^God$/ }).waitFor();
+  await dsheet.getByText('하느님').first().waitFor();
+  await page.keyboard.press('Escape');
+  pt = await wordAt(1, 'god');
+  await page.mouse.dblclick(pt.x, pt.y);
+  await dsheet.locator('.dict-term h2', { hasText: /^god$/ }).waitFor();
+  if (await dsheet.getByText('하느님').count()) fail('DIC-002: 소문자 god에 God 뜻');
+  await dsheet.locator('.dict-forms').getByRole('button', { name: 'God', exact: true }).waitFor();
+  await page.screenshot({ path: `${OUT}/34b-dict-case.png` });
   await page.keyboard.press('Escape');
   // 온라인 결과 캐시(30일): endure 1건 이상 저장
   const cached = await idb((db) => new Promise((res) => { db.transaction('dict_cache').objectStore('dict_cache').getAll().onsuccess = (e) => res(e.target.result.map((x) => x.key)); }));

@@ -863,6 +863,13 @@ export async function renderViewer(main, documentId, focusSid) {
   }
   const dragMove = (x, y, e) => {
     if (!drag) return;
+    // 단어·구를 끌어 고르는 중이면 쪽 넘김을 하지 않는다(이미 말리기 시작했으면 원래 쪽으로 되돌림).
+    if (picker.active()) {
+      const { curl, from } = drag;
+      drag = null;
+      if (curl) { flipDone = null; curl.destroy(); showPage(from); }
+      return;
+    }
     const dx = x - drag.x, dy = y - drag.y;
     if (drag.horiz == null && Math.hypot(dx, dy) > 10) {
       drag.horiz = Math.abs(dx) > Math.abs(dy);

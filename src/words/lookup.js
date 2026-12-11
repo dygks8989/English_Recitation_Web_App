@@ -171,10 +171,10 @@ export function createDictionaryService(deps) {
 
   /**
    * 원형 후보 → 내장 사전 항목(문맥 품사 반영). 단어 검색과 구의 단어별 뜻이 함께 쓴다.
-   * @param {string} surface @param {string | null} [tag] @param {string} [lemmaOpt]
+   * @param {string} surface @param {string | null} [tag] @param {string} [lemmaOpt] @param {boolean} [initial] 문장 첫 단어(대문자가 문법상일 수 있음)
    * @returns {Promise<{ entry: any, candidates: string[] }>}
    */
-  async function lookupEntry(surface, tag, lemmaOpt) {
+  async function lookupEntry(surface, tag, lemmaOpt, initial = false) {
     const opt = { tag, lemma: lemmaOpt };
     let candidates = opt.lemma ? [opt.lemma] : lemmaCandidates(surface, bundled.lemmaDict());
     // 문맥 품사(SRS-DIC-002): 원형 후보 중 그 품사 뜻이 있는 것을 고른다(this ground → ground 명사, grind 아님).
@@ -184,7 +184,8 @@ export function createDictionaryService(deps) {
     // 앱 대표 뜻이 있는 형태(should·him·living 등)는 원형보다 그 형태 자체를 먼저 보인다(문맥 없을 때).
     if (!opt.lemma && !opt.tag && surf && Object.hasOwn(PRIMARY, surf) && candidates[0] !== surf) candidates = [surf, ...candidates.filter((c) => c !== surf)];
     const found = [];
-    for (const c of candidates) { const e = await bundled.lookup(c); if (e) found.push(e); }
+    // 원형 후보는 소문자이므로 소문자 표제어만 찾는다(대문자 표제어는 아래 대소문자 구분에서).
+    for (const c of candidates) { const e = await bundled.lookup(c, { exact: !opt.lemma }); if (e) found.push(e); }
     let entry = found[0] || null;
     if (!opt.lemma && opt.tag) {
       const own = found.find((e) => e.term === surf);
@@ -192,24 +193,42 @@ export function createDictionaryService(deps) {
       else if (entry && !hasPos(entry.senses, opt.tag)) entry = found.find((e) => hasPos(e.senses, opt.tag)) || entry;
       if (entry && entry !== found[0]) candidates = [entry.term, ...candidates.filter((c) => c !== entry.term)];
     }
+    if (!opt.lemma) ({ entry, candidates } = await applyCase(surface, entry, candidates, initial));
     if (entry && opt.tag) entry = { ...entry, senses: orderByPos(entry.senses, opt.tag) };
     return { entry, candidates };
   }
 
   /**
+   * 대소문자 구분(SRS-DIC-002): 원문에 쓰인 형태의 표제어를 고른다(god ≠ God, polish ≠ Polish).
+   * - 소문자 단어: 소문자 표제어만. 같은 철자의 대문자 표제어(고유명사 등)는 후보로만 보인다.
+   * - 대문자가 든 단어: 대문자 표제어(원래 형태 → 첫 글자 대문자 → 전부 대문자, 원형 후보도 같은 순)를 먼저,
+   *   소문자 뜻은 후보로. 단 문장 첫 단어는 대문자가 문법상일 수 있으므로 소문자 표제어가 있으면 그것을 먼저.
+   * @param {string} surface @param {any} entry 소문자 표제어 결과 @param {string[]} candidates @param {boolean} initial
+   */
+  async function applyCase(surface, entry, candidates, initial) {
+    const cased = String(surface).replace(/[’‘]/g, "'").trim().replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9.]+$/g, '').replace(/'s$/i, '');
+    if (!cased) return { entry, candidates };
+    const hasUpper = /[A-Z]/.test(cased);
+    const cap = (w) => w.charAt(0).toUpperCase() + w.slice(1);
+    const keys = [...new Set([hasUpper ? cased : cap(cased), ...candidates.map(cap)])];
+    let upper = null;
+    for (const k of keys) { upper = await bundled.lookup(k, { exact: true }); if (upper) break; }
+    if (!upper) return { entry, candidates };
+    const rest = candidates.filter((c) => c !== upper.term);
+    if (hasUpper && !(initial && entry)) return { entry: upper, candidates: [upper.term, ...rest] };
+    return { entry, candidates: [...rest, upper.term] };
+  }
+
+  /**
    * 단어 검색.
    * @param {string} surface 원문 단어
-   * @param {{ signal?: AbortSignal, lemma?: string, categories?: string[], tag?: string }} [opt] lemma를 주면 원형 복원 없이 그 표제어를 찾는다(후보 전환).
+   * @param {{ signal?: AbortSignal, lemma?: string, categories?: string[], tag?: string, initial?: boolean }} [opt] lemma를 주면 원형 복원 없이 그 표제어를 찾는다(후보 전환).
    *   categories: 패키지 카테고리(사용자 사전 적용 범위), tag: 문장 속 품사 태그(learning tagWords, 없으면 문맥 없음)
    * @returns {Promise<WordResult>}
    */
   async function lookupWord(surface, opt = {}) {
     await bundled.ready();
-    let { entry, candidates } = await lookupEntry(surface, opt.tag, opt.lemma);
-    if (!entry && !opt.lemma) {
-      const cased = String(surface).replace(/[’‘]/g, "'").trim().replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9.]+$/g, '').replace(/'s$/i, '');
-      if (/[A-Z]/.test(cased)) entry = await bundled.lookup(cased);
-    }
+    const { entry, candidates } = await lookupEntry(surface, opt.tag, opt.lemma, !!opt.initial);
     const lemma = entry?.term || candidates[0] || normalizeWord(surface);
     /** @type {WordResult} */
     const res = { type: 'word', query: surface, lemma, candidates, entry, online: null, phonetic: '', status: 'ok', suggestions: [], user: [] };
@@ -239,7 +258,7 @@ export function createDictionaryService(deps) {
   /**
    * 구 검색(2~50단어).
    * @param {string[]} words 원문 단어
-   * @param {{ signal?: AbortSignal, categories?: string[], tags?: (string | null)[] }} [opt] tags: 단어별 문장 속 품사 태그(직역·단어별 뜻)
+   * @param {{ signal?: AbortSignal, categories?: string[], tags?: (string | null)[], initial?: boolean }} [opt] tags: 단어별 문장 속 품사 태그(직역·단어별 뜻), initial: 첫 단어가 문장 첫 단어
    * @returns {Promise<PhraseResult>}
    */
   async function lookupPhrase(words, opt = {}) {
@@ -259,7 +278,7 @@ export function createDictionaryService(deps) {
     }
     for (const [i, w] of ws.entries()) {
       const tag = opt.tags?.[i] || null;
-      const r = await lookupEntry(w, tag);
+      const r = await lookupEntry(w, tag, undefined, i === 0 && !!opt.initial);
       const { entry: e, candidates: cands } = r;
       const lemma = e?.term || cands[0] || normalizeWord(w);
       const mine = deps.userEntries ? (await deps.userEntries([...new Set([lemma, ...cands, normalizeWord(w)])], opt.categories))[0] : null;
