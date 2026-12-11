@@ -510,16 +510,24 @@ span.block { display: block; }
 .viewer[data-font='sans'] .reader { font-family: var(--font-ui); }
 .viewer.show-no .reader .s::before { content: attr(data-n); font-family: var(--font-ui); font-size: 10px; font-weight: 700; color: var(--sub); vertical-align: super; margin-right: 2px; }
 .viewer-body { display: flex; flex: 1; }
-.viewer.paged .viewer-body { flex: none; }
-.viewer.paged .reader { overflow: hidden; padding-bottom: 16px; flex: none; align-self: flex-start; }
-.page-ind { display: flex; align-items: center; justify-content: center; gap: 16px; color: var(--sub); padding: 0; }
-.page-no { min-width: 64px; text-align: center; }
+.page-sheet { display: contents; }
+.page-foot { display: none; }
+/* 페이지 모드: 화면 높이에 맞춘 고정 종이 틀 + 본문 다단(한 단 = 한 쪽) + 아래 쪽 번호 */
+.viewer.paged { flex: none; height: 100dvh; min-height: 0; overflow: hidden; }
+.viewer.paged .viewer-body { flex: 1; min-height: 0; padding-bottom: var(--pb, 120px); }
+.viewer.paged .page-sheet { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; width: calc(100% - 16px); max-width: calc(var(--read-width, 640px) + 48px);
+  margin: 4px auto 8px; padding: 16px 24px 0; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,.08); overflow: hidden; touch-action: pinch-zoom; }
+.viewer.paged .reader { flex: 1; min-height: 0; max-width: none; margin: 0; padding: 0; overflow: hidden; column-fill: auto; }
+.viewer.paged .reader .rh { break-before: column; break-after: avoid; margin-top: 0; }
+.viewer.paged .reader .rh + .rh { break-before: auto; margin-top: 6px; }
+.viewer.paged .reader .pno { break-after: avoid; }
+.viewer.paged .page-foot { display: flex; flex: none; align-items: center; justify-content: center; gap: 16px; color: var(--sub); padding: 0 0 2px; }
+.page-no { min-width: 64px; text-align: center; font-variant-numeric: tabular-nums; }
 .page-btn:disabled { opacity: .35; }
-.viewer.paged .reader { touch-action: pinch-zoom; }
-.viewer:not(.paged) .page-ind { display: none; }
 /* 책장 말림 넘김(ui/components/pageCurl.js): 앞면(평평한 부분)·들린 자리 그림자·뒷면(반사, 비침·곡면 음영). 움직임 줄이기면 효과 없음 */
 .page-curl { position: fixed; z-index: 25; overflow: hidden; pointer-events: none; }
-.page-curl .page-clone { height: auto; overflow: visible; }
+.page-curl .page-sheet.page-clone { margin: 0; width: 100%; max-width: none; height: 100%; box-shadow: none; }
+.page-curl .page-clone .reader { flex: none; }
 .curl-front { position: absolute; inset: 0; overflow: hidden; background: var(--bg); }
 .curl-under { position: absolute; inset: 0; }
 .curl-back-wrap { position: absolute; inset: 0; filter: drop-shadow(0 0 7px rgba(0,0,0,.28)); }

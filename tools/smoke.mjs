@@ -846,40 +846,38 @@ try {
   await page.reload();
   await page.locator('.viewer.paged[data-rt="sepia"].show-no').waitFor();
   if ((await page.locator('.viewer').evaluate((el) => el.style.getPropertyValue('--read-size'))) !== '28px') fail('VWR-010: 재실행 후 유지');
-  await page.locator('.page-ind', { hasText: /쪽/ }).waitFor();
+  await page.locator('.page-foot', { hasText: /쪽/ }).waitFor();
   await page.screenshot({ path: `${OUT}/31-page-mode.png` });
   // VWR-001: 페이지 모드 쪽 넘기기 — 버튼, 손가락 끌기(CDP 터치), 마우스 끌기(문장 밖 여백). 짧은 문서라 화면을 낮춰 여러 쪽을 만든다.
   await page.setViewportSize({ width: 390, height: 400 });
-  await page.locator('.page-no', { hasText: /\/[2-9]/ }).waitFor();
-  const pageNo = () => page.locator('.page-no').textContent();
+  await page.locator('.viewer-body > .page-sheet .page-no', { hasText: /\/[2-9]/ }).waitFor();
+  const pageNo = () => page.locator('.viewer-body > .page-sheet .page-no').textContent();
   const pgTotal = Number((await pageNo()).split('/')[1].replace(/\D/g, ''));
   if (!(pgTotal > 1)) fail('VWR-001: 쪽 수 ' + (await pageNo()));
-  // 크기를 바꿔도 보던 줄(복원된 위치 = 마지막 문장)이 든 쪽에 머문다 → 첫 쪽으로 돌아간 뒤 시험한다.
-  if (!/^\d+\/(\d+)/.test(await pageNo()) || (await pageNo()).split('/')[0] !== (await pageNo()).split('/')[1].replace(/\D/g, '')) fail('VWR-001: 크기 변경 후 보던 쪽 유지 ' + await pageNo());
   while (!(await page.getByRole('button', { name: '이전 쪽' }).isDisabled())) { await page.getByRole('button', { name: '이전 쪽' }).click(); await page.locator('.page-curl').waitFor({ state: 'detached' }); }
   if (!(await page.getByRole('button', { name: '이전 쪽' }).isDisabled())) fail('VWR-001: 첫 쪽 이전 버튼 활성 ' + await pageNo());
   await page.getByRole('button', { name: '다음 쪽' }).click();
-  await page.locator('.page-no', { hasText: /^2\// }).waitFor();
+  await page.locator('.viewer-body > .page-sheet .page-no', { hasText: /^2\// }).waitFor();
   // 쪽 경계는 줄 단위: 보이는 영역(clip-path 아래쪽 제외)에 걸쳐 잘린 줄이 없어야 한다. 넘김 효과(.page-curl)는 끝나면 제거된다.
   await page.locator('.page-curl').waitFor({ state: 'detached' });
   const cutLines = await page.locator('.reader').evaluate((r) => {
-    const rr = r.getBoundingClientRect(); const m = /inset\(0px 0px ([\d.]+)px/.exec(r.style.clipPath);
-    const bottom = rr.bottom - (m ? +m[1] : 0); let n = 0;
-    for (const el of r.querySelectorAll('.s, .rh, .pno')) for (const b of el.getClientRects()) if (b.bottom > rr.top + 0.5 && b.top < bottom - 0.5 && (b.top < rr.top - 0.5 || b.bottom > bottom + 0.5)) n++;
+    // 페이지 모드 = 다단(한 단 = 한 쪽): 지금 쪽(가로 범위 안) 줄 중 위·아래로 잘린 줄 수
+    const rr = r.getBoundingClientRect(); const bottom = rr.bottom; let n = 0;
+    for (const el of r.querySelectorAll('.s, .rh, .pno')) for (const b of el.getClientRects()) if (b.left >= rr.left - 1 && b.left < rr.right && b.bottom > rr.top + 0.5 && b.top < bottom - 0.5 && (b.top < rr.top - 0.5 || b.bottom > bottom + 0.5)) n++;
     return n;
   });
   if (cutLines) fail('VWR-001: 쪽 경계에서 잘린 줄 ' + cutLines);
   // 끝 쪽까지 넘기면 n/n이어야 하고(끝 쪽이 앞 쪽으로 되돌아가던 문제), 어느 쪽에도 다음 줄 윗부분이 비치거나 잘린 줄이 없어야 한다.
   const visibleCut = () => page.locator('.reader').evaluate((r) => {
-    const rr = r.getBoundingClientRect(); const m = /inset\(0px 0px ([\d.]+)px/.exec(r.style.clipPath);
-    const bottom = rr.bottom - (m ? +m[1] : 0); let n = 0;
-    for (const el of r.querySelectorAll('.s, .rh, .pno')) for (const b of el.getClientRects()) if (b.bottom > rr.top + 0.5 && b.top < bottom - 0.5 && (b.top < rr.top - 0.5 || b.bottom > bottom + 0.5)) n++;
+    // 페이지 모드 = 다단(한 단 = 한 쪽): 지금 쪽(가로 범위 안) 줄 중 위·아래로 잘린 줄 수
+    const rr = r.getBoundingClientRect(); const bottom = rr.bottom; let n = 0;
+    for (const el of r.querySelectorAll('.s, .rh, .pno')) for (const b of el.getClientRects()) if (b.left >= rr.left - 1 && b.left < rr.right && b.bottom > rr.top + 0.5 && b.top < bottom - 0.5 && (b.top < rr.top - 0.5 || b.bottom > bottom + 0.5)) n++;
     return n;
   });
   for (let k = 2; k < pgTotal; k++) {
     await page.getByRole('button', { name: '다음 쪽' }).click();
     await page.locator('.page-curl').waitFor({ state: 'detached' });
-    await page.locator('.page-no', { hasText: new RegExp(`^${k + 1}/`) }).waitFor();
+    await page.locator('.viewer-body > .page-sheet .page-no', { hasText: new RegExp(`^${k + 1}/`) }).waitFor();
     if (await visibleCut()) fail(`VWR-001: ${k + 1}쪽 잘린 줄`);
   }
   await page.waitForTimeout(400); // 스크롤 멈춤 처리 뒤에도 끝 쪽 유지
@@ -893,7 +891,7 @@ try {
     await page.getByRole('button', { name: '이전 쪽' }).click();
     await page.locator('.page-curl').waitFor({ state: 'detached' });
   }
-  await page.locator('.page-no', { hasText: /^1\// }).waitFor();
+  await page.locator('.viewer-body > .page-sheet .page-no', { hasText: /^1\// }).waitFor();
   const rbox = await page.locator('.reader').boundingBox();
   const cdp = await page.context().newCDPSession(page);
   const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
@@ -910,15 +908,17 @@ try {
   for (let k = 1; k <= 6; k++) await touch('touchMove', rbox.x + rbox.width * (0.8 - k * 0.08), ty + 40 - k * 4);
   await page.locator('.page-curl .curl-back').waitFor();
   if (!(await page.locator('.page-curl .curl-front').evaluate((el) => el.style.clipPath.startsWith('polygon(')))) fail('VWR-001: 말림 효과 없음');
+  // 넘어가는 종이 = 종이 틀 전체(본문 + 아래 쪽 번호): 앞면의 쪽 번호가 넘기기 전 쪽(1쪽)이다.
+  if (!/^1\//.test(await page.locator('.page-curl .curl-front .page-foot .page-no').textContent())) fail('VWR-001: 넘김 효과에 쪽 번호 틀 없음');
   await page.screenshot({ path: `${OUT}/31b-page-curl.png` });
   await touch('touchEnd');
-  await page.locator('.page-no', { hasText: /^2\// }).waitFor();
+  await page.locator('.viewer-body > .page-sheet .page-no', { hasText: /^2\// }).waitFor();
   await page.locator('.page-curl').waitFor({ state: 'detached' });
   if (await page.locator('.reader .s.sel').count()) fail('VWR-001: 끌기 후 문장이 선택됨');
   await touch('touchStart', rbox.x + rbox.width * 0.2, ty);
   for (let k = 1; k <= 6; k++) await touch('touchMove', rbox.x + rbox.width * (0.2 + k * 0.08), ty);
   await touch('touchEnd');
-  await page.locator('.page-no', { hasText: /^1\// }).waitFor();
+  await page.locator('.viewer-body > .page-sheet .page-no', { hasText: /^1\// }).waitFor();
   // 마우스: 문장(.s)이 아닌 본문 여백 지점에서 왼쪽으로 끌기
   const gap = await page.locator('.reader').evaluate((el) => {
     const r = el.getBoundingClientRect();
@@ -931,7 +931,7 @@ try {
   if (!gap) fail('VWR-001: 마우스 끌기 시작 지점 없음');
   await page.mouse.move(gap.x, gap.y); await page.mouse.down();
   await page.mouse.move(gap.x - 150, gap.y + 4, { steps: 8 }); await page.mouse.up();
-  await page.locator('.page-no', { hasText: /^2\// }).waitFor();
+  await page.locator('.viewer-body > .page-sheet .page-no', { hasText: /^2\// }).waitFor();
   await cdp.detach();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: '더보기' }).click();

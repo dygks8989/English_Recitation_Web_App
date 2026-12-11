@@ -652,164 +652,133 @@ export async function renderViewer(main, documentId, focusSid) {
     paint();
   }
   function openSearch() { if (searchbar.hidden) searchUntrack = trackOverlay(closeSearch); searchbar.hidden = false; sInput.focus(); sInput.select(); layout(); }
-  function closeSearch() { searchUntrack(); searchUntrack = () => {}; searchbar.hidden = true; sInput.value = ''; hits = []; paintHits(); sCount.textContent = ''; layout(); if (paged && spans[current]) showElement(spans[current]); spans[current]?.focus({ preventScroll: true }); }
+  function closeSearch() { searchUntrack(); searchUntrack = () => {}; searchbar.hidden = true; sInput.value = ''; hits = []; paintHits(); sCount.textContent = ''; const keep = current; layout(); current = keep; if (paged && spans[keep]) { showElement(spans[keep]); syncPosition(true); } position.change(sentences[current].id); paint(); spans[keep]?.focus({ preventScroll: true }); }
 
   // ---------- 스크롤/페이지 모드(SRS-VWR-001)·현재 위치(SRS-VWR-009) ----------
+  // 페이지 모드 = 고정된 종이 틀(.page-sheet) 안에 본문을 브라우저 다단(CSS columns)으로 흘려 쪽을 만든다.
+  // - 한 단 = 한 쪽(단 너비 = 본문 너비, 높이 고정). 줄은 브라우저가 단 경계에서 나누므로 잘린 줄이 생기지 않는다.
+  // - 쪽 이동 = reader.scrollLeft = k × (단 너비 + 단 간격). 쪽 번호는 종이 아래(.page-foot)에 표시한다.
+  // - 쪽 넘김 효과는 종이 틀 전체(본문 + 쪽 번호)를 복제해 말아 올린다.
   let paged = getSetting('viewer.mode') === 'page';
+  /** 첫 배치 중에는 위치를 동기화하지 않는다(이어 읽을 문장을 첫 배치가 바꾸지 않도록). */
+  let booting = true;
+  const PAGE_GAP = 48;
   const pageNo = h('span', { class: 'page-no', 'aria-live': 'polite' });
-  const prevPageBtn = h('button', { class: 'icon-btn page-btn', 'aria-label': t('viewer.prevPage'), onClick: () => turnPage(-1) }, icon('back'));
-  const nextPageBtn = h('button', { class: 'icon-btn page-btn', 'aria-label': t('viewer.nextPage'), onClick: () => turnPage(1) }, icon('chevron'));
-  const pageInd = h('div', { class: 'page-ind small' }, prevPageBtn, pageNo, nextPageBtn);
+  const prevPageBtn = h('button', { class: 'icon-btn page-btn', 'aria-label': t('viewer.prevPage'), onClick: () => turnPage(-1) }, icon('back', 20));
+  const nextPageBtn = h('button', { class: 'icon-btn page-btn', 'aria-label': t('viewer.nextPage'), onClick: () => turnPage(1) }, icon('chevron', 20));
+  const pageFoot = h('div', { class: 'page-foot small' }, prevPageBtn, pageNo, nextPageBtn);
+  const sheet = h('div', { class: 'page-sheet' }, reader, pageFoot);
   let quietUntil = 0;
   const quietScroll = () => { quietUntil = performance.now() + 700; };
-  // 마지막 쪽도 그 쪽 시작 위치까지 스크롤할 수 있도록 본문 끝에 쪽 높이만큼 빈 공간을 둔다(없으면 끝 쪽이 앞 쪽으로 되돌아갔다).
-  const pageTail = h('div', { class: 'page-tail', 'aria-hidden': 'true' });
-  reader.append(pageTail);
+  /** 쪽 크기(단 너비 W, 한 쪽 이동 폭 step)와 쪽 수. */
+  let W = 0, step = 1, pageCount = 1, pageIdx = 0;
   function layout() {
     const wasPaged = viewer.classList.contains('paged');
     viewer.classList.toggle('paged', paged);
-    pagesDirty = true;
-    if (paged) {
-      const top = reader.getBoundingClientRect().top;
-      reader.style.height = Math.max(120, innerHeight - Math.max(0, top) - playerbar.offsetHeight - (pageInd.offsetHeight || 48) - 4) + 'px';
-      pageTail.style.height = reader.clientHeight + 'px';
-      // 화면 크기·글자 크기·검색 막대로 줄 배치가 바뀌어도 보던 줄이 든 쪽을 보인다(픽셀 위치는 배치가 바뀌면 다른 글을 가리킨다).
-      showPage(wasPaged ? anchorPage() : pageAt(reader.scrollTop), wasPaged);
-    } else { reader.style.height = ''; reader.style.clipPath = ''; pageTail.style.height = '0'; }
+    if (!paged) {
+      reader.style.height = ''; reader.style.columnWidth = ''; reader.style.columnGap = '';
+      return;
+    }
+    viewer.style.setProperty('--pb', playerbar.offsetHeight + 'px');
+    // 틀 높이: 화면 높이에서 앱 바·검색 막대·재생 막대를 뺀 나머지(종이 틀이 flex로 채운다). 본문 높이를 px로 고정해야 다단이 쪽이 된다.
+    reader.style.height = '';
+    reader.style.columnWidth = '';
+    const H = Math.max(100, Math.floor(reader.getBoundingClientRect().height));
+    W = Math.max(100, Math.floor(reader.clientWidth));
+    step = W + PAGE_GAP;
+    reader.style.height = H + 'px';
+    reader.style.columnWidth = W + 'px';
+    reader.style.columnGap = PAGE_GAP + 'px';
+    measure();
+    showPage(wasPaged && topLine ? pageOfRect(lineRect(topLine)) : (spans[current] ? pageOfEl(spans[current]) : 0), wasPaged);
+    if (wasPaged) syncPosition(true);
   }
-  /** @type {{ i: number, line: number } | null} 지금 쪽 맨 위에 온전히 보이는 첫 문장 줄(쪽을 다시 나눌 때의 기준) */
+  /** 쪽 수를 다시 센다. */
+  function measure() { pageCount = Math.max(1, Math.round((reader.scrollWidth + PAGE_GAP) / step)); }
+  const readerLeft = () => reader.getBoundingClientRect().left;
+  /** 화면 좌표 사각형이 든 쪽 번호. */
+  function pageOfRect(q) {
+    if (!q) return pageIdx;
+    return Math.max(0, Math.min(pageCount - 1, Math.floor((q.left - readerLeft() + reader.scrollLeft + 1) / step)));
+  }
+  /** 요소(첫 줄)가 든 쪽 번호. */
+  const pageOfEl = (el) => pageOfRect(el.getClientRects()[0] || el.getBoundingClientRect());
+  /**
+   * @type {{ i: number, frac: number } | null} 지금 쪽에 처음 보이는 문장 줄(문장 i의 줄 중 frac 비율 위치).
+   * 글자 크기·화면 크기·글꼴 로드로 줄 배치가 바뀌어도 이 줄이 든 쪽을 보인다(줄 수가 바뀌어도 비율로 같은 글 위치).
+   */
   let topLine = null;
-  /** 지금 쪽의 첫 문장 줄을 기억한다(이진 탐색). */
-  function rememberAnchor() {
-    if (!total) { topLine = null; return; }
-    const edge = reader.getBoundingClientRect().top - 1;
+  const lineRect = (tl) => { const r = spans[tl.i]?.getClientRects(); return r?.length ? r[Math.min(r.length - 1, Math.floor(tl.frac * r.length))] : undefined; };
+  /** 지금 쪽에 처음 보이는 문장 줄(이진 탐색: 마지막 줄이 이 쪽 이상인 첫 문장). */
+  function firstLineOnPage() {
+    if (!total) return null;
     let lo = 0, hi = total - 1;
     while (lo < hi) {
       const mid = (lo + hi) >> 1;
-      if (spans[mid].getBoundingClientRect().bottom > edge + 1) hi = mid; else lo = mid + 1;
+      const r = spans[mid].getClientRects();
+      if (r.length && pageOfRect(r[r.length - 1]) >= pageIdx) hi = mid; else lo = mid + 1;
     }
-    const rects = [...spans[lo].getClientRects()];
-    const line = rects.findIndex((q) => q.top >= edge);
-    topLine = line >= 0 ? { i: lo, line } : (lo + 1 < total ? { i: lo + 1, line: 0 } : { i: lo, line: Math.max(0, rects.length - 1) });
+    const r = [...spans[lo].getClientRects()];
+    const line = Math.max(0, r.findIndex((q) => pageOfRect(q) >= pageIdx));
+    return { i: lo, frac: r.length ? line / r.length : 0 };
   }
-  /** 기억한 줄이 지금 배치에서 든 쪽 번호. */
-  function anchorPage() {
-    if (!topLine || !spans[topLine.i]) return pageAt(reader.scrollTop);
-    const rects = spans[topLine.i].getClientRects();
-    const q = rects[Math.min(topLine.line, rects.length - 1)];
-    if (!q) return pageAt(reader.scrollTop);
-    return pageAt(q.top - reader.getBoundingClientRect().top + reader.scrollTop + 1);
-  }
-
-  // ---------- 쪽 나누기(SRS-VWR-001): 줄이 잘리지 않게 줄 경계에서 나눈다 ----------
-  /** @type {{ start: number, end: number }[]} 쪽별 본문 좌표(reader.scrollTop 기준) 범위 */
-  let pages = [];
-  let pagesDirty = true;
-  let pageIdx = 0;
-  /**
-   * 줄 띠 계산: 문장·제목·문단 번호·번역의 줄 조각 사각형(getClientRects)을 본문 좌표로 모아 세로로 겹치는 것끼리 합친다.
-   * 쪽 = 시작 위치부터 화면 높이 안에 아랫변까지 다 들어가는 줄들. 다음 쪽은 넘친 첫 줄의 윗변에서 시작한다.
-   * 화면에는 그 쪽의 마지막 줄 아래를 clip-path로 가려 반쯤 걸친 줄이 보이지 않는다.
-   */
-  function paginate() {
-    pagesDirty = false;
-    const H = reader.clientHeight;
-    const rr = reader.getBoundingClientRect();
-    const base = reader.scrollTop - rr.top;
-    const bands = [];
-    for (const el of reader.querySelectorAll('.s, .rh, .pno, .s-tr, .note-mark')) {
-      const head = el.classList.contains('rh');
-      for (const r of el.getClientRects()) if (r.height > 0) bands.push([r.top + base, r.bottom + base, head]);
-    }
-    bands.sort((a, b) => a[0] - b[0]);
-    const lines = [];
-    for (const b of bands) {
-      const last = lines[lines.length - 1];
-      if (last && b[0] < last[1] - 1) { last[1] = Math.max(last[1], b[1]); last.head ||= b[2]; } else lines.push(Object.assign([b[0], b[1]], { head: b[2] }));
-    }
-    pages = [];
-    let start = 0;
-    let i = 0;
-    while (i < lines.length) {
-      const limit = start + H;
-      let end = start;
-      let j = i;
-      // 장·절 제목은 책처럼 새 쪽에서 시작한다(바로 위가 제목이면 함께 둔다) → 목차로 가면 제목이 쪽 맨 위.
-      while (j < lines.length && lines[j][1] <= limit && !(j > i && lines[j].head && !lines[j - 1].head)) { end = lines[j][1]; j++; }
-      if (j === i) { end = limit; j++; } // 한 줄이 쪽보다 높으면(큰 글자) 잘라서라도 넘긴다
-      // 아래 여유(4px)는 다음 줄 윗변을 넘지 않는다(줄 사이가 4px보다 좁으면 다음 줄 윗부분이 비쳐 보였다).
-      const nextTop = j < lines.length ? lines[j][0] : Infinity;
-      pages.push({ start, end: Math.min(limit, end + 4, Math.max(end, nextTop)) });
-      if (j >= lines.length) break;
-      start = Math.max(end, nextTop - 6);
-      i = j;
-    }
-    if (!pages.length) pages.push({ start: 0, end: H });
-  }
-  const ensurePages = () => { if (pagesDirty || !pages.length) paginate(); };
-  /** 본문 좌표 y가 들어 있는 쪽 번호. */
-  function pageAt(y) {
-    ensurePages();
-    let k = 0;
-    while (k + 1 < pages.length && pages[k + 1].start <= y + 1) k++;
-    return k;
-  }
-  /**
-   * k쪽을 보인다(줄 경계 아래는 가림).
-   * @param {number} k
-   * @param {boolean} [keepTopLine] 배치가 바뀌어 다시 보이는 경우: 기준 줄을 바꾸지 않는다(가로·세로를 오가도 같은 쪽으로 돌아온다)
-   */
-  function showPage(k, keepTopLine = false) {
-    ensurePages();
-    pageIdx = Math.max(0, Math.min(pages.length - 1, k));
-    const p = pages[pageIdx];
-    reader.scrollTop = p.start;
-    reader.style.clipPath = `inset(0 0 ${Math.max(0, reader.clientHeight - (p.end - p.start))}px 0)`;
-    if (!keepTopLine || !topLine) rememberAnchor();
+  /** k쪽을 보인다. keep = 배치가 바뀌어 다시 보이는 경우(기준 줄 유지). */
+  function showPage(k, keep = false) {
+    pageIdx = Math.max(0, Math.min(pageCount - 1, k));
+    reader.scrollLeft = pageIdx * step;
+    if (!keep || !topLine) topLine = firstLineOnPage();
     paintPage();
   }
-  /** 요소의 윗부분이 든 쪽으로 간다(이미 그 쪽이면 그대로). */
+  /** 요소의 첫 줄이 든 쪽으로 간다. */
   function showElement(el) {
-    if (!el) return;
-    ensurePages();
-    const y = el.getBoundingClientRect().top - reader.getBoundingClientRect().top + reader.scrollTop;
-    const k = pageAt(y + 2);
-    if (k !== pageIdx || Math.abs(reader.scrollTop - pages[k].start) > 1) showPage(k);
+    if (!el || !paged) return;
+    const k = pageOfEl(el);
+    if (k !== pageIdx || reader.scrollLeft !== pageIdx * step) showPage(k);
   }
   function paintPage() {
     if (!paged) { pageNo.textContent = ''; return; }
-    ensurePages();
-    pageNo.textContent = t('viewer.page', { k: pageIdx + 1, n: pages.length });
+    pageNo.textContent = t('viewer.page', { k: pageIdx + 1, n: pageCount });
     prevPageBtn.disabled = pageIdx <= 0;
-    nextPageBtn.disabled = pageIdx >= pages.length - 1;
+    nextPageBtn.disabled = pageIdx >= pageCount - 1;
   }
 
-  // ---------- 쪽 넘김 효과: 종이 모서리가 말려 올라가며 넘어간다(ui/components/pageCurl.js) ----------
+  // ---------- 쪽 넘김 효과: 종이 틀 전체가 모서리부터 말려 올라가며 넘어간다(ui/components/pageCurl.js) ----------
   /** @type {(() => void) | null} 진행 중인 넘김을 바로 끝내는 함수 */
   let flipDone = null;
   const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-  /** 쪽 하나를 복제한 말림 효과(그 쪽에 걸친 블록만 복제, ID 제거). */
-  function makeCurl(p) {
+  /**
+   * k쪽 종이 틀의 복제(말림 효과용). 본문은 그 쪽에 걸친 블록만 복제한다: 첫 블록이 시작한 쪽(p0)·높이(y0)를
+   * 빈 칸으로 똑같이 맞추면 단 나눔이 원본과 같아지므로, 복제본을 (k - p0)쪽만큼 가로로 밀면 k쪽 모습이 된다.
+   */
+  function makeCurl(k) {
     const rr = reader.getBoundingClientRect();
-    const base = reader.scrollTop - rr.top;
-    const blocks = [...reader.children].filter((el) => {
-      const r = el.getBoundingClientRect();
-      return r.bottom + base > p.start && r.top + base < p.end;
-    });
-    const inner = h('div', { class: 'reader page-clone' });
-    for (const b of blocks) {
-      const c = /** @type {HTMLElement} */ (b.cloneNode(true));
-      c.removeAttribute('id');
-      c.querySelectorAll('[id]').forEach((x) => x.removeAttribute('id'));
-      inner.append(c);
+    const blocks = [...reader.children];
+    const pagesOf = (el) => { const r = el.getClientRects(); return r.length ? [pageOfRect(r[0]), pageOfRect(r[r.length - 1])] : null; };
+    // 마지막 쪽이 k 이상인 첫 블록(이진 탐색)부터 첫 쪽이 k 이하인 블록까지
+    let lo = 0, hi = blocks.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; const p = pagesOf(blocks[mid]); if (p && p[1] >= k) hi = mid; else lo = mid + 1; }
+    const part = [];
+    for (let j = lo; j < blocks.length; j++) { const p = pagesOf(blocks[j]); if (!p) continue; if (p[0] > k) break; part.push(blocks[j]); }
+    const strip = (el) => { const c = /** @type {HTMLElement} */ (el.cloneNode(true)); c.removeAttribute('id'); c.querySelectorAll('[id]').forEach((x) => x.removeAttribute('id')); return c; };
+    const copy = /** @type {HTMLElement} */ (reader.cloneNode(false));
+    copy.removeAttribute('aria-label');
+    let p0 = k;
+    if (part.length) {
+      const r0 = part[0].getClientRects()[0];
+      p0 = pageOfRect(r0);
+      const first = strip(part[0]);
+      first.style.marginTop = '0';
+      copy.append(h('div', { style: `height: ${Math.max(0, r0.top - rr.top)}px` }), first, ...part.slice(1).map(strip));
     }
-    const curl = createPageCurl({ content: inner, rect: { left: rr.left, top: rr.top, width: rr.width, height: p.end - p.start }, host: viewer });
-    // 첫 블록이 원래 자리(본문 좌표 - 쪽 시작)에 오도록 맞춘다.
-    if (blocks.length) {
-      const want = blocks[0].getBoundingClientRect().top + base - p.start;
-      const got = inner.firstElementChild.getBoundingClientRect().top - rr.top;
-      curl.setOffset(want - got);
-    }
+    // 쪽 번호 줄도 실제와 같은 모양(버튼 포함)으로 복제해 본문 높이가 같게 한다.
+    const foot = /** @type {HTMLElement} */ (pageFoot.cloneNode(true));
+    foot.querySelector('.page-no').textContent = t('viewer.page', { k: k + 1, n: pageCount });
+    const fb = foot.querySelectorAll('button');
+    fb[0].disabled = k <= 0; fb[1].disabled = k >= pageCount - 1;
+    const sheetCopy = h('div', { class: 'page-sheet page-clone' }, copy, foot);
+    const sr = sheet.getBoundingClientRect();
+    const curl = createPageCurl({ content: sheetCopy, rect: { left: sr.left, top: sr.top, width: sr.width, height: sr.height }, host: viewer });
+    for (const c of curl.root.querySelectorAll('.reader')) c.scrollLeft = (k - p0) * step;
     return curl;
   }
   /** 다 넘어간 모서리 위치(접힘선이 쪽 왼쪽 끝 너머). */
@@ -817,12 +786,11 @@ export async function renderViewer(main, documentId, focusSid) {
   /** 쪽 넘김: d = +1 다음 쪽(지금 쪽이 말려 넘어감), -1 이전 쪽(앞 쪽이 되돌아와 덮음). */
   function turnPage(d) {
     flipDone?.();
-    ensurePages();
     const to = pageIdx + d;
-    if (to < 0 || to >= pages.length) return;
+    if (to < 0 || to >= pageCount) return;
     const finish = () => { showPage(to); syncPosition(true); };
     if (reduceMotion()) { finish(); return; }
-    const curl = makeCurl(d > 0 ? pages[pageIdx] : pages[to]);
+    const curl = makeCurl(d > 0 ? pageIdx : to);
     curl.grab('bottom');
     const lift = { lift: curl.H * 0.16, duration: 640 };
     let ended = false;
@@ -837,14 +805,23 @@ export async function renderViewer(main, documentId, focusSid) {
     if (d > 0) { finish(); curl.set(curl.corner); curl.animateTo(turnedAway(curl), lift).then(end); }
     else { curl.set(turnedAway(curl)); curl.animateTo(curl.corner, lift).then(end); }
   }
-  /** 화면 맨 위에 보이는 첫 문장을 현재 위치로(이진 탐색: 10,000문장에서도 수십 번 측정). */
+  /** 화면(쪽) 맨 위에 보이는 첫 문장을 현재 위치로(이진 탐색: 10,000문장에서도 수십 번 측정). */
   function syncPosition(force = false) {
-    if (!total || (!force && (performance.now() < quietUntil || player.state === 'playing'))) return;
-    const edge = paged ? reader.getBoundingClientRect().top : (searchbar.hidden ? 56 : searchbar.getBoundingClientRect().bottom) + 4;
-    let lo = 0, hi = total - 1;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (spans[mid].getBoundingClientRect().bottom > edge) hi = mid; else lo = mid + 1;
+    if (!total || booting || (!force && (performance.now() < quietUntil || player.state === 'playing'))) return;
+    let lo;
+    if (paged) {
+      // 이 쪽에서 시작하는 첫 문장(앞 쪽에서 이어진 문장은 건너뜀 → 다시 열면 이 쪽이 나온다). 없으면 이어진 문장.
+      lo = firstLineOnPage()?.i ?? 0;
+      const r0 = spans[lo].getClientRects()[0];
+      if (r0 && pageOfRect(r0) < pageIdx && lo + 1 < total && pageOfEl(spans[lo + 1]) === pageIdx) lo++;
+    }
+    else {
+      const edge = (searchbar.hidden ? 56 : searchbar.getBoundingClientRect().bottom) + 4;
+      lo = 0; let hi = total - 1;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (spans[mid].getBoundingClientRect().bottom > edge) hi = mid; else lo = mid + 1;
+      }
     }
     if (lo !== current) { current = lo; position.change(sentences[lo].id); paint(); }
   }
@@ -852,12 +829,13 @@ export async function renderViewer(main, documentId, focusSid) {
   const onScroll = () => {
     clearTimeout(scrollTimer);
     scrollTimer = setTimeout(() => {
-      // 페이지 모드에서 포커스 이동 등으로 본문이 쪽 경계를 벗어나 스크롤되면 그 요소가 든 쪽으로 다시 맞춘다.
-      if (paged && pages[pageIdx] && Math.abs(reader.scrollTop - pages[pageIdx].start) > 1) {
+      // 페이지 모드에서 포커스 이동 등으로 본문이 쪽 경계를 벗어나 가로로 밀리면 그 요소가 든 쪽으로 다시 맞춘다.
+      if (paged && reader.scrollLeft !== pageIdx * step) {
         const a = /** @type {HTMLElement} */ (document.activeElement);
-        if (a && reader.contains(a)) showElement(a); else showPage(pageAt(reader.scrollTop));
+        if (a && reader.contains(a)) showElement(a); else showPage(pageIdx);
       }
-      syncPosition(); paintPage();
+      if (!paged) syncPosition();
+      paintPage();
     }, SCROLL_IDLE_MS);
   };
   addEventListener('scroll', onScroll, { passive: true });
@@ -874,13 +852,12 @@ export async function renderViewer(main, documentId, focusSid) {
   /** 끌기 시작: 넘길 방향의 쪽을 아래에 두고 말림 효과를 만든다. */
   function beginCurl(dir) {
     flipDone?.();
-    ensurePages();
     const to = pageIdx + dir;
-    if (to < 0 || to >= pages.length || reduceMotion()) return null;
+    if (to < 0 || to >= pageCount || reduceMotion()) return null;
     drag.from = pageIdx;
-    const rr = reader.getBoundingClientRect();
-    const curl = makeCurl(dir > 0 ? pages[pageIdx] : pages[to]);
-    curl.grab(drag.y - rr.top < curl.H / 2 ? 'top' : 'bottom');
+    const sr = sheet.getBoundingClientRect();
+    const curl = makeCurl(dir > 0 ? pageIdx : to);
+    curl.grab(drag.y - sr.top < curl.H / 2 ? 'top' : 'bottom');
     if (dir > 0) { showPage(to); curl.set(curl.corner); } else curl.set(turnedAway(curl));
     return curl;
   }
@@ -924,19 +901,19 @@ export async function renderViewer(main, documentId, focusSid) {
     flipDone = end;
     curl.animateTo(target, { duration: commit ? 420 : 300 }).then(end);
   };
-  reader.addEventListener('touchstart', (e) => { if (e.touches.length === 1) dragStart(e.touches[0].clientX, e.touches[0].clientY); else drag = null; }, { passive: true });
-  reader.addEventListener('touchmove', (e) => { if (e.touches.length === 1) dragMove(e.touches[0].clientX, e.touches[0].clientY, e); }, { passive: false });
-  reader.addEventListener('touchend', dragEnd);
-  reader.addEventListener('touchcancel', () => { if (drag) { drag.dx = 0; dragEnd(); } });
-  reader.addEventListener('pointerdown', (e) => {
-    if (e.pointerType !== 'mouse' || e.button !== 0 || /** @type {Element} */ (e.target).closest?.('.s')) return;
+  sheet.addEventListener('touchstart', (e) => { if (e.touches.length === 1) dragStart(e.touches[0].clientX, e.touches[0].clientY); else drag = null; }, { passive: true });
+  sheet.addEventListener('touchmove', (e) => { if (e.touches.length === 1) dragMove(e.touches[0].clientX, e.touches[0].clientY, e); }, { passive: false });
+  sheet.addEventListener('touchend', dragEnd);
+  sheet.addEventListener('touchcancel', () => { if (drag) { drag.dx = 0; dragEnd(); } });
+  sheet.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'mouse' || e.button !== 0 || /** @type {Element} */ (e.target).closest?.('.s, button')) return;
     dragStart(e.clientX, e.clientY);
   });
   const onDragMove = (e) => { if (drag && e.pointerType === 'mouse') dragMove(e.clientX, e.clientY, e); };
   const onDragUp = (e) => { if (drag && e.pointerType === 'mouse') dragEnd(); };
   addEventListener('pointermove', onDragMove);
   addEventListener('pointerup', onDragUp);
-  reader.addEventListener('click', (e) => { if (swallowClick) { e.stopImmediatePropagation(); swallowClick = false; } }, true);
+  sheet.addEventListener('click', (e) => { if (swallowClick) { e.stopImmediatePropagation(); swallowClick = false; } }, true);
   async function setMode(m) {
     const keep = current;
     paged = m === 'page';
@@ -945,6 +922,7 @@ export async function renderViewer(main, documentId, focusSid) {
     reveal(spans[keep], 'start');
     if (paged) showElement(spans[keep]);
     current = keep;
+    position.change(sentences[keep].id);
     paintPage(); paint();
   }
 
@@ -1055,26 +1033,32 @@ export async function renderViewer(main, documentId, focusSid) {
       h('button', { class: 'icon-btn', 'aria-label': t('viewer.more'), onClick: openMore }, icon('more'))] });
   const titleEl = /** @type {HTMLElement} */ (titleBar.querySelector('h1'));
   const viewer = h('div', { class: 'viewer' }, titleBar, searchbar, selbar,
-    h('div', { class: 'viewer-body' }, reader, tocPanel), pageInd, tocScrim, playerbar);
+    h('div', { class: 'viewer-body' }, sheet, tocPanel), tocScrim, playerbar);
   main.replaceChildren(viewer);
   // 번역 펼침·메모 표시 등 본문이 바뀌거나 글꼴이 늦게 로드되면 쪽을 다시 나눈다(지금 보던 줄 유지).
-  const repaginate = () => { pagesDirty = true; if (paged) showPage(anchorPage(), true); };
-  const mo = new MutationObserver(() => { pagesDirty = true; queueMicrotask(() => { if (paged && pagesDirty) repaginate(); }); });
+  let relayoutQueued = false;
+  const repaginate = () => { relayoutQueued = false; if (!paged) return; measure(); showPage(topLine ? pageOfRect(lineRect(topLine)) : pageIdx, true); syncPosition(true); };
+  const mo = new MutationObserver(() => { if (paged && !relayoutQueued) { relayoutQueued = true; requestAnimationFrame(repaginate); } });
   mo.observe(reader, { childList: true, subtree: true, characterData: true });
-  document.fonts?.ready.then(() => { if (reader.isConnected) repaginate(); });
+  // 글꼴이 늦게 로드되면 줄 길이가 바뀌어 쪽 수가 달라진다(fonts.ready는 로드 시작 전이면 바로 끝나므로 loadingdone도 본다).
+  const onFonts = () => { if (reader.isConnected) repaginate(); };
+  document.fonts?.ready.then(onFonts);
+  document.fonts?.addEventListener('loadingdone', onFonts);
   paintNotes();
   applyDisplay();
   paint();
   layout();
   if (current > 0) {
     quietScroll();
-    if (paged) showElement(spans[current]);
+    if (paged) { showElement(spans[current]); topLine = { i: current, frac: 0 }; }
     else spans[current].scrollIntoView({ block: 'center' });
   }
+  booting = false;
   if (focusSid && indexOf.has(focusSid)) { spans[current].classList.add('flash'); spans[current].focus({ preventScroll: true }); }
 
   return () => {
     mo.disconnect();
+    document.fonts?.removeEventListener('loadingdone', onFonts);
     flipDone?.();
     document.removeEventListener('keydown', onKey);
     removeEventListener('scroll', onScroll);
