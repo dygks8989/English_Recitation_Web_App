@@ -9,7 +9,7 @@ const {
 } = require('docx');
 
 const SRC = __dirname;
-const OUT = path.join(SRC, '..', 'SRS_영어발음암송학습웹앱_v1.30.docx');
+const OUT = path.join(SRC, '..', 'SRS_영어발음암송학습웹앱_v1.31.docx');
 const FONT = '맑은 고딕';
 const DOC_TITLE = '영어 발음·암송 학습 웹 애플리케이션';
 
@@ -120,7 +120,7 @@ const LANDSCAPE_W = 16838 - 2 * 1134; // 14570
 
 function headerFooter() {
   return {
-    headers: { default: new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [run(`${DOC_TITLE} 소프트웨어 요구사항 명세서(SRS) v1.30`, { size: 16, color: '7F7F7F' })] })] }) },
+    headers: { default: new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [run(`${DOC_TITLE} 소프트웨어 요구사항 명세서(SRS) v1.31`, { size: 16, color: '7F7F7F' })] })] }) },
     footers: { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ children: ['- ', PageNumber.CURRENT, ' -'], font: FONT, size: 18 })] })] }) },
   };
 }
@@ -132,7 +132,7 @@ front.push(para(DOC_TITLE, { size: 40, bold: true, align: AlignmentType.CENTER, 
 front.push(para('소프트웨어 요구사항 명세서', { size: 48, bold: true, align: AlignmentType.CENTER, after: 120 }));
 front.push(para('(Software Requirements Specification, SRS)', { size: 24, align: AlignmentType.CENTER, after: 1600 }));
 front.push(table(['항목', '내용'], [
-  ['문서 버전', '1.30'],
+  ['문서 버전', '1.31'],
   ['작성일', '2026-12-07'],
   ['상위 문서', '시스템 요구사항 명세서(SSRS) v1.1'],
   ['문서 목적', 'SSRS 요구사항의 소프트웨어 수준 구체화, 정량적 합격 기준 정의 및 시험평가 기준 수립'],
@@ -165,6 +165,7 @@ front.push(table(['버전', '일자', '변경 내용', '작성'], [
   ['1.28', '2026-12-11', '구 선택(드래그) 최대 단어 수 20 → 50(DIC-001/008)', '개발팀'],
   ['1.29', '2026-12-11', '사전 대소문자 구분(DIC-002 ③), 페이지 모드 고정 종이 틀·1단계 장·절만 새 쪽·단어 끌기 중 쪽 유지(VWR-001)', '개발팀'],
   ['1.30', '2026-12-11', '스크롤 모드 1단계 장·절 단위 넘김(VWR-001)', '개발팀'],
+  ['1.31', '2026-12-11', '암송 콘텐츠 자동 생성(SRS-CNT-020) 추가. 단계 조건에 단위 반복·마지막 회차 원문 숨김·해석 표시·먼저 듣기·자동 1회 재생·미달 시 넘어가기 추가(CNT-009, LRN-007), 콘텐츠당 단계 100개(CNT-006, P-12), 묶음 암송 녹음 시간 연장(SPK-002), 자동 생성 한도(P-34)', '개발팀'],
   ['1.27', '2026-12-11', '홈 패키지 목록의 쓰기·말하기 암송율을 가로 막대로 표시(STA-010 ④)', '개발팀'],
   ['1.26', '2026-12-11', '구조 편집에서 문단 삭제(문장은 휴지통, 빈 문단은 확인 없이, 실행 취소) 추가(TXT-012 ④)', '개발팀'],
   ['1.25', '2026-12-11', '구조 편집에서 본문 추가(문서 처음·끝·문장 뒤, 등록과 같은 구조화·장·절 자동 인식 선택, 실행 취소) 추가(TXT-015)', '개발팀'],
@@ -333,7 +334,7 @@ front.push(table(['No', '파라미터', '기본값', '설정 범위 / 기준', '
   ['P-09', '음량', '100%', '0~100%, 5% 단위', 'SRS-AUD-008'],
   ['P-10', '반복 횟수', '1회', '1~99회, 무한', 'SRS-AUD-009~011'],
   ['P-11', '문장 간 무음 간격', '재생 300ms / MP3 500ms', '0~3,000ms', 'SRS-AUD-003, SRS-MP3-003'],
-  ['P-12', '콘텐츠 규모', '패키지당 200개, 콘텐츠당 1,000문장, 50단계, 퀴즈 500문항', '-', 'SRS-CNT-001/002/006/018'],
+  ['P-12', '콘텐츠 규모', '패키지당 200개, 콘텐츠당 1,000문장, 100단계, 퀴즈 500문항', '-', 'SRS-CNT-001/002/006/018'],
   ['P-13', '통과 기준 일치율', '80%', '0~100%', 'SRS-CNT-009'],
   ['P-14', '빈칸 개수', '설정값', '1~10개 또는 10~100%', 'SRS-BLK-003'],
   ['P-15', '최대 녹음 시간', '120초', '10~300초', 'SRS-SPK-002'],
@@ -356,6 +357,7 @@ front.push(table(['No', '파라미터', '기본값', '설정 범위 / 기준', '
   ['P-32', '온라인 번역 한도', '키 없는 공급자 하루 5,000자(공급자 무료 한도)·요청당 500바이트, 본인 키 공급자(Azure Translator F0) 월 2,000,000자·요청당 40,000자, 한 번에 20문장', '-', 'SRS-ITF-012/015, SRS-VWR-011'],
   ['P-32', '메인 테마 색', '인디고 #2F4FD0', '프리셋 8종 또는 사용자 지정(대비 4.5:1 자동 보정)', 'SRS-USA-006'],
   ['P-33', '화면 모드', '시스템 설정 따름', '시스템 / 라이트 / 다크', 'SRS-USA-007'],
+  ['P-34', '암송 콘텐츠 자동 생성', '큰 묶음 1,000단어, 작은 묶음 160단어(40단어 미만 합침), 큰 묶음당 작은 묶음 16개, 재생 1.0배', '큰 묶음 500~1,500단어, 작은 묶음 80~300단어, 0.5~2.0배', 'SRS-CNT-020'],
 ], [700, 2300, 2900, 1838, 1900], { center: [0], size: 17 }));
 front.push(h(2, '3.4 공통 알고리즘 정의'));
 front.push(table(['알고리즘', '정의 요약', '정의 SRS'], [
@@ -394,9 +396,9 @@ back.push(table(['엔터티', '구분', '설명', '주요 속성 (FK: 참조 속
   ['Audio', 'SSRS', '음성 정보', 'id, sentence_id(FK, 단일 문장), document_id(FK), provider, voice, locale, rate, format, cache_key(UNIQUE), opfs_path, size, duration_ms, sha256, created_at', 'MP3-005/006'],
   ['AudioSentence', '추가', '범위 MP3-문장 연결', 'audio_id(FK), sentence_id(FK), order_no', 'MP3-003/005'],
   ['Package', 'SSRS', '학습 패키지', 'id, document_id(FK,NN,UNIQUE), name(NN), description, category(표시용 카테고리 이름), categories(카테고리 ID 배열, 다중 인덱스), tags, settings_json, created_at, updated_at', 'PKG-001~012, PKG-015'],
-  ['Content', 'SSRS', '학습 콘텐츠', 'id, package_id(FK,NN), content_type(암송/퀴즈,NN), status(초안/완료,NN), draft_of(FK, 완료본 편집본일 때), name(NN), description, voice_settings_json, created_at, updated_at', 'CNT-001~019'],
+  ['Content', 'SSRS', '학습 콘텐츠', 'id, package_id(FK,NN), content_type(암송/퀴즈,NN), status(초안/완료,NN), draft_of(FK, 완료본 편집본일 때), name(NN), description, voice_settings_json, created_at, updated_at', 'CNT-001~020'],
   ['ContentSentence', '추가', '콘텐츠-문장 참조', 'content_id(FK), sentence_id(FK), order_no', 'CNT-002~005, DAT-005'],
-  ['ContentStep', 'SSRS', '학습 단계', 'id, content_id(FK,NN), order_no, name, step_type(9종), target_mode(개별/범위), settings_json(반복·속도·간격·단위·통과 기준·빈칸·원문 표시·대기 배수·녹음·단서)', 'CNT-006~009'],
+  ['ContentStep', 'SSRS', '학습 단계', 'id, content_id(FK,NN), order_no, name, step_type(9종), target_mode(개별/범위), settings_json(반복·속도·간격·단위·통과 기준·빈칸·원문 표시·대기 배수·녹음·단서·단위 반복·마지막 회차 숨김·해석 표시·먼저 듣기·미달 시 넘어가기)', 'CNT-006~009'],
   ['StepSentence', '추가', '단계-문장 배치', 'step_id(FK), sentence_id(FK), order_no', 'CNT-007'],
   ['Quiz', 'SSRS', '문제 정보', 'id, content_id(FK,NN), step_id(FK), order_no, quiz_type(7종), answer_mode(쓰기/말하기), difficulty, source(자동/직접), sentence_ids_json, vocabulary_id(FK), payload_json(빈칸 위치·보기·섞인 순서), answer', 'BLK-009, CNT-016~018'],
   ['QuizResult', '추가', '퀴즈 문항 결과', 'id, quiz_id(FK, 복습 빈칸은 NULL), history_id(FK,NN), response, is_correct, match_rate, vocabulary_id(단어 문항), response_ms, created_at', 'CNT-019'],

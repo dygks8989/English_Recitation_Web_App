@@ -14,7 +14,7 @@ import { QUIZ_LIMITS } from './quiz.js';
 
 /** 규모 제한(파라미터 P-12, SRS-CNT-001/002/006/007/010). */
 export const CONTENT_LIMITS = Object.freeze({
-  perPackage: 200, sentences: 1000, steps: 50, name: 100, description: 1000, splitMax: 20,
+  perPackage: 200, sentences: 1000, steps: 100, name: 100, description: 1000, splitMax: 20,
 });
 
 /** 콘텐츠 유형. */
@@ -51,7 +51,7 @@ export function newStep(typeId, sentenceIds = [], targetMode = 'individual') {
 
 /**
  * 단계 추가: 목록 끝에 붙인다(추가 순서 = 단계 번호, SRS-CNT-006).
- * @returns {boolean} 50단계 초과로 추가하지 못하면 false
+ * @returns {boolean} 100단계 초과로 추가하지 못하면 false
  */
 export function addStep(comp, step) {
   if (comp.steps.length >= CONTENT_LIMITS.steps) return false;
@@ -75,7 +75,7 @@ export function moveItem(list, from, to) {
 
 /**
  * 단계 복제: 바로 아래에 삽입한다.
- * @returns {any | null} 복제된 단계(50단계 초과면 null)
+ * @returns {any | null} 복제된 단계(100단계 초과면 null)
  */
 export function duplicateStep(comp, index) {
   if (comp.steps.length >= CONTENT_LIMITS.steps) return null;
@@ -186,7 +186,7 @@ export function duplicateComposition(comp, suffix) {
   const t = now();
   const base = comp.content.name.slice(0, CONTENT_LIMITS.name - suffix.length);
   return {
-    content: { ...structuredClone(comp.content), id: newId(), draft_of: null, name: base + suffix, progress: null, created_at: t, updated_at: t },
+    content: { ...structuredClone(comp.content), id: newId(), draft_of: null, name: base + suffix, progress: null, created_at: t, updated_at: t, auto: undefined },
     steps: comp.steps.map((s) => ({ ...structuredClone(s), id: newId(), source_step_id: null })),
     quizzes: (comp.quizzes || []).map((q) => ({ ...structuredClone(q), id: newId(), source_quiz_id: null })),
   };

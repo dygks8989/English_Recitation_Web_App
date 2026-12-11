@@ -31,11 +31,11 @@ test('CNT-009: 조건값 범위 보정', () => {
   assert.equal(normalizeSettings('see_repeat', { repeat: 0 }).repeat, 0, '0 = 무한');
 });
 
-test('CNT-006: 추가 순서 = 단계 번호, 50단계 제한', () => {
+test('CNT-006: 추가 순서 = 단계 번호, 100단계 제한', () => {
   const c = comp();
   for (let i = 0; i < CONTENT_LIMITS.steps; i++) assert.equal(addStep(c, newStep('see_listen', [`s${i}`])), true);
   assert.equal(addStep(c, newStep('see_listen')), false);
-  assert.equal(c.steps.length, 50);
+  assert.equal(c.steps.length, 100);
   assert.equal(c.steps[2].sentence_ids[0], 's2');
 });
 
@@ -182,6 +182,31 @@ test('LRN-004: 듣고 따라 읽기는 대기 후 ready에서 멈추고 next()�
   assert.equal(h.runner.state.unit, 1);
   h.runner.next();
   assert.equal(h.runner.state.phase, 'done');
+});
+
+test('CNT-009: 먼저 듣기 + 단위 반복 2회 + 마지막 회차 숨김 — 문장마다 듣기 → 따라 읽기(보임) → 따라 읽기(숨김)', async () => {
+  const h = harness();
+  h.runner.load({ step_type: 'see_repeat', settings: normalizeSettings('see_repeat', { gapMs: 0, waitFactor: 1, listenFirst: true, unitRepeat: 2, hideLast: true }) }, S);
+  h.runner.start();
+  await settle();
+  // 문장 a(1000ms): 듣기 0, 따라 1 재생 1000 → 대기 2000~3000, 따라 2 재생 3000 → 대기 4000~5000 → 문장 b 5000
+  assert.deepEqual(h.log.slice(0, 4), ['speak:' + S[0].text + '@0', 'speak:' + S[0].text + '@1000', 'speak:' + S[0].text + '@3000', 'speak:' + S[1].text + '@5000']);
+  const playA = h.states.filter((s) => s.phase === 'playing' && s.sentence === 0);
+  assert.deepEqual(playA.map((s) => [s.pass, s.hidden]), [[0, false], [1, false], [2, true]]);
+  assert.equal(h.states.filter((s, i) => s.phase === 'waiting' && s.sentence === 0 && h.states[i - 1]?.phase !== 'waiting').length, 2, '먼저 듣기는 대기 없음');
+  assert.equal(h.runner.state.phase, 'done');
+  assert.equal(h.runner.state.hidden, false);
+});
+
+test('CNT-009: 듣기 유형 단위 반복 2회 + 마지막 숨김 — 묶음 보며 듣기 → 안 보고 듣기', async () => {
+  const h = harness();
+  h.runner.load({ step_type: 'see_listen', settings: normalizeSettings('see_listen', { gapMs: 0, unitRepeat: 2, hideLast: true }) }, S);
+  h.runner.start();
+  await settle();
+  assert.equal(h.log.length, 5);
+  const plays = h.states.filter((s) => s.phase === 'playing');
+  assert.deepEqual(plays.map((s) => `${s.sentence}${s.hidden ? 'h' : ''}`), ['0', '1', '0h', '1h']);
+  assert.equal(normalizeSettings('see_listen', { unitRepeat: 9 }).unitRepeat, 5);
 });
 
 test('LRN-005: 묶음 단위 대기 = 전체 음성 길이 합 × 배수', async () => {

@@ -269,6 +269,7 @@ svg { flex-shrink: 0; }
 .study-head .appbar { position: static; }
 .study-head .progress { display: flex; align-items: center; gap: 10px; padding: 0 16px 8px; font-size: 12px; color: var(--sub); max-width: 760px; margin: 0 auto; width: 100%; }
 .step-strip { list-style: none; margin: 0; padding: 4px 12px 8px; display: flex; gap: 6px; overflow-x: auto; max-width: 760px; width: 100%; margin: 0 auto; scrollbar-width: none; }
+.step-strip li { position: relative; } /* 숨은 "완료" 표시(visually-hidden)가 문서 폭을 넓히지 않게 */
 .step-strip button { border: 0; background: none; display: flex; flex-direction: column; gap: 6px; min-width: 76px; max-width: 120px; min-height: var(--tap); padding: 4px; font-size: 11px; color: var(--sub); text-align: left; }
 .step-strip button span:not(.bar) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .step-strip .bar { height: 4px; border-radius: 2px; background: var(--line); }
@@ -881,3 +882,12 @@ label.vocab-item input { grid-area: chk; width: 22px; height: 22px; accent-color
 .tts-wait-bar.indeterminate .tts-wait-fill { width: 35%; animation: tts-wait-slide 1.2s ease-in-out infinite; }
 @keyframes tts-wait-slide { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
 @media (prefers-reduced-motion: reduce) { .tts-wait-bar.indeterminate .tts-wait-fill { animation: none; width: 100%; opacity: .5; } }
+
+/* 암송 콘텐츠 자동 생성(SRS-CNT-020) */
+.auto-form { display: flex; flex-direction: column; gap: 12px; margin-top: 8px; }
+.auto-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.auto-fields .label { font-size: 12px; }
+.auto-preview { max-height: 38vh; overflow: auto; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
+.auto-list { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
+.auto-list li strong { display: block; font-size: 14px; }
+.auto-finish { text-align: left; width: 100%; }

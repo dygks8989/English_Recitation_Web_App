@@ -1742,8 +1742,10 @@ try {
   if (rv.length !== reviewed.length * 2 || !rv.every((r) => r.content_id === null && r.method === 'write_recite' && r.score === 100)) fail('STA-001: 복습 이력 ' + JSON.stringify(rv.map((r) => [r.method, r.score])));
   // 바로 학습(취약 문장 1개): 첫 시도 정답 → 숙련도 +1
   const weakBox = page.locator('#rv-weak').locator('xpath=../..');
-  const target = await weakBox.locator('.review-sentence').first().textContent();
-  await weakBox.getByRole('button', { name: '바로 학습' }).first().click();
+  // 같은 항목에서 문장과 버튼을 함께 고른다(목록 순서가 바뀌어도 어긋나지 않게).
+  const weakItem = weakBox.locator('.review-item', { has: page.getByRole('button', { name: '바로 학습' }) }).first();
+  const target = await weakItem.locator('.review-sentence').first().textContent();
+  await weakItem.getByRole('button', { name: '바로 학습' }).click();
   await page.getByText('문장 1 / 1').waitFor();
   await page.locator('#eval-write').fill(target);
   await page.getByRole('button', { name: '제출' }).click();
@@ -2506,6 +2508,104 @@ try {
   await page.goto(base + '#/review');
   await page.locator('#rv-pkg').locator('xpath=..').getByRole('link').first().waitFor();
   await page.goto(base + '#/');
+
+  // ---------- 암송 콘텐츠 자동 생성(SRS-CNT-020)·해석·숨김 회차·자동 듣기·넘어가기(CNT-009)·묶음 녹음 시간(SPK-002) ----------
+  {
+    const P = (n, w) => Array.from({ length: n }, (_, i) => `Line ${i + 1} of this part has ${'many words '.repeat(w)}inside.`).join(' ');
+    const autoText = ['Chapter 1: Grace', '', P(3, 8), '', P(2, 6), '', 'Short one.', '', 'Chapter 2: Faith', '', ...Array.from({ length: 12 }, () => [P(4, 10), '']).flat()].join('\n');
+    await page.goto(base + '#/register');
+    await page.locator('#reg-text').fill(autoText);
+    await page.locator('#reg-title').fill('Auto build');
+    const cr = page.locator('#rp-text label.toggle input');
+    if (await cr.count() && !(await cr.isChecked())) await cr.check();
+    await page.getByRole('button', { name: '등록', exact: true }).click();
+    await page.locator('.reader .s').first().waitFor();
+    const autoPkg = await page.evaluate(async () => {
+      const d = await import('/src/data/index.js');
+      const docs = await d.getAll(d.STORES.documents);
+      const doc = docs.find((x) => x.title === 'Auto build');
+      return (await d.getAll(d.STORES.packages)).find((x) => x.document_id === doc.id).id;
+    });
+    await page.goto(base + `#/pkg/${autoPkg}/edit`);
+    await page.getByRole('button', { name: '새 콘텐츠' }).click();
+    await page.getByRole('button', { name: /자동 생성/ }).click();
+    const prev = page.locator('.auto-preview');
+    await prev.getByText(/^콘텐츠 3개/).waitFor();
+    const prevItems = await prev.locator('li').allInnerTexts();
+    if (!/^Chapter 1 Grace[\s\S]*묶음 2개 · 16단계/.test(prevItems[0]) || !/^Chapter 2 Faith \(1\/2\)[\s\S]*묶음 6개 · 40단계/.test(prevItems[1]) || !/^Chapter 2 Faith \(2\/2\)/.test(prevItems[2])) fail('CNT-020: 미리 보기 ' + JSON.stringify(prevItems));
+    const bigIn = page.locator('.auto-fields input').first();
+    await bigIn.fill('1500'); await bigIn.press('Tab');
+    await prev.getByText(/^콘텐츠 2개/).waitFor();
+    await bigIn.fill('1000'); await bigIn.press('Tab');
+    await prev.getByText(/^콘텐츠 3개/).waitFor();
+    await page.screenshot({ path: `${OUT}/79-auto-build.png` });
+    await page.getByRole('button', { name: '만들기' }).click();
+    await page.getByText('암송 콘텐츠 3개를 만들었습니다.').waitFor();
+    const names = await page.locator('.content-card .content-name').allInnerTexts();
+    if (names.join('|') !== 'Chapter 1 Grace|Chapter 2 Faith (1/2)|Chapter 2 Faith (2/2)') fail('CNT-020: 목록 순서 ' + names.join('|'));
+    const autoC = await page.evaluate(async (pk) => {
+      const d = await import('/src/data/index.js');
+      const L = await import('/src/learning/index.js');
+      const cs = (await d.getAll(d.STORES.contents)).filter((c) => c.package_id === pk).sort((a, b) => a.auto.index - b.auto.index);
+      return Promise.all(cs.map(async (c) => { const comp = await L.loadComposition(c.id); return { id: c.id, status: c.status, auto: c.auto, steps: comp.steps.map((x) => ({ id: x.id, type: x.step_type, ids: x.sentence_ids })) }; }));
+    }, autoPkg);
+    if (autoC.length !== 3 || autoC.some((c) => c.status !== 'done') || autoC.map((c) => c.steps.length).join() !== '16,40,40') fail('CNT-020: 저장 ' + JSON.stringify(autoC.map((c) => [c.status, c.steps.length])));
+    await page.goto(base + `#/pkg/${autoPkg}/learn`);
+    await page.getByText('Chapter 2 Faith (2/2)').waitFor();
+    // 2단계: 문장마다 원문·해석을 보며 듣기 → 따라 읽기 → 원문 숨기고 따라 읽기
+    // 재생 순서를 세려고 가짜 브라우저 음성으로 바꾼다(앞 시험에서 기기 내 음성을 골랐을 수 있다).
+    const prevVoice = await page.evaluate(() => import('/src/data/index.js').then(async (d) => { const v = [d.getSetting('voice.provider'), d.getSetting('voice.voiceName')]; await d.setSetting('voice.provider', 'webspeech'); await d.setSetting('voice.voiceName', ''); return v; }));
+    await page.evaluate(() => { window.__spoken = []; window.__ttsDelay = 500; });
+    await page.goto(base + `#/study/${autoC[0].id}/2`);
+    await page.locator('.study-text .s-tr .s-tr-text', { hasText: '[번역] Line 1 of this part' }).waitFor({ timeout: 8000 });
+    await page.screenshot({ path: `${OUT}/80-auto-follow.png` });
+    await page.getByText('이번에는 원문 없이 들어요').waitFor({ timeout: 8000 });
+    if (await page.locator('.study-text').getByText('Line 1 of this part').count()) fail('CNT-009: 숨김 회차에 원문 노출');
+    await page.screenshot({ path: `${OUT}/81-auto-hidden.png` });
+    const first = await page.evaluate(() => window.__spoken.filter((x) => x.startsWith('Line 1 of')).length);
+    if (first !== 3) fail('CNT-009: 먼저 듣기 + 따라 읽기 2회 = 3회 재생이어야 함: ' + first);
+    await page.evaluate(() => { window.__ttsDelay = 30; window.__spoken = []; });
+    // 7단계: 묶음 1 문장 듣고 쓰기 — 자동 1회 재생, 미달이면 넘어가기
+    await page.goto(base + `#/study/${autoC[0].id}/7`);
+    await page.getByRole('heading', { name: /^7단계 · 묶음 1 · 문장 듣고 쓰기/ }).waitFor();
+    await page.waitForFunction(() => window.__spoken.some((x) => x.startsWith('Line 1 of')), null, { timeout: 4000 }).catch(() => fail('CNT-009: 자동 1회 재생 안 됨'));
+    if (!(await page.getByRole('button', { name: '음성 1회 사용함' }).isDisabled())) fail('CNT-009: 자동 재생 후 1회 듣기 사용 표시 없음');
+    await page.locator('#eval-write').fill('nothing here');
+    await page.getByRole('button', { name: '제출' }).click();
+    await page.getByRole('button', { name: '넘어가기 ›' }).click();
+    await page.locator('.eval-cue').getByText(/^문장 2/).waitFor();
+    // 마지막 묶음 콘텐츠의 마지막 단계(전체 듣고 말하기)를 마치면 전체 평가로 안내, 묶음 녹음 시간 연장
+    const last = autoC[2];
+    const lastIds = last.steps.at(-1).ids;
+    await page.evaluate(async ([c, steps]) => {
+      const L = await import('/src/learning/index.js');
+      await L.saveProgress(c, { step_id: steps.at(-1), step_index: steps.length - 1, unit_index: 0, done_step_ids: steps.slice(0, -1), round: 1 });
+    }, [last.id, last.steps.map((x) => x.id)]);
+    const sttAll = await page.evaluate(async ([pk, ids]) => {
+      const D = await import('/src/document/index.js');
+      const ctx = await D.loadPackageText(pk);
+      return ids.map((id) => ctx.byId.get(id).text).join(' ');
+    }, [autoPkg, lastIds]);
+    await page.goto(base + `#/study/${last.id}/40`);
+    await page.getByRole('heading', { name: /^40단계 · 전체 듣고 말하기/ }).waitFor();
+    const words = sttAll.split(/\s+/).length;
+    const expectMax = Math.min(900, Math.floor(Math.round(words / 2.2 * 1.5 * 1000) / 1000));
+    const mm = `${Math.floor(expectMax / 60)}:${String(expectMax % 60).padStart(2, '0')}`;
+    await page.getByText(mm, { exact: false }).first().waitFor({ timeout: 3000 }).catch(() => fail(`SPK-002: 묶음 녹음 시간 ${mm} 표시 없음`));
+    await page.evaluate((txt) => { window.__sttText = txt; }, sttAll);
+    await page.getByRole('button', { name: '녹음 시작' }).click();
+    await page.locator('.rec-time').waitFor();
+    await page.waitForTimeout(800);
+    await page.getByRole('button', { name: '녹음 종료 후 제출' }).click();
+    await page.getByText(/통과\(기준 80%\)/).waitFor({ timeout: 8000 });
+    await page.getByRole('button', { name: '단계 완료 ›', exact: true }).click();
+    await page.getByText('모든 묶음을 마쳤어요').waitFor();
+    if ((await page.getByRole('link', { name: '전체 평가하러 가기' }).getAttribute('href')) !== `#/pkg/${autoPkg}/learn/eval`) fail('CNT-020 ⑤: 평가 안내 링크');
+    const wide = await page.evaluate(() => document.scrollingElement.scrollWidth - innerWidth);
+    if (wide > 1) fail(`학습 화면 가로 넘침 ${wide}px(단계 줄 완료 표시)`);
+    await page.screenshot({ path: `${OUT}/82-auto-finish.png` });
+    await page.evaluate(([p, n]) => import('/src/data/index.js').then(async (d) => { await d.setSetting('voice.provider', p); await d.setSetting('voice.voiceName', n); }), prevVoice);
+  }
 
   // ---------- S8 접근성·사용성 점검(USA-003/004/007, 외부 도구 없음) ----------
   // 화면마다: 이름 없는 조작 요소, 모바일 터치 대상 48×48px 미만(USA-004 ①), 글자 대비 4.5:1(큰 글자 3:1) 미만(USA-007 ④), 중복 id, lang.

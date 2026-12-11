@@ -5,6 +5,7 @@
  */
 import { h } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
+import { renderTicket } from '../../core/router.js';
 import { loadPackageText } from '../../document/index.js';
 import { listContents, loadComposition, loadWeakSpots } from '../../learning/index.js';
 import { appBar } from '../components/shell.js';
@@ -33,6 +34,8 @@ let lastTab = 'recitation';
  */
 export async function renderLearnList(main, packageId, initialTab) {
   if (TABS.includes(initialTab)) lastTab = initialTab;
+  // 여러 번 읽은 뒤 그리므로, 그 사이 다른 화면으로 갔으면 그리지 않는다(늦게 끝난 목록이 학습 화면을 덮지 않게).
+  const alive = renderTicket();
   const ctx = await loadPackageText(packageId);
   if (!ctx) { main.replaceChildren(appBar({ title: t('viewer.notFound'), back: '#/' })); return; }
   const done = (await listContents(packageId)).filter((x) => x.content.status === 'done');
@@ -42,6 +45,7 @@ export async function renderLearnList(main, packageId, initialTab) {
   const weak = new Map();
   for (const x of done) if (x.content.content_type === 'recitation') weak.set(x.content.id, (await loadWeakSpots(x.content.id).catch(() => [])).length);
   const extra = await loadPackageTabs(packageId, ctx);
+  if (!alive()) return;
   const byType = (type) => done.filter((x) => x.content.content_type === type)
     .sort((a, b) => (b.content.progress?.updated_at || '').localeCompare(a.content.progress?.updated_at || '') || b.content.updated_at.localeCompare(a.content.updated_at));
 

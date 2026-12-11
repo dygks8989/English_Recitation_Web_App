@@ -37,6 +37,10 @@ export function stepSummary(step, order) {
   if (s.showText && !type.showText) parts.push(t('step.shown'));
   if (s.record && type.fields.includes('record')) parts.push(t('step.record'));
   if (s.unit === 'bundle' && step.sentence_ids.length > 1) parts.push(t('step.bundle'));
+  if (type.fields.includes('unitRepeat') && (s.unitRepeat > 1 || s.listenFirst)) parts.push(t('step.unitRepeat', { n: s.unitRepeat + (type.wait && s.listenFirst ? 1 : 0) }) + (s.hideLast ? t('step.lastHidden') : ''));
+  if (s.translate && type.fields.includes('translate')) parts.push(t('step.translate'));
   if (type.evaluate) parts.push(t('step.pass', { n: s.passRate }));
+  if (type.evaluate && s.hints.autoPlay) parts.push(t('step.autoPlay'));
+  if (type.evaluate && s.allowSkip) parts.push(t('step.skip'));
   return parts.join(' · ');
 }

@@ -16,7 +16,7 @@ import { t } from '../../core/i18n.js';
 import { getSetting, saveFile, opfsAvailable, log } from '../../data/index.js';
 import { getTTSProvider, getSTTProvider, createRecorder, createTimerRecorder, liveSttBlocksRecording } from '../../audio/index.js';
 import { pronCard, runPron } from '../components/pronResult.js';
-import { EvalSession } from '../../learning/index.js';
+import { EvalSession, recordLimitMs, countWords } from '../../learning/index.js';
 import { icon } from '../components/icons.js';
 import { toast } from '../components/feedback.js';
 import { blankSentence } from '../components/blankSentence.js';
@@ -149,7 +149,9 @@ export function mountEval(p) {
   let pronView = null;
   /** @type {Promise<any>[]} 진행 중인 발음 평가(단계 완료 전에 기다린다) */
   const pronPending = [];
-  const maxMs = Math.round(Number(getSetting('learning.maxRecordSec')) * 1000);
+  const baseMaxMs = Math.round(Number(getSetting('learning.maxRecordSec')) * 1000);
+  /** 이번 단위의 최대 녹음 시간: 묶음 암송은 단어 수로 예상한 길이까지 늘린다(SRS-SPK-002). */
+  const unitMaxMs = () => recordLimitMs(session.targets.reduce((n, x) => n + countWords(x.text), 0), session.targets.length, baseMaxMs);
 
   const stt = () => getSTTProvider(getSetting('learning.sttProvider'));
 
@@ -242,7 +244,7 @@ export function mountEval(p) {
     paint();
     try {
       await activeRec.start({
-        maxMs,
+        maxMs: unitMaxMs(),
         silenceMs: getSetting('learning.silenceStop') ? Number(getSetting('learning.silenceSec')) * 1000 : null,
         onTick: ({ elapsedMs, db }) => { elapsed = elapsedMs; level = db; paintMeter(); },
         onAutoStop: (why) => { toast(t(why === 'max' ? 'eval.autoStopMax' : 'eval.autoStopSilence')); stopRecording(); },
@@ -353,12 +355,13 @@ export function mountEval(p) {
     host.querySelector('.eval-result')?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
   }
 
-  async function goNext() {
+  /** @param {boolean} [skip] 미달 단위 넘어가기(allowSkip) */
+  async function goNext(skip = false) {
     p.onActivity();
     listenUsed = false;
     peeking = false;
     pronView = null;
-    const done = session.next();
+    const done = skip === true ? session.skip() : session.next();
     p.onUnit(session.state.unit);
     if (done) {
       // 진행 중인 발음 평가 결과가 시도와 함께 저장되도록 기다린다(최대 35초).
@@ -429,7 +432,7 @@ export function mountEval(p) {
   const timeEl = h('div', { class: 'rec-time' });
   const levelEl = h('div', { class: 'small muted' });
   function paintMeter() {
-    timeEl.replaceChildren(mmss(elapsed), h('span', null, ' / ', mmss(maxMs)));
+    timeEl.replaceChildren(mmss(elapsed), h('span', null, ' / ', mmss(unitMaxMs())));
     const bars = 16;
     const on = level == null ? 0 : Math.round(Math.max(0, Math.min(1, (level + 60) / 50)) * bars);
     if (meterEl.childElementCount !== bars) meterEl.replaceChildren(...Array.from({ length: bars }, () => h('span')));
@@ -455,7 +458,7 @@ export function mountEval(p) {
       }));
     } else body = h('p', { class: 'muted', style: 'margin: 0' }, t(kind === 'speak' ? 'eval.speakPrompt' : 'eval.writePrompt'));
     // 편집에서 정한 단서만 준다: 음성 1회 듣기(hints.listenOnce), 원문 보기(showText = 원문 보기 허용).
-    const listenOnce = settings.hints.listenOnce;
+    const listenOnce = settings.hints.listenOnce || settings.hints.autoPlay;
     return h('section', { class: 'study-text eval-cue', 'aria-label': t('study.text') },
       h('div', { class: 'small muted' }, range, ' · ', st.practice ? t('eval.practiceMode') : t(kind === 'speak' ? 'eval.speakHint' : 'eval.writeHint')),
       body,
@@ -528,7 +531,7 @@ export function mountEval(p) {
     const recording = rec === 'recording';
     if (recording) paintMeter();
     return h('section', { class: 'rec-panel', 'aria-label': t('eval.recState') },
-      recording ? [timeEl, meterEl, levelEl] : h('p', { class: 'muted', style: 'margin: 0; text-align: center' }, t('eval.recReady', { max: mmss(maxMs) })),
+      recording ? [timeEl, meterEl, levelEl] : h('p', { class: 'muted', style: 'margin: 0; text-align: center' }, t('eval.recReady', { max: mmss(unitMaxMs()) })),
       h('div', { class: 'rec-buttons' },
         recording ? h('button', { class: 'btn ghost', onClick: rerecord }, icon('replay', 20), t('eval.rerecord')) : h('span'),
         h('button', {
@@ -558,7 +561,8 @@ export function mountEval(p) {
       actions.push(h('button', { class: 'btn primary', onClick: () => { p.onActivity(); session.endPractice(); paint(); } }, t('eval.endPractice')));
     } else {
       if (!perfect) actions.push(h('button', { class: 'btn', onClick: () => { p.onActivity(); session.practiceErrors({ blanks: practiceBlanks }); paint(); } }, t('eval.practice')));
-      if (passed) actions.push(h('button', { class: 'btn primary', onClick: goNext }, t(session.state.unit + 1 < session.state.units || st.repeats === 0 || st.repeat + 1 < st.repeats ? 'eval.next' : 'eval.finishStep'), ' ›'));
+      if (session.canSkip) actions.push(h('button', { class: 'btn', onClick: () => goNext(true) }, t('eval.skip'), ' ›'));
+      if (passed) actions.push(h('button', { class: 'btn primary', onClick: () => goNext() }, t(session.state.unit + 1 < session.state.units || st.repeats === 0 || st.repeat + 1 < st.repeats ? 'eval.next' : 'eval.finishStep'), ' ›'));
       else actions.push(h('button', { class: 'btn primary', onClick: () => { p.onActivity(); session.retry(); paint(); } }, t(kind === 'speak' ? 'eval.recordAgain' : 'eval.writeAgain')));
     }
     return h('div', { class: 'eval-result' },
@@ -604,11 +608,26 @@ export function mountEval(p) {
             h('strong', { class: passed ? 'ok-ink' : '' }, t(passed ? 'eval.passed' : 'eval.failed', { pass }))))),
       h('div', { class: 'eval-actions' }, h('div', { class: 'row', style: 'gap: 8px' },
         h('button', { class: 'btn' + (passed ? '' : ' primary'), onClick: () => { p.onActivity(); session.retry(); paint(); blankViews[0]?.focus(0); } }, t('blank.again')),
-        passed ? h('button', { class: 'btn primary', onClick: goNext }, t(last ? 'eval.finishStep' : 'eval.next'), ' ›') : null)));
+        passed ? h('button', { class: 'btn primary', onClick: () => goNext() }, t(last ? 'eval.finishStep' : 'eval.next'), ' ›') : null,
+        session.canSkip ? h('button', { class: 'btn', onClick: () => goNext(true) }, t('eval.skip'), ' ›') : null)));
+  }
+
+  /** 단위가 시작되면 음성을 자동으로 1회 들려준다(hints.autoPlay, 다시 쓰기·연습에서는 다시 틀지 않음). */
+  let autoPlayedKey = '';
+  function maybeAutoPlay() {
+    const st = session.state;
+    if (!settings.hints.autoPlay || st.phase !== 'input' || st.practice) return;
+    const key = `${st.unit}:${st.repeat}`;
+    if (key === autoPlayedKey) return;
+    autoPlayedKey = key;
+    listenUsed = true;
+    playCount++;
+    speakTexts(session.targets.map((x) => x.text));
   }
 
   function paint() {
     if (disposed) return;
+    maybeAutoPlay();
     const st = session.state;
     const parts = [cueBox()];
     if (st.phase === 'input') { if (kind !== 'blank') parts.push(kind === 'write' ? writeInput() : speakInput()); }

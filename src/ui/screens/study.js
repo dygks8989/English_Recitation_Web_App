@@ -4,6 +4,9 @@
  * - 원문 숨김 단계는 원문 텍스트를 DOM에 넣지 않는다. "원문 보기"는 현재 문장만 잠깐 보이고 횟수를 기록한다(SRS-LRN-003).
  * - 진행 위치(단계·문장)는 자동 저장되어 다음 진입 시 "이어하기"로 재개한다(SRS-LRN-008/010).
  * - 평가형 단계(⑥⑦⑧⑨)는 studyEval.js의 mountEval이 맡고, 완료 시 시도(attempt)를 이력과 함께 저장한다.
+ * - 단위 반복의 숨김 회차(runner.state.hidden)는 원문 숨김 단계처럼 그린다. 해석 표시(settings.translate)는
+ *   번역 어댑터로 단계 문장을 한 번 번역해 두고 원문이 보이는 동안 문장 아래에 보인다(SRS-CNT-009).
+ * - 자동 생성 콘텐츠(content.auto)의 마지막 묶음을 마치면 패키지 평가로 안내한다(SRS-CNT-020).
  * 경로: #/study/:id/:from — from = resume | restart | 단계 번호(1부터)
  * 키보드: Space 재생/일시정지, ←/→ 이전·다음 문장, R 다시 듣기(평가형 단계의 키는 studyEval.js).
  */
@@ -13,6 +16,7 @@ import { navigate } from '../../core/router.js';
 import { AutoSaver, getSetting, saveFile, opfsAvailable, now, applyRecordingRetention } from '../../data/index.js';
 import { getTTSProvider, createRecorder } from '../../audio/index.js';
 import { loadPackageText } from '../../document/index.js';
+import { getTranslator, TRANSLATE_MAX_TEXTS } from '../../words/index.js';
 import {
   loadComposition, getStepType, StepRunner, ActivityClock, buildHistoryRecords, addHistory, saveProgress, stepBlanksFor, blankItemId,
 } from '../../learning/index.js';
@@ -82,6 +86,36 @@ export async function renderStudy(main, contentId, from) {
     return ev === 'speak' && writeFallback.has(s.id) ? 'write' : ev;
   };
   const evalHost = h('div', { class: 'eval' });
+
+  // ---------- 해석 표시(번역은 단계마다 한 번, 문장 ID별로 기억) ----------
+  /** @type {Map<string, string>} */
+  const trText = new Map();
+  let trProvider = '';
+  let trFailed = false;
+  let trBusy = false;
+  async function ensureTranslations(s) {
+    if (!s.settings.translate || trFailed || trBusy) return;
+    const todo = stepSentences(s).filter((x) => !trText.has(x.id));
+    if (!todo.length) return;
+    trBusy = true;
+    try {
+      for (let i = 0; i < todo.length; i += TRANSLATE_MAX_TEXTS) {
+        const part = todo.slice(i, i + TRANSLATE_MAX_TEXTS);
+        const r = await getTranslator().translateDetailed(part.map((x) => x.text)).catch(() => ({ texts: null, error: 'unavailable' }));
+        if (!r.texts) { trFailed = true; toast(t(r.error === 'quota' ? 'translate.quota' : 'translate.unavailable'), 5000); break; }
+        trProvider = r.provider;
+        part.forEach((x, k) => trText.set(x.id, r.texts[k] || ''));
+        paint();
+      }
+    } finally { trBusy = false; paint(); }
+  }
+  /** 문장 아래 해석(원문이 보일 때만). */
+  function trNote(x) {
+    const text = trText.get(x.id);
+    if (text == null) return trBusy ? h('span', { class: 's-tr', lang: 'ko' }, h('span', { class: 's-tr-text muted' }, t('study.translating'))) : null;
+    return h('span', { class: 's-tr', lang: 'ko', role: 'note' }, h('span', { class: 's-tr-text' }, text), ' ',
+      trProvider ? h('span', { class: 's-tr-src' }, t(`translate.provider.${trProvider}`)) : null);
+  }
 
   // ---------- 재생기·녹음기 ----------
   const recorder = createRecorder();
@@ -172,6 +206,7 @@ export async function renderStudy(main, contentId, from) {
     } else if (type.runnable && stepSentences(s).length) {
       // 녹음 여부는 학습 화면의 토글(recordOn)이 정하므로 실행기에는 항상 녹음 시도로 넘긴다.
       runner.load({ ...s, settings: { ...s.settings, record: true } }, stepSentences(s), unit);
+      ensureTranslations(s);
       if (autoStart) runner.start();
     } else {
       runner.load({ ...s, step_type: 'see_listen' }, [], 0);
@@ -222,7 +257,13 @@ export async function renderStudy(main, contentId, from) {
 
   /** 단계 완료 안내. */
   function doneBox(last) {
+    // 자동 생성 콘텐츠의 마지막 묶음을 다 마치면 전체 평가로 안내(SRS-CNT-020)
+    const auto = content.auto;
+    const finish = last && auto && auto.index === auto.total - 1 && steps.every((x) => doneIds.has(x.id));
     return h('div', { class: 'done-box' },
+      finish ? h('div', { class: 'note auto-finish' },
+        h('strong', null, t('auto.finishTitle')), h('p', { style: 'margin: 4px 0 8px' }, t('auto.finishBody')),
+        h('a', { class: 'btn primary', href: `#/pkg/${ctx.pkg.id}/learn/eval` }, t('auto.toEval'))) : null,
       h('strong', null, last ? t('study.allDone') : t('study.stepDone')),
       h('span', { class: 'small muted' }, last ? t('study.allDoneBody') : getSetting('learning.autoNextStep') ? t('study.autoNext') : ''),
       h('div', { class: 'row', style: 'gap: 8px; flex-wrap: wrap; justify-content: center' },
@@ -270,22 +311,26 @@ export async function renderStudy(main, contentId, from) {
       ? t('study.sentencePos', { m: pos, total: m }) + (st.repeats !== 1 ? ' · ' + (st.repeats === 0 ? t('study.repeatInf', { r: st.repeat + 1 }) : t('study.repeatPos', { r: Math.min(st.repeat + 1, st.repeats), total: st.repeats })) : '')
       : '';
 
-    // 원문
-    const show = s.settings.showText;
+    // 원문(단위 반복의 숨김 회차는 숨김 단계처럼)
+    const show = s.settings.showText && !st.hidden;
     if (!runnable) {
       textBox.replaceChildren(h('div', { class: 'note' },
         h('strong', null, type.runnable ? t('study.noSentence') : t('study.soonTitle', { name: t(`step.${s.step_type}`) })),
         h('p', { style: 'margin: 6px 0 0' }, type.runnable ? t('study.noSentenceBody') : t('study.soonBody'))));
     } else if (show) {
+      // 해석: 문장별 단위면 지금 문장만, 묶음이면 모든 문장 아래
+      const trOn = s.settings.translate && !trFailed;
+      const trAt = (i) => trOn && (s.settings.unit === 'bundle' || i === st.sentence);
       textBox.replaceChildren(h('p', { class: 'study-sentences', lang: 'en' }, sents.flatMap((x, i) => [
-        h('span', { class: 's' + (i === st.sentence && st.phase !== 'done' && st.phase !== 'idle' ? ' now' : '') }, x.text), ' '])));
+        h('span', { class: 's' + (i === st.sentence && st.phase !== 'done' && st.phase !== 'idle' ? ' now' : '') }, x.text), ' ',
+        trAt(i) ? trNote(x) : null])));
     } else {
       // 숨김: 현재 문장 외 텍스트는 DOM에 넣지 않는다.
       const cur = sents[st.sentence];
       textBox.replaceChildren(
         h('div', { class: 'hidden-text' },
           peeking && cur ? h('p', { class: 'study-sentences', lang: 'en' }, h('span', { class: 's now' }, cur.text))
-            : h('p', { class: 'muted' }, t('study.hidden', { n: st.sentence + 1 })),
+            : h('p', { class: 'muted' }, t(st.hidden ? 'study.hiddenPass' : 'study.hidden', { n: st.sentence + 1 })),
           h('button', { class: 'btn', 'aria-pressed': String(peeking), onClick: () => {
             userInput();
             peeking = !peeking;

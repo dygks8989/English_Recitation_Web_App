@@ -208,7 +208,7 @@ export async function renderEditor(main, contentId) {
     const f = type.fields;
     const num = (id, label, value, attrs, set) => h('div', { class: 'field' }, h('label', { for: id }, label),
       h('input', { id, class: 'input', type: 'number', value, ...attrs, onChange: (e) => { set(Number(e.target.value)); update(); e.target.value = String(get(id)); renderSummary(); } }));
-    const get = (id) => ({ 'c-rate': s.settings.rate, 'c-gap': s.settings.gapMs, 'c-wait': s.settings.waitFactor, 'c-pass': s.settings.passRate, 'c-blank': s.settings.blanks.count, 'c-ratio': s.settings.blanks.ratio, 'c-span': s.settings.blanks.spanLen, 'c-rep': s.settings.repeat })[id];
+    const get = (id) => ({ 'c-rate': s.settings.rate, 'c-gap': s.settings.gapMs, 'c-wait': s.settings.waitFactor, 'c-pass': s.settings.passRate, 'c-blank': s.settings.blanks.count, 'c-ratio': s.settings.blanks.ratio, 'c-span': s.settings.blanks.spanLen, 'c-rep': s.settings.repeat, 'c-urep': s.settings.unitRepeat })[id];
     const check = (label, value, set) => h('label', { class: 'toggle' }, label, h('input', { type: 'checkbox', checked: value, onChange: (e) => { set(e.target.checked); update(); renderSummary(); } }));
     const repInf = h('input', { type: 'checkbox', checked: st.repeat === 0 });
     const repNum = h('input', { id: 'c-rep', class: 'input', type: 'number', min: 1, max: 99, value: st.repeat || 1, disabled: st.repeat === 0,
@@ -278,7 +278,14 @@ export async function renderEditor(main, contentId) {
       f.includes('showText') && h('div', { class: 'wide' }, check(t(type.evaluate ? 'cond.allowPeek' : 'cond.showText'), st.showText, (v) => { s.settings.showText = v; })),
       f.includes('record') && h('div', { class: 'wide' }, check(t('cond.record'), st.record, (v) => { s.settings.record = v; })),
       f.includes('hints') && h('div', { class: 'wide' }, check(t('cond.hintFirst'), st.hints.firstWord, (v) => { s.settings.hints.firstWord = v; })),
-      f.includes('hints') && h('div', { class: 'wide' }, check(t('cond.hintListen'), st.hints.listenOnce, (v) => { s.settings.hints.listenOnce = v; })));
+      f.includes('hints') && h('div', { class: 'wide' }, check(t('cond.hintListen'), st.hints.listenOnce, (v) => { s.settings.hints.listenOnce = v; })),
+      f.includes('hints') && h('div', { class: 'wide' }, check(t('cond.autoPlay'), st.hints.autoPlay, (v) => { s.settings.hints.autoPlay = v; })),
+      f.includes('allowSkip') && h('div', { class: 'wide' }, check(t('cond.allowSkip'), st.allowSkip, (v) => { s.settings.allowSkip = v; })),
+      // 단위 반복·먼저 듣기·마지막 회차 숨김·해석(SRS-CNT-009, 자동 생성 단계가 쓰는 조건)
+      f.includes('unitRepeat') && num('c-urep', t('cond.unitRepeat'), st.unitRepeat, { min: 1, max: 5 }, (v) => { s.settings.unitRepeat = v; }),
+      f.includes('listenFirst') && h('div', { class: 'wide' }, check(t('cond.listenFirst'), st.listenFirst, (v) => { s.settings.listenFirst = v; })),
+      f.includes('hideLast') && h('div', { class: 'wide' }, check(t('cond.hideLast'), st.hideLast, (v) => { s.settings.hideLast = v; })),
+      f.includes('translate') && h('div', { class: 'wide' }, check(t('cond.translate'), st.translate, (v) => { s.settings.translate = v; })));
 
     let untrack = () => {};
     const close = () => { if (!scrim.isConnected) return; untrack(); scrim.remove(); document.removeEventListener('keydown', onKey); renderSteps(s.id); if (!list.contains(document.activeElement)) /** @type {any} */ (prevFocus)?.focus?.(); };

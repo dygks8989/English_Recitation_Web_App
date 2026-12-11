@@ -7,6 +7,7 @@
  * 2. 단위마다 입력(쓰기 입력 또는 STT 결과)을 제출하면 원문과 비교해 일치율을 낸다.
  *    일치율 ≥ 통과 기준(passRate)이면 통과 → next()로 다음 단위(마지막이면 다음 회차, 반복 충족 시 완료).
  *    미달이면 retry()로 같은 단위를 다시 한다. 단계 완료 조건 = 반복 횟수 충족 + 모든 단위 통과(SRS-LRN-007).
+ *    조건 allowSkip이면 미달 단위도 skip()으로 넘어갈 수 있다(시도는 미통과로 남는다).
  * 3. "틀린 부분 다시"(practice): 직전 결과에서 오류가 있는 문장만 다시 출제한다. 빈칸 옵션이면 오류 단어를
  *    빈칸으로 바꾼 문장을 단서로 보여 준다. 연습은 오류가 없어지거나 사용자가 끝낼 때까지 반복하며,
  *    통과 판정에는 쓰지 않는다(끝나면 단위 입력으로 돌아간다).
@@ -22,6 +23,22 @@
 import { compareTexts, errorSentences, blankedSentence, diffJson } from './compare.js';
 import { gradeBlanks } from './blanks.js';
 import { newId, now } from '../data/index.js';
+
+/** 묶음 암송의 최대 녹음 시간 상한(SRS-SPK-002). */
+export const RECORD_LIMIT_MAX_MS = 900000;
+
+/**
+ * 단위의 최대 녹음 시간(SRS-SPK-002): 기본은 설정값, 여러 문장(묶음) 암송은 단어 수로 예상한 길이
+ * (단어 수 ÷ 2.2 단어/초 × 1.5)가 더 길면 그 길이까지(최대 900초).
+ * @param {number} words 대상 단어 수
+ * @param {number} sentences 대상 문장 수
+ * @param {number} baseMs 설정의 최대 녹음 시간
+ */
+export function recordLimitMs(words, sentences, baseMs) {
+  if (sentences < 2) return baseMs;
+  const est = Math.round((words / 2.2) * 1.5 * 1000);
+  return Math.max(baseMs, Math.min(RECORD_LIMIT_MAX_MS, est));
+}
 
 export class EvalSession {
   /**
@@ -153,6 +170,25 @@ export class EvalSession {
    */
   next() {
     if (!this.state.passed || this.state.practice) return false;
+    return this.forward();
+  }
+
+  /** 미달 단위를 넘어갈 수 있는지(조건 allowSkip, SRS-CNT-009·LRN-007). */
+  get canSkip() {
+    return !!this.settings.allowSkip && this.state.phase === 'result' && !this.state.passed && !this.state.practice;
+  }
+
+  /**
+   * 미달 단위 넘어가기(미통과 시도는 그대로 기록된다).
+   * @returns {boolean} 단계가 끝났으면 true
+   */
+  skip() {
+    if (!this.canSkip) return false;
+    return this.forward();
+  }
+
+  /** 다음 단위·회차로(마지막이면 완료). */
+  forward() {
     const { unit, units, repeat, repeats } = this.state;
     if (unit + 1 < units) { this.set({ unit: unit + 1, phase: 'input', last: null, passed: false }); return false; }
     if (repeats === 0 || repeat + 1 < repeats) { this.set({ unit: 0, repeat: repeat + 1, phase: 'input', last: null, passed: false }); return false; }

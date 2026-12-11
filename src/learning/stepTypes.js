@@ -8,6 +8,14 @@
  * - evaluate: 평가 방식(null | 'speak' | 'write' | 'blank'). 평가형(speak·write·blank)은 EvalSession과 학습 화면 studyEval이 실행한다.
  * - runnable: 학습 실행 가능 여부
  * - fields: 편집 화면에 보이는 조건 항목
+ *
+ * 자동 생성(SRS-CNT-020)이 쓰는 조건(SRS-CNT-009):
+ * - unitRepeat: 듣기·따라 읽기 유형에서 한 단위를 연달아 재생하는 횟수(1~5). repeat(단계 전체 반복)과 다르다.
+ * - hideLast: 단위 재생이 2회 이상이면 마지막 회차는 원문을 숨긴다(보며 듣기 → 안 보고 듣기).
+ * - translate: 원문이 보이는 동안 문장 아래에 해석(번역)을 보인다.
+ * - listenFirst: 따라 읽기 유형에서 대기 없이 한 번 먼저 듣는다(단위 재생 회차에 1회 더해진다).
+ * - allowSkip: 평가형에서 통과 기준 미달이어도 다음 단위로 넘어갈 수 있다(미통과로 기록).
+ * - hints.autoPlay: 평가형에서 단위가 시작되면 음성을 자동으로 1회 들려준다(1회 듣기 단서를 쓴 것으로 친다).
  */
 
 /** 조건 기본값(SRS-CNT-009, 파라미터 P-10/P-11/P-13). repeat 0 = 무한. */
@@ -23,15 +31,21 @@ export const BASE_SETTINGS = Object.freeze({
   showText: true,
   waitFactor: 1.5,
   record: false,
-  hints: { firstWord: false, listenOnce: false },
+  hints: { firstWord: false, listenOnce: false, autoPlay: false },
+  unitRepeat: 1,
+  hideLast: false,
+  translate: false,
+  listenFirst: false,
+  allowSkip: false,
 });
 
-/** 조건 항목 10종. */
-export const SETTING_FIELDS = Object.freeze(['repeat', 'rate', 'gapMs', 'unit', 'passRate', 'blanks', 'showText', 'waitFactor', 'record', 'hints']);
+/** 조건 항목 15종(hints 안의 자동 재생까지 16개 조건, SRS-CNT-009). */
+export const SETTING_FIELDS = Object.freeze(['repeat', 'rate', 'gapMs', 'unit', 'passRate', 'blanks', 'showText', 'waitFactor', 'record', 'hints',
+  'unitRepeat', 'hideLast', 'translate', 'listenFirst', 'allowSkip']);
 
-const LISTEN = ['repeat', 'rate', 'gapMs', 'unit', 'showText'];
-const FOLLOW = ['repeat', 'rate', 'gapMs', 'unit', 'showText', 'waitFactor', 'record'];
-const SPEAK = ['repeat', 'rate', 'unit', 'passRate', 'showText', 'record', 'hints'];
+const LISTEN = ['repeat', 'rate', 'gapMs', 'unit', 'showText', 'unitRepeat', 'hideLast', 'translate'];
+const FOLLOW = ['repeat', 'rate', 'gapMs', 'unit', 'showText', 'waitFactor', 'record', 'unitRepeat', 'hideLast', 'translate', 'listenFirst'];
+const SPEAK = ['repeat', 'rate', 'unit', 'passRate', 'showText', 'record', 'hints', 'allowSkip'];
 
 /**
  * @typedef {{ id: string, no: number, group: 'listen'|'follow'|'recite', showText: boolean, wait: boolean, autoAdvance: boolean,
@@ -47,7 +61,7 @@ export const STEP_TYPES = Object.freeze([
   { id: 'chain_speak', no: 5, group: 'follow', showText: false, wait: true, autoAdvance: true, evaluate: null, runnable: true, fields: FOLLOW, defaults: { showText: false } },
   { id: 'range_recite', no: 6, group: 'recite', showText: false, wait: false, autoAdvance: true, evaluate: 'speak', runnable: true, fields: SPEAK, defaults: { unit: 'bundle', showText: false, record: true } },
   { id: 'first_word', no: 7, group: 'recite', showText: false, wait: false, autoAdvance: true, evaluate: 'speak', runnable: true, fields: SPEAK, defaults: { showText: false, record: true, hints: { firstWord: true, listenOnce: false } } },
-  { id: 'write_recite', no: 8, group: 'recite', showText: false, wait: false, autoAdvance: true, evaluate: 'write', runnable: true, fields: ['repeat', 'rate', 'unit', 'passRate', 'showText', 'hints'], defaults: { showText: false } },
+  { id: 'write_recite', no: 8, group: 'recite', showText: false, wait: false, autoAdvance: true, evaluate: 'write', runnable: true, fields: ['repeat', 'rate', 'unit', 'passRate', 'showText', 'hints', 'allowSkip'], defaults: { showText: false } },
   { id: 'fill_blank', no: 9, group: 'recite', showText: true, wait: false, autoAdvance: true, evaluate: 'blank', runnable: true, fields: ['repeat', 'unit', 'passRate', 'blanks', 'showText'], defaults: {} },
 ]);
 
@@ -108,6 +122,12 @@ export function normalizeSettings(typeId, s = {}) {
     hints: {
       firstWord: typeof s.hints?.firstWord === 'boolean' ? s.hints.firstWord : d.hints.firstWord,
       listenOnce: typeof s.hints?.listenOnce === 'boolean' ? s.hints.listenOnce : d.hints.listenOnce,
+      autoPlay: typeof s.hints?.autoPlay === 'boolean' ? s.hints.autoPlay : d.hints.autoPlay,
     },
+    unitRepeat: Math.round(clamp(s.unitRepeat, 1, 5, d.unitRepeat)),
+    hideLast: typeof s.hideLast === 'boolean' ? s.hideLast : d.hideLast,
+    translate: typeof s.translate === 'boolean' ? s.translate : d.translate,
+    listenFirst: typeof s.listenFirst === 'boolean' ? s.listenFirst : d.listenFirst,
+    allowSkip: typeof s.allowSkip === 'boolean' ? s.allowSkip : d.allowSkip,
   };
 }

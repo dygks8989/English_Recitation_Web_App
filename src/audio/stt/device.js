@@ -159,10 +159,15 @@ export function createDeviceSTT(deps = {}) {
       const model = installed[0];
       if (!model) throw new KeyedError('error.stt.deviceFailed');
       let timer;
-      const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new KeyedError('error.stt.timeout')), timeoutMs); });
+      let fail;
+      const arm = (ms) => { clearTimeout(timer); timer = setTimeout(() => fail(new KeyedError('error.stt.timeout')), ms); };
+      const timeout = new Promise((_, reject) => { fail = reject; });
+      arm(timeoutMs);
       try {
         return await Promise.race([timeout, (async () => {
           const pcm = await decode(blob).catch((e) => { throw Object.assign(new KeyedError('error.stt.deviceFailed'), { cause: `decode: ${e?.message || e}` }); });
+          // 긴 녹음(묶음 암송)은 길이만큼 시간을 더 준다(기준 기기에서 인식은 실시간보다 빠르다).
+          arm(timeoutMs + Math.round((pcm.length / STT_RATE) * 1000));
           // 앞뒤 무음을 자르고 긴 쉼에서 나눠 구간마다 인식한다(앞 무음이 길면 Moonshine이 빈 결과를 낸다).
           const segs = speechSegments(pcm);
           if (!segs.length) return { text: '', confidence: null, note: `device: no speech (${(pcm.length / STT_RATE).toFixed(1)}s)` };

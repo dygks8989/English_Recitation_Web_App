@@ -17,7 +17,7 @@
 - **API 키**(발음 평가·번역용): 사용자가 본인 키 입력 → Web Crypto(non-extractable AES-GCM)로 암호화해 기기에만 저장. 소스·백업·로그에 포함 금지.
 - **사전·번역**: 내장 영한 사전(`vendor/dict/`, CC BY-SA 4.0, 오프라인 기본) + 외부 사전 API(Free Dictionary, 무료·키 없음, 설정에서 끔 가능). 번역은 브라우저 내장 번역기(Chrome Translator API) → Azure AI Translator(F0, 본인 무료 키를 등록했을 때만, 앱 한도 월 200만 자) → MyMemory(무료·키 없음, 하루 5,000자) → 숙어 반영 단어별 직역. 외부 번역은 첫 전송 전 동의, 설정에서 끔. 출처 표시 필수.
 - **기타**: HWPX만 지원, OCR 미적용(이미지 PDF는 안내만), 자동 백업 불가 → 백업 알림 + 1탭 백업.
-- **콘텐츠 모델**: 암송 콘텐츠(단계 유형 9종을 추가 순서대로 진행) / 퀴즈 콘텐츠(문항 7종, 자동 생성·직접 제작). 편집은 초안으로 자동 저장, "저장" 시 완료되고 완료본만 학습 모드에 노출. 진입: "암송 콘텐츠" 버튼 → 학습/편집 모드 선택.
+- **콘텐츠 모델**: 암송 콘텐츠(단계 유형 9종을 추가 순서대로 진행, 최대 100단계. 문서 구조로 자동 생성 가능: 1단계 장·절 = 큰 묶음(1,000단어), 문단 = 작은 묶음(160단어, 40 미만 합침), 듣기 → 쓰기 → 말하기를 문장 → 작은 묶음 → 큰 묶음 순) / 퀴즈 콘텐츠(문항 7종, 자동 생성·직접 제작). 편집은 초안으로 자동 저장, "저장" 시 완료되고 완료본만 학습 모드에 노출. 진입: "암송 콘텐츠" 버튼 → 학습/편집 모드 선택.
 - **화면**: 메인 테마 색(프리셋 8 + 사용자 지정, 대비 자동 보정), 다크 모드(시스템/라이트/다크), 자동 저장.
 - 근거와 전체 목록: SRS 3.1절(DEC-001~012), 4장.
 
@@ -33,7 +33,7 @@
 - 뒤로 가기: 앱 바 `back`과 학습 닫기·목록으로 링크는 `data-back`(라우터가 `goBack`: 앞 기록이 목적지면 `history.back()`, 아니면 교체), 다시 하기는 `data-replace`. 작업 완료 후 이동(저장·등록 완료)은 `goBack`/`replaceTo`로 해서 끝난 화면이 기록에 남지 않게 한다. `navigate`는 새 화면으로 나아갈 때만. 시트·대화상자·패널·선택처럼 화면 위에 여는 것은 `trackOverlay(close)`로 등록해 기기 뒤로 가기가 그것만 닫게 하고, 스스로 닫힐 때 돌려받은 함수를 부른다(`history.scrollRestoration = 'manual'`).
 - 편집 화면의 저장은 `AutoSaver`(1초 디바운스, 최대 5초, 이탈·백그라운드 시 즉시)를 쓴다. 미저장 이탈 확인은 `core/router.js`의 `setLeaveGuard`.
 - 콘텐츠 초안/완료: 완료본 편집은 편집본(`draft_of`)에 자동 저장하고 "저장" 때 완료본 ID로 덮어쓴다(단계는 `source_step_id`로 원래 ID 유지 → 진도·이력 연결 보존). 쓰기는 `learning/store.js`의 한 트랜잭션으로만.
-- 단계 유형의 흐름(원문 표시·대기·자동 진행·평가)은 `learning/stepTypes.js` 데이터로 정의한다. 실행 로직은 ①~⑤ `StepRunner`(시계·음성 주입), 평가형 ⑥⑦⑧⑨ `EvalSession`(+화면 `ui/screens/studyEval.js`). 텍스트 비교·일치율은 `learning/compare.js` 하나로 쓰기·말하기·퀴즈가 공유한다.
+- 단계 유형의 흐름(원문 표시·대기·자동 진행·평가)은 `learning/stepTypes.js` 데이터로 정의한다(단위 반복·마지막 회차 숨김·해석·먼저 듣기·자동 재생·넘어가기 조건 포함). 암송 콘텐츠 자동 생성은 `learning/autoBuild.js`(순수 함수) + `store.js` `createAutoContents`. 실행 로직은 ①~⑤ `StepRunner`(시계·음성 주입), 평가형 ⑥⑦⑧⑨ `EvalSession`(+화면 `ui/screens/studyEval.js`). 텍스트 비교·일치율은 `learning/compare.js` 하나로 쓰기·말하기·퀴즈가 공유한다.
 - 빈칸은 `learning/blanks.js`(토큰 위치 [s,e], 시드 난수 → 같은 시드 = 같은 문제), 품사는 `pos.js`, 퀴즈 생성·채점은 `quiz.js`. 퀴즈 문항과 ⑨ 단계 빈칸 문제는 같은 `quizzes` 저장소(⑨는 step_id, ID = `단계ID:문장ID`), 결과는 `quiz_results`. 편집본 문항은 `source_quiz_id`로 원래 ID를 유지한다.
 - 파일 등록: `document/extract/`(sniff 검증 → txt·docx·hwpx·pdf 추출 → 블록 중간 구조) → `structureBlocks` → `registerDocument`. 검증(크기·확장자·시그니처)을 통과하기 전에는 파서를 부르지 않는다. ZIP·XML은 자체 구현(DecompressionStream), PDF만 `vendor/pdfjs/`(pdfjs-dist legacy 빌드, 수정 금지, 필요 시에만 동적 import)를 쓴다. 오류는 `DocError(code, cause)` → ko.json `doc.err.*`/`doc.cause.*`/`doc.action.*`.
 - 문서 구조: 장·절은 `chapters`(최대 3단계), 문단은 `parent_id/parent_type`로 장·절에 속한다. 구조 편집은 `document/structure.js`의 평면 모델(문서 순 chapter/para 항목)에서 조작하고 `toRecords`로 부모·순서를 계산, `saveStructure`가 바뀐 레코드만 한 트랜잭션으로 쓴다. 문장 ID는 병합 시 첫 ID 유지(`merged_into`), 수정·병합·분리는 `sentence_revisions`. 장·절은 문장 경계 어디에나(문단 가운데면 `cont` 문단으로 나누고 빠지면 다시 붙임), 문장 앞 간격은 `gap_before`. 문장 하이라이트·메모는 `document/notes.js`(`sentence_notes`, 키 = 문장 ID)로만.
@@ -62,7 +62,7 @@
 
 ## 문서
 - SSRS 원문: `docs/ssrs/SSRS_v1.1.txt`(수정 금지, 필요한 ID만 grep). 추적용 ID 목록: `docs/srs_src/ssrs_ids.txt`.
-- SRS: `docs/SRS_영어발음암송학습웹앱_v1.30.docx`는 생성 산출물이므로 직접 편집 금지. 원본은 `docs/srs_src/reqs_1~4.txt`(DSL)와 `build_srs.js`(1~3장·5장 이후 표·부록).
+- SRS: `docs/SRS_영어발음암송학습웹앱_v1.31.docx`는 생성 산출물이므로 직접 편집 금지. 원본은 `docs/srs_src/reqs_1~4.txt`(DSL)와 `build_srs.js`(1~3장·5장 이후 표·부록).
   - DSL 한 줄: `ID | 명칭 | 상세 | 합격기준(①②…) | 검증(T/A/I/D) | 상위 SSRS ID(쉼표) | [우선순위]`. 절 헤더는 `## 4.x 제목 (SRS-XXX)`, `@ 우선순위`는 기본 우선순위. 본문에 `|` 사용 금지.
   - 빌드 시 ID 중복, 상위 ID 존재, SSRS 전 항목 추적을 검증한다(실패 시 빌드 중단).
 - UI 시안: claude.ai 디자인 캔버스 https://claude.ai/artifact/E45aToYNUuV65nnXkkDNeg (저장소 밖. 화면을 추가·변경하면 함께 갱신).

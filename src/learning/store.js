@@ -135,6 +135,27 @@ export async function createContent(p) {
 }
 
 /**
+ * 자동 생성한 암송 콘텐츠들(SRS-CNT-020)을 완료 상태로 한 트랜잭션에 저장한다. 패키지당 200개 제한.
+ * @param {{ content: any, steps: any[], quizzes: any[] }[]} comps autoCompositions 결과
+ * @param {Map<string, number>} docOrder
+ * @returns {Promise<string[]>} 만든 콘텐츠 ID
+ */
+export async function createAutoContents(comps, docOrder) {
+  if (!comps.length) return [];
+  for (const c of comps) {
+    const problems = validateComposition(c);
+    if (problems.length) throw new KeyedError('error.cnt001', { problems });
+  }
+  await transaction([...CHILD_STORES, STORES.packages], 'readwrite', async (tx) => {
+    const n = await countTop(tx, comps[0].content.package_id);
+    if (n + comps.length > CONTENT_LIMITS.perPackage) throw new KeyedError('editor.err.limit', { max: CONTENT_LIMITS.perPackage });
+    for (const c of comps) await writeComposition(tx, c, docOrder);
+  });
+  log('INFO', 'op', 'contents auto-built', { count: comps.length });
+  return comps.map((c) => c.content.id);
+}
+
+/**
  * 초안 자동 저장(SRS-REL-008). 상태는 항상 초안으로 기록한다.
  * @param {{ content: any, steps: any[] }} comp
  * @param {Map<string, number>} docOrder

@@ -9,15 +9,16 @@ export {
 } from './compose.js';
 export {
   loadComposition, loadEditable, createContent, saveDraft, commitComposition, deleteContent, duplicateContent,
-  listContents, saveProgress, packageProgress, addHistory, listHistory, listAttempts, blankItemId,
+  listContents, saveProgress, packageProgress, addHistory, listHistory, listAttempts, blankItemId, createAutoContents,
 } from './store.js';
+export { AUTO_LIMITS, countWords, balancedCuts, planAuto, autoSteps, autoStepCount, autoCompositions } from './autoBuild.js';
 export { StepRunner, WAIT_TICK_MS } from './runner.js';
 export { ActivityClock, buildHistoryRecords, buildQuizHistory, IDLE_LIMIT_MS } from './history.js';
 export {
   compareTexts, matchRate, tokenize, align, charDistance, isSpellingError, sameKey, sameSpoken, HOMOPHONES, errorSentences, errorRefIndexes,
   blankedSentence, diffJson, CONTRACTIONS, UK_US, FILLERS,
 } from './compare.js';
-export { EvalSession } from './evaluate.js';
+export { EvalSession, recordLimitMs, RECORD_LIMIT_MAX_MS } from './evaluate.js';
 export {
   BLANK_LIMITS, BLANK_FORMS, blankTokens, blankAnswer, generateBlanks, blankCandidates, blankTarget, toggleBlank, addSpan,
   blankCorrect, gradeBlanks, blankHint, seededRandom, shuffled, hashString, syncStepBlanks, stepBlanksFor, autoBlanksFor,

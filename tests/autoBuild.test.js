@@ -1,0 +1,132 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { planAuto, autoSteps, autoStepCount, autoCompositions, balancedCuts, countWords, validateComposition, AUTO_LIMITS } from '../src/learning/index.js';
+
+// 시험 문서: n단어 문장을 만든다(단어 = w).
+let seq = 0;
+const sent = (n, gap = 0) => ({ id: `s${++seq}`, text: Array(n).fill('w').join(' ') + '.', gap_before: gap });
+const para = (...sents) => ({ kind: 'para', id: `p${++seq}`, sentences: sents });
+const ch = (level, number, title = '') => ({ kind: 'chapter', id: `c${++seq}`, level, number, title });
+const label = (k, p) => (p?.n ? `${k}#${p.n}` : k);
+const wordsOf = (big) => big.groups.map((g) => g.words);
+
+test('countWords: 축약형·하이픈은 한 단어', () => {
+  assert.equal(countWords("I'm a well-known man, 3 times."), 6);
+  assert.equal(countWords(''), 0);
+});
+
+test('balancedCuts: 누적 합이 목표에 가장 가까운 경계', () => {
+  assert.deepEqual(balancedCuts([10, 10, 10, 10], 2), [2]);
+  assert.deepEqual(balancedCuts([30, 5, 5, 20], 2), [1]);
+  assert.deepEqual(balancedCuts([1, 1, 1], 5), [1, 2], '항목 수보다 많이 나누지 않는다');
+  assert.deepEqual(balancedCuts([10, 10, 10, 10], 2, new Set([1, 3])), [1]);
+});
+
+test('CNT-020 ①: 장 = 큰 묶음, 문단 = 작은 묶음, 장 앞 본문은 따로, 문장 앞 간격도 나눔', () => {
+  const items = [
+    para(sent(50)),
+    ch(1, '1장', 'Grace'), para(sent(60), sent(60)), para(sent(50), sent(45, 1)),
+    ch(1, '2장'), para(sent(100)),
+  ];
+  const plan = planAuto(items);
+  assert.equal(plan.length, 3);
+  assert.equal(plan[0].chapter, null);
+  assert.deepEqual(wordsOf(plan[1]), [120, 50, 45]);
+  assert.deepEqual(wordsOf(plan[2]), [100]);
+  assert.equal(plan[1].parts, 1);
+});
+
+test('CNT-020 ①: 160단어 넘는 문단은 ⌈단어 ÷ 160⌉개로 문장 경계에서 고르게', () => {
+  const plan = planAuto([ch(1, '1'), para(sent(60), sent(60), sent(60), sent(60), sent(60))]); // 300 → 2개
+  assert.deepEqual(wordsOf(plan[0]), [120, 180]);
+  const p2 = planAuto([ch(1, '1'), para(...Array(10).fill(0).map(() => sent(40)))]); // 400 → 3개
+  assert.equal(p2[0].groups.length, 3);
+  assert.ok(wordsOf(p2[0]).every((w) => w >= 120 && w <= 160), JSON.stringify(wordsOf(p2[0])));
+  const one = planAuto([ch(1, '1'), para(sent(200))]);
+  assert.deepEqual(wordsOf(one[0]), [200], '한 문장은 나누지 않는다');
+});
+
+test('CNT-020 ①: 40단어 미만은 같은 장·절 안에서 160 한도 내로 다음(없으면 앞)과 합침', () => {
+  const items = [ch(1, '1'), para(sent(10)), para(sent(15)), para(sent(100)), para(sent(150)), para(sent(20))];
+  // 10+15 → 25(<40) → +100 = 125, 150은 그대로, 20은 뒤가 없고 앞(150)과 합치면 170 > 160이라 그대로
+  assert.deepEqual(wordsOf(planAuto(items)[0]), [125, 150, 20]);
+  const items2 = [ch(1, '1'), para(sent(100)), para(sent(20))];
+  assert.deepEqual(wordsOf(planAuto(items2)[0]), [120], '뒤가 없으면 앞과 합친다');
+  const items3 = [ch(1, '1'), para(sent(20)), ch(2, '1.1'), para(sent(20))];
+  assert.deepEqual(wordsOf(planAuto(items3)[0]), [20, 20], '다른 절과는 합치지 않는다');
+});
+
+test('CNT-020 ①: 큰 묶음 1,000단어 초과 → 작은 묶음 경계에서 고르게, 크게 어긋나면 문장 경계', () => {
+  const items = [ch(1, '3장', 'Faith'), ...Array(12).fill(0).map(() => para(sent(50), sent(50)))]; // 1,200 → 2개(600씩)
+  const plan = planAuto(items);
+  assert.equal(plan.length, 2);
+  assert.deepEqual(plan.map((p) => [p.part, p.parts, p.words]), [[1, 2, 600], [2, 2, 600]]);
+  assert.ok(plan.every((p) => p.groups.every((g) => g.words === 100)), '작은 묶음은 나뉘지 않음');
+  // 작은 묶음 경계가 목표(550)에서 25% 넘게 벗어나면 문장 경계에서 자른다: 묶음 [150, 950(문장 19개 × 50)] → 문장 단위
+  const items2 = [ch(1, '1'), para(sent(150)), para(...Array(19).fill(0).map(() => sent(50)))];
+  const plan2 = planAuto(items2, { smallMax: 300 });
+  assert.equal(plan2.length, 2);
+  assert.ok(Math.abs(plan2[0].words - 550) <= 50, String(plan2[0].words));
+});
+
+test('CNT-020 ①: 작은 묶음 16개 초과 → 단계 100개 이하가 되게 큰 묶음을 더 나눈다', () => {
+  const items = [ch(1, '1'), ...Array(20).fill(0).map(() => para(sent(45)))]; // 900단어, 묶음 20개
+  const plan = planAuto(items);
+  assert.equal(plan.length, 2);
+  assert.ok(plan.every((p) => p.groups.length <= AUTO_LIMITS.groupMax && autoStepCount(p.groups.length) <= 100));
+});
+
+test('CNT-020 ②: 단계 = 4 + 6 × 작은 묶음 수, 유형·대상·조건 순서', () => {
+  const items = [ch(1, '1장', 'Gal'), para(sent(50), sent(50)), para(sent(60))];
+  const [big] = planAuto(items);
+  const steps = autoSteps(big, { label, rate: 0.9 });
+  assert.equal(steps.length, autoStepCount(2));
+  assert.deepEqual(steps.map((s) => s.step_type), [
+    'listen_only', 'see_repeat', 'see_listen', 'see_repeat', 'see_listen', 'see_listen',
+    'write_recite', 'write_recite', 'write_recite', 'write_recite', 'write_recite',
+    'range_recite', 'range_recite', 'range_recite', 'range_recite', 'range_recite',
+  ]);
+  const [g1, g2] = big.groups.map((g) => g.sentenceIds);
+  const all = [...g1, ...g2];
+  assert.deepEqual(steps[0].sentence_ids, all);
+  assert.deepEqual(steps[1].sentence_ids, g1);
+  assert.deepEqual(steps[3].sentence_ids, g2);
+  assert.deepEqual(steps[5].sentence_ids, all);
+  // ② 문장별 듣기·해석 → 따라 읽기 2회(2회차 숨김)
+  const f = steps[1].settings;
+  assert.deepEqual([f.unit, f.listenFirst, f.unitRepeat, f.hideLast, f.translate, f.rate], ['sentence', true, 2, true, true, 0.9]);
+  // ③ 묶음 보며 듣기 → 숨기고 듣기
+  assert.deepEqual([steps[2].settings.unit, steps[2].settings.unitRepeat, steps[2].settings.hideLast], ['bundle', 2, true]);
+  // 쓰기·말하기: 원문 숨김, 자동 1회 재생, 80%, 넘어가기 허용
+  for (const s of steps.slice(6)) {
+    assert.equal(s.settings.showText, false);
+    assert.equal(s.settings.hints.autoPlay, true);
+    assert.equal(s.settings.passRate, 80);
+    assert.equal(s.settings.allowSkip, true);
+  }
+  assert.deepEqual(steps.slice(6, 10).map((s) => s.settings.unit), ['sentence', 'bundle', 'sentence', 'bundle']);
+  assert.equal(steps[1].name, 'auto.step.follow#1');
+  const single = autoSteps(planAuto([ch(1, '1'), para(sent(50))])[0], { label });
+  assert.equal(single[1].name, 'auto.step.followOne', '묶음이 하나면 번호 없음');
+  assert.equal(single.length, autoStepCount(1));
+  assert.deepEqual(single.map((s) => s.step_type), ['listen_only', 'see_repeat', 'see_listen', 'write_recite', 'write_recite', 'range_recite', 'range_recite'], '같은 범위의 전체 단계는 뺀다');
+});
+
+test('CNT-020: 콘텐츠 이름·완료 상태·검증 통과·묶음 정보', () => {
+  const items = [para(sent(30)), ch(1, '3장', 'Faith'), ...Array(12).fill(0).map(() => para(sent(50), sent(50)))];
+  const comps = autoCompositions(planAuto(items), { packageId: 'pk', fallbackName: 'Galatians', batch: 'b1', label });
+  assert.deepEqual(comps.map((c) => c.content.name), ['Galatians', '3장 Faith (1/2)', '3장 Faith (2/2)']);
+  assert.ok(comps.every((c) => c.content.status === 'done' && validateComposition(c).length === 0));
+  assert.deepEqual(comps.map((c) => c.content.auto), [0, 1, 2].map((index) => ({ batch: 'b1', index, total: 3 })));
+});
+
+test('CNT-020 ③: 1,000문장 문서 계획 + 구성 ≤ 2초', () => {
+  const items = [];
+  for (let c = 0; c < 10; c++) { items.push(ch(1, String(c + 1))); for (let p = 0; p < 25; p++) items.push(para(sent(12), sent(20), sent(8), sent(25))); }
+  const t0 = performance.now();
+  const plan = planAuto(items);
+  const comps = autoCompositions(plan, { packageId: 'pk', fallbackName: 'x', batch: 'b', label });
+  const ms = performance.now() - t0;
+  assert.equal(comps.reduce((n, c) => n + new Set(c.steps.flatMap((s) => s.sentence_ids)).size, 0), 1000);
+  assert.ok(ms < 2000, `${ms}ms`);
+});

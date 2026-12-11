@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { EvalSession, normalizeSettings, buildHistoryRecords } from '../src/learning/index.js';
+import { EvalSession, normalizeSettings, buildHistoryRecords, recordLimitMs } from '../src/learning/index.js';
 
 const SENTS = [
   { id: 's1', text: 'Four score and seven years ago.' },
@@ -28,6 +28,24 @@ test('LRN-007/WRT: 통과 기준 미달이면 재시도, 통과해야 다음 단
   assert.equal(s.state.phase, 'done');
   assert.equal(s.attempts.length, 3);
   assert.equal(s.attempts[0].input_text, 'Four score and years');
+});
+
+test('LRN-007/CNT-009: 미달 시 넘어가기 허용 — 미통과로 기록하고 다음 단위·완료', () => {
+  const off = mk('write_recite', { unit: 'sentence' });
+  off.submit('Four');
+  assert.equal(off.canSkip, false);
+  assert.equal(off.skip(), false);
+  assert.equal(off.state.unit, 0);
+  const s = mk('write_recite', { unit: 'sentence', allowSkip: true });
+  assert.equal(s.canSkip, false, '제출 전에는 넘어갈 수 없다');
+  s.submit('Four');
+  assert.equal(s.canSkip, true);
+  assert.equal(s.skip(), false);
+  assert.equal(s.state.unit, 1);
+  s.submit('nothing');
+  assert.equal(s.skip(), true);
+  assert.equal(s.state.phase, 'done');
+  assert.deepEqual(s.attempts.map((a) => a.passed), [false, false]);
 });
 
 test('LRN-007: 반복 횟수 2회 = 모든 단위를 두 번 통과', () => {
@@ -83,4 +101,11 @@ test('STA-004: 이력 score = 마지막 통과 시도 일치율, 시도에 histo
   assert.equal(recs[0].result_json.attempts, 2);
   assert.ok(s.attempts.every((a) => a.history_id));
   assert.equal(s.attempts[0].history_id, recs[0].id);
+});
+
+test('SPK-002: 묶음 암송 최대 녹음 시간 = 예상 길이(단어 ÷ 2.2 × 1.5초), 설정 이상·900초 이하', () => {
+  assert.equal(recordLimitMs(1000, 1, 120000), 120000, '한 문장은 설정값');
+  assert.equal(recordLimitMs(100, 5, 120000), 120000, '짧으면 설정값');
+  assert.equal(recordLimitMs(440, 20, 120000), 300000);
+  assert.equal(recordLimitMs(5000, 200, 120000), 900000);
 });

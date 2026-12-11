@@ -76,7 +76,8 @@ test('ITF-011 ②: 실패·시간 초과 후 같은 녹음으로 다시 인식�
   const p = createDeviceSTT({ ...deps(log, { fail: true }) });
   await p.refresh();
   await assert.rejects(p.recognize(new Blob([])), (e) => e.key === 'error.stt.deviceFailed');
-  const slow = createDeviceSTT({ ...deps(log, { delay: 50 }), timeoutMs: 10 });
+  // 시간 한도 = timeoutMs + 녹음 길이(가짜 디코더 1초) → 1,010ms보다 늦으면 시간 초과
+  const slow = createDeviceSTT({ ...deps(log, { delay: 1200 }), timeoutMs: 10 });
   await slow.refresh();
   await assert.rejects(slow.recognize(new Blob([])), (e) => e.key === 'error.stt.timeout');
   assert.ok(log.includes('terminate'), '시간 초과 시 워커 재시작');
