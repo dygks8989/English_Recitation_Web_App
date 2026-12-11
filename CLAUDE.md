@@ -44,7 +44,7 @@
 - MP3: `audio/mp3/export.js`(문장 MP3 = 기기 내 TTS WAV → `mp3Worker.js`(classic, `vendor/lamejs` LGPL-3.0, 수정 금지) 64kbps 모노 → `audio` 캐시 형식 'mp3', 범위 = `frames.js`로 프레임 연결 + 무음 프레임, 결과도 `sentence_ids`와 캐시). 화면은 `ui/components/mp3Ui.js`, 저장·공유·위치 선택은 `saveFile.js`(백업과 공용). 음성 캐시 목록·삭제는 `audio/manage.js`(문서별 묶음, 원문 해시로 오래된 음성 판정)로만 한다(파일·레코드 함께 삭제).
 - 사용자 데이터 삭제(SEC-009): 이력은 `learning/erase.js` `deleteHistory`(한 트랜잭션에서 숙련도 `replayMastery`·stat_daily 재작성), 전체 초기화는 `data/reset.js`(`closeDb` → DB·OPFS·`recitation.*` 키 삭제).
 - 패키지(문서 1:1) 삭제·내보내기·가져오기는 `learning/package.js`로만 한다. `.rpkg` = `manifest.json`(파일별 SHA-256) + `data.json` + 선택 `audio/`·`history.json`(원본 파일·녹음 제외). 가져오기는 `checkPackage` 5항목(구조·버전·해시·스키마·참조) 통과 후 한 트랜잭션, 음성은 OPFS `tmp/rpkg-import`에 두었다가 새 파일 ID로 옮긴다. 이력을 함께 지우는 경로는 `erase.js` `writeDerivedInTx`로 숙련도·요약을 재작성한다. 목록 검색·정렬·페이지는 `document/packageQuery.js`(순수 함수).
-- 뷰어 문장 선택: 탭 = 추가·해제(점선 밑줄), 액션 시트 없음. 선택 도구는 앱바 위에 겹치는 아이콘 막대(`.selbar.vsel`, 본문 안 밀림)와 그 더보기 작은 메뉴(`.sel-menu`), 문장 번역은 문장 뒤 `.s-tr`로 펼친다. 페이지 모드는 고정 틀 `.page-sheet`(본문 + 쪽 번호 `.page-foot`) 안에서 CSS 다단(한 단 = 한 쪽, `scrollLeft`)으로 나누므로 위치 이동은 `showPage`/`showElement`로만 한다. 쪽 넘김 효과(종이 말림 기하·그리기)는 `ui/components/pageCurl.js`, 틀 전체 복제는 `makeCurl`.
+- 뷰어 문장 선택: 탭 = 추가·해제(점선 밑줄), 액션 시트 없음. 선택 도구는 앱바 위에 겹치는 아이콘 막대(`.selbar.vsel`, 본문 안 밀림)와 그 더보기 작은 메뉴(`.sel-menu`), 문장 번역은 문장 뒤 `.s-tr`로 펼친다. 페이지 모드는 고정 틀 `.page-sheet`(본문 + 쪽 번호 `.page-foot`) 안에서 CSS 다단(한 단 = 한 쪽, `scrollLeft`)으로 나누므로 위치 이동은 `showPage`/`showElement`로만 한다. 스크롤 모드는 1단계 장·절이 둘 이상이면 한 장씩 보이므로(`.sec-off` 숨김) 다른 장·절 요소로 가는 이동은 `reveal`(→ `ensureSection`)로 한다. 넘김(`turnPage`·끌기)은 `unit()`이 모드별 쪽/장·절을 고른다. 쪽 넘김 효과(종이 말림 기하·그리기)는 `ui/components/pageCurl.js`, 복제는 `makeCurl`(쪽 틀)·`makeSecCurl`(보이는 범위).
 - 반복 재생은 `audio/player.js` `nextPosition`(문장별/범위 전체, 0 = 무한), 잠금 화면 정보는 `audio/mediaSession.js`. 저장소 영구 보호·사용량은 `data/storage.js`. 취약 부분(오류 단어) 선별은 `learning/weakSpots.js`, 화면은 `ui/screens/weakStudy.js`.
 - 패키지 평가·복습(학습 모드 평가·복습 탭): 화면 `ui/screens/pkgEval.js`, 계산 `learning/packageStats.js`. 평가 이력은 content_id null + `package_id`·`eval_id`·`eval_kind`(패키지 삭제·내보내기·가져오기 검사도 이 이력을 포함). 이력 전체를 읽는 요약(홈 목록·패키지별 복습 목록)은 화면을 그린 뒤 채운다(PRF-001).
 - 숙련도·복습·통계: 규칙은 `learning/mastery.js`·`stats.js`(순수 함수), 저장은 `review.js`. 문장·단어 숙련도와 일별 요약(`stat_daily`)은 `addHistory`·`recordWordResults`와 같은 트랜잭션에서 갱신하므로 학습 결과는 반드시 이 둘로 저장한다. 통계 화면은 `stat_daily`만 집계하고, `_built` 행이 없으면 원자료로 `rebuildDaily()`.
@@ -62,7 +62,7 @@
 
 ## 문서
 - SSRS 원문: `docs/ssrs/SSRS_v1.1.txt`(수정 금지, 필요한 ID만 grep). 추적용 ID 목록: `docs/srs_src/ssrs_ids.txt`.
-- SRS: `docs/SRS_영어발음암송학습웹앱_v1.29.docx`는 생성 산출물이므로 직접 편집 금지. 원본은 `docs/srs_src/reqs_1~4.txt`(DSL)와 `build_srs.js`(1~3장·5장 이후 표·부록).
+- SRS: `docs/SRS_영어발음암송학습웹앱_v1.30.docx`는 생성 산출물이므로 직접 편집 금지. 원본은 `docs/srs_src/reqs_1~4.txt`(DSL)와 `build_srs.js`(1~3장·5장 이후 표·부록).
   - DSL 한 줄: `ID | 명칭 | 상세 | 합격기준(①②…) | 검증(T/A/I/D) | 상위 SSRS ID(쉼표) | [우선순위]`. 절 헤더는 `## 4.x 제목 (SRS-XXX)`, `@ 우선순위`는 기본 우선순위. 본문에 `|` 사용 금지.
   - 빌드 시 ID 중복, 상위 ID 존재, SSRS 전 항목 추적을 검증한다(실패 시 빌드 중단).
 - UI 시안: claude.ai 디자인 캔버스 https://claude.ai/artifact/E45aToYNUuV65nnXkkDNeg (저장소 밖. 화면을 추가·변경하면 함께 갱신).

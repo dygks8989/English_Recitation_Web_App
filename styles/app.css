@@ -511,6 +511,15 @@ span.block { display: block; }
 .viewer.show-no .reader .s::before { content: attr(data-n); font-family: var(--font-ui); font-size: 10px; font-weight: 700; color: var(--sub); vertical-align: super; margin-right: 2px; }
 .viewer-body { display: flex; flex: 1; }
 .page-sheet { display: contents; }
+/* 스크롤 모드 1단계 장·절 나눔: 다른 장·절 숨김, 끝에 이전·다음 넘김 */
+.reader .sec-off { display: none; }
+.sec-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 40px 0 0; padding-top: 16px; border-top: 1px solid var(--line); font-family: var(--font-ui); font-size: 14px; }
+.sec-foot[hidden], .viewer.paged .sec-foot { display: none; }
+.sec-foot .sec-no { color: var(--sub); font-variant-numeric: tabular-nums; }
+.sec-foot .sec-btn { display: inline-flex; align-items: center; gap: 4px; }
+.sec-foot .sec-btn:disabled { visibility: hidden; }
+.sec-snap { position: absolute; inset: 0; overflow: hidden; background: var(--bg); }
+.sec-snap .reader { margin: 0; max-width: none; }
 .page-foot { display: none; }
 /* 페이지 모드: 화면 높이에 맞춘 고정 종이 틀 + 본문 다단(한 단 = 한 쪽) + 아래 쪽 번호 */
 .viewer.paged { flex: none; height: 100dvh; min-height: 0; overflow: hidden; }

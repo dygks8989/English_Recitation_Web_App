@@ -97,6 +97,38 @@ export async function renderViewer(main, documentId, focusSid) {
       })),
     ]));
 
+  // ---------- 스크롤 모드의 1단계 장·절 나눔 ----------
+  // 스크롤 모드에서 1단계 장·절은 한 장씩 보인다(그 안에서는 스크롤). 다른 장·절로는 끝의 이전·다음 버튼이나
+  // 가로 끌기로 종이를 넘기듯 넘어간다. 1단계 장·절이 둘 이상일 때만 나눈다. 페이지 모드는 쪽 단위라 나누지 않는다.
+  /** @type {HTMLElement[]} 본문 블록(제목·문단 번호·문단) */
+  const blocks = /** @type {HTMLElement[]} */ ([...reader.children]);
+  /** 블록·문장이 속한 장·절 번호와 장·절별 문장 범위 [첫 문장, 끝 문장 + 1) */
+  const secOfBlock = new Map();
+  const spanSec = new Array(total).fill(0);
+  const secRange = [];
+  {
+    let k = 0, has = false;
+    for (const b of blocks) {
+      if (b.classList.contains('rh1') && has) k++;
+      has = true;
+      secOfBlock.set(b, k);
+      for (const el of b.querySelectorAll('.s')) {
+        const i = Number(/** @type {HTMLElement} */ (el).dataset.i);
+        spanSec[i] = k;
+        const r = secRange[k] || (secRange[k] = [i, i + 1]);
+        r[0] = Math.min(r[0], i); r[1] = Math.max(r[1], i + 1);
+      }
+    }
+    for (let j = 0; j <= k; j++) if (!secRange[j]) secRange[j] = [j ? secRange[j - 1][1] : 0, j ? secRange[j - 1][1] : 0];
+  }
+  const secCount = secRange.length;
+  let secIdx = spanSec[current] ?? 0;
+  const secNo = h('span', { class: 'sec-no', 'aria-live': 'polite' });
+  const secPrev = h('button', { class: 'btn ghost sec-btn', onClick: () => turnPage(-1) }, icon('back', 18), t('viewer.prevSection'));
+  const secNext = h('button', { class: 'btn ghost sec-btn', onClick: () => turnPage(1) }, t('viewer.nextSection'), icon('chevron', 18));
+  const secFoot = h('nav', { class: 'sec-foot', 'aria-label': t('viewer.sectionNav'), hidden: true }, secPrev, secNo, secNext);
+  reader.append(secFoot);
+
   // ---------- 선택 바·상태 표시 ----------
   // 아이콘 선택 막대: 글자는 선택 개수만, 이름은 aria-label·title로(SRS-VWR-005, USA-004)
   const selText = h('span', { class: 'sel-count', 'aria-live': 'polite' });
@@ -182,7 +214,7 @@ export async function renderViewer(main, documentId, focusSid) {
     if (!el) return;
     quietScroll();
     if (paged) showElement(el);
-    else el.scrollIntoView({ block, behavior: block === 'start' ? 'auto' : 'smooth' });
+    else { const moved = ensureSection(el); el.scrollIntoView({ block, behavior: block === 'start' || moved ? 'auto' : 'smooth' }); }
   }
 
   function paint() {
@@ -675,6 +707,7 @@ export async function renderViewer(main, documentId, focusSid) {
   function layout() {
     const wasPaged = viewer.classList.contains('paged');
     viewer.classList.toggle('paged', paged);
+    applySections();
     if (!paged) {
       reader.style.height = ''; reader.style.columnWidth = ''; reader.style.columnGap = '';
       return;
@@ -742,6 +775,72 @@ export async function renderViewer(main, documentId, focusSid) {
     nextPageBtn.disabled = pageIdx >= pageCount - 1;
   }
 
+  /** 스크롤 모드에서 1단계 장·절 단위로 나누어 보이는지. */
+  const sectioned = () => !paged && secCount > 1;
+  /** 지금 장·절 블록만 보이게 한다(나누지 않으면 모두 보임). */
+  function applySections() {
+    const on = sectioned();
+    for (const b of blocks) b.classList.toggle('sec-off', on && secOfBlock.get(b) !== secIdx);
+    secFoot.hidden = !on;
+    secNo.textContent = t('viewer.section', { k: secIdx + 1, n: secCount });
+    secPrev.disabled = secIdx <= 0;
+    secNext.disabled = secIdx >= secCount - 1;
+  }
+  /** k번째 장·절을 보인다(바뀌었으면 true). */
+  function showSection(k) {
+    k = Math.max(0, Math.min(secCount - 1, k));
+    if (k === secIdx) return false;
+    secIdx = k;
+    applySections();
+    return true;
+  }
+  /** 요소가 든 장·절로 바꾼다(스크롤 모드에서 나눈 경우만, 바뀌었으면 true). */
+  function ensureSection(el) {
+    if (!sectioned() || !el) return false;
+    let b = el;
+    while (b && b.parentElement !== reader) b = b.parentElement;
+    return b && secOfBlock.has(b) ? showSection(secOfBlock.get(b)) : false;
+  }
+  /** 화면에서 본문이 보이는 세로 범위(앱 바·검색 막대 아래 ~ 재생 막대 위). */
+  function visibleBand() {
+    const top = (searchbar.hidden ? titleBar : searchbar).getBoundingClientRect().bottom;
+    return { top, bottom: Math.max(top + 100, playerbar.getBoundingClientRect().top) };
+  }
+  /**
+   * 스크롤 모드 장·절 넘김 효과용 복제: 보이는 범위만 한 장의 종이로 만든다.
+   * atTop = 그 장·절의 맨 위(넘어갈 곳), 아니면 지금 스크롤 위치(지금 화면).
+   */
+  function makeSecCurl(k, atTop) {
+    const { top, bottom } = visibleBand();
+    const rr = reader.getBoundingClientRect();
+    const strip = (el) => { const c = /** @type {HTMLElement} */ (el.cloneNode(true)); c.removeAttribute('id'); c.classList.remove('sec-off'); c.querySelectorAll('[id]').forEach((x) => x.removeAttribute('id')); return c; };
+    const copy = /** @type {HTMLElement} */ (reader.cloneNode(false));
+    copy.removeAttribute('aria-label');
+    const foot = strip(secFoot);
+    foot.hidden = false;
+    foot.querySelector('.sec-no').textContent = t('viewer.section', { k: k + 1, n: secCount });
+    const fb = foot.querySelectorAll('button');
+    fb[0].disabled = k <= 0; fb[1].disabled = k >= secCount - 1;
+    copy.append(...blocks.filter((b) => secOfBlock.get(b) === k).map(strip), foot);
+    // 맨 위: 스크롤이 0일 때 본문 위치(페이지 맨 위에서 본문까지의 거리)
+    const y = (atTop ? rr.top + scrollY : rr.top) - top;
+    const content = h('div', { class: 'sec-snap' }, h('div', { style: `transform: translateY(${y}px)` }, copy));
+    return createPageCurl({ content, rect: { left: rr.left, top, width: rr.width, height: bottom - top }, host: viewer });
+  }
+  /** 장·절 맨 위로 넘어간다. */
+  function gotoSection(k) {
+    showSection(k);
+    quietScroll();
+    scrollTo({ top: 0, behavior: 'instant' });
+    const [a] = secRange[secIdx];
+    if (spans[a]) { current = a; position.change(sentences[a].id); paint(); }
+  }
+  /** 넘김 단위(페이지 모드 = 쪽, 스크롤 모드 = 1단계 장·절)의 지금 번호·개수·이동·복제. */
+  const unit = () => (paged
+    ? { idx: pageIdx, count: pageCount, go: (k) => { showPage(k); syncPosition(true); }, curl: (k) => makeCurl(k), back: () => { const k = pageIdx; return () => showPage(k); } }
+    : { idx: secIdx, count: sectioned() ? secCount : 1, go: gotoSection, curl: (k, atTop) => makeSecCurl(k, atTop),
+      back: () => { const k = secIdx, y = scrollY, c = current; return () => { showSection(k); scrollTo({ top: y, behavior: 'instant' }); current = c; position.change(sentences[c].id); paint(); }; } });
+
   // ---------- 쪽 넘김 효과: 종이 틀 전체가 모서리부터 말려 올라가며 넘어간다(ui/components/pageCurl.js) ----------
   /** @type {(() => void) | null} 진행 중인 넘김을 바로 끝내는 함수 */
   let flipDone = null;
@@ -786,11 +885,12 @@ export async function renderViewer(main, documentId, focusSid) {
   /** 쪽 넘김: d = +1 다음 쪽(지금 쪽이 말려 넘어감), -1 이전 쪽(앞 쪽이 되돌아와 덮음). */
   function turnPage(d) {
     flipDone?.();
-    const to = pageIdx + d;
-    if (to < 0 || to >= pageCount) return;
-    const finish = () => { showPage(to); syncPosition(true); };
+    const u = unit();
+    const to = u.idx + d;
+    if (to < 0 || to >= u.count) return;
+    const finish = () => u.go(to);
     if (reduceMotion()) { finish(); return; }
-    const curl = makeCurl(d > 0 ? pageIdx : to);
+    const curl = d > 0 ? u.curl(u.idx, false) : u.curl(to, true);
     curl.grab('bottom');
     const lift = { lift: curl.H * 0.16, duration: 640 };
     let ended = false;
@@ -817,7 +917,10 @@ export async function renderViewer(main, documentId, focusSid) {
     }
     else {
       const edge = (searchbar.hidden ? 56 : searchbar.getBoundingClientRect().bottom) + 4;
-      lo = 0; let hi = total - 1;
+      // 장·절로 나눈 경우 보이는 장·절의 문장만(다른 장·절은 숨김)
+      const [a, b] = sectioned() ? secRange[secIdx] : [0, total];
+      if (b <= a) return;
+      lo = a; let hi = b - 1;
       while (lo < hi) {
         const mid = (lo + hi) >> 1;
         if (spans[mid].getBoundingClientRect().bottom > edge) hi = mid; else lo = mid + 1;
@@ -848,31 +951,34 @@ export async function renderViewer(main, documentId, focusSid) {
   let drag = null;
   let swallowClick = false;
   const SWIPE_PX = 60;
-  const dragStart = (x, y) => { if (paged) drag = { x, y, dx: 0, dy: 0, horiz: null, curl: null, dir: 0, from: pageIdx }; };
+  const dragStart = (x, y) => { if (paged || sectioned()) drag = { x, y, dx: 0, dy: 0, horiz: null, curl: null, dir: 0, restore: null }; };
   /** 끌기 시작: 넘길 방향의 쪽을 아래에 두고 말림 효과를 만든다. */
   function beginCurl(dir) {
     flipDone?.();
-    const to = pageIdx + dir;
-    if (to < 0 || to >= pageCount || reduceMotion()) return null;
-    drag.from = pageIdx;
-    const sr = sheet.getBoundingClientRect();
-    const curl = makeCurl(dir > 0 ? pageIdx : to);
-    curl.grab(drag.y - sr.top < curl.H / 2 ? 'top' : 'bottom');
-    if (dir > 0) { showPage(to); curl.set(curl.corner); } else curl.set(turnedAway(curl));
+    const u = unit();
+    const to = u.idx + dir;
+    if (to < 0 || to >= u.count || reduceMotion()) return null;
+    drag.restore = u.back();
+    drag.to = to;
+    const curl = dir > 0 ? u.curl(u.idx, false) : u.curl(to, true);
+    const top = parseFloat(curl.root.style.top) || 0;
+    curl.grab(drag.y - top < curl.H / 2 ? 'top' : 'bottom');
+    if (dir > 0) { u.go(to); curl.set(curl.corner); } else curl.set(turnedAway(curl));
     return curl;
   }
   const dragMove = (x, y, e) => {
     if (!drag) return;
     // 단어·구를 끌어 고르는 중이면 쪽 넘김을 하지 않는다(이미 말리기 시작했으면 원래 쪽으로 되돌림).
     if (picker.active()) {
-      const { curl, from } = drag;
+      const { curl, restore } = drag;
       drag = null;
-      if (curl) { flipDone = null; curl.destroy(); showPage(from); }
+      if (curl) { flipDone = null; curl.destroy(); restore?.(); }
       return;
     }
     const dx = x - drag.x, dy = y - drag.y;
     if (drag.horiz == null && Math.hypot(dx, dy) > 10) {
-      drag.horiz = Math.abs(dx) > Math.abs(dy);
+      // 스크롤 모드는 세로 스크롤이 기본이므로 확실히 가로일 때만(가로가 세로의 2배 넘게) 넘김으로 본다.
+      drag.horiz = Math.abs(dx) > Math.abs(dy) * (paged ? 1 : 2);
       if (drag.horiz) { drag.dir = dx < 0 ? 1 : -1; drag.curl = beginCurl(drag.dir); }
     }
     if (!drag.horiz) return;
@@ -888,7 +994,7 @@ export async function renderViewer(main, documentId, focusSid) {
   };
   const dragEnd = () => {
     if (!drag) return;
-    const { dx, horiz, curl, dir, from } = drag;
+    const { dx, horiz, curl, dir, restore, to } = drag;
     drag = null;
     if (!horiz) return;
     swallowClick = true; setTimeout(() => { swallowClick = false; }, 0);
@@ -901,9 +1007,10 @@ export async function renderViewer(main, documentId, focusSid) {
       if (ended) return;
       ended = true; flipDone = null;
       curl.destroy();
-      if (dir > 0 && !commit) showPage(from);
-      if (dir < 0 && commit) showPage(from - 1);
-      syncPosition(true); paintPage();
+      if (dir > 0 && !commit) restore?.();
+      if (dir < 0 && commit) unit().go(to);
+      if (paged) syncPosition(true);
+      paintPage();
     };
     flipDone = end;
     curl.animateTo(target, { duration: commit ? 420 : 300 }).then(end);
@@ -924,6 +1031,7 @@ export async function renderViewer(main, documentId, focusSid) {
   async function setMode(m) {
     const keep = current;
     paged = m === 'page';
+    secIdx = spanSec[keep] ?? secIdx;
     await setSetting('viewer.mode', m);
     layout();
     reveal(spans[keep], 'start');

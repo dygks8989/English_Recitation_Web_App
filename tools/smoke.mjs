@@ -47,6 +47,9 @@ for (const f of [...TTS_MODEL.files, ...STT_MODEL.files]) {
 const browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
 try {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  // 오버레이(대화상자·시트)를 닫으면 앱이 기록 항목을 history.back()으로 되돌린다(비동기). 닫은 직후 goto·reload하면
+  // 그 되돌림과 겹쳐 이동이 취소되거나 화면이 그대로 남을 수 있으므로, 그런 자리에서는 이 대기 뒤에 이동한다.
+  const afterOverlay = () => page.waitForTimeout(200);
   page.on('pageerror', (e) => errors.push(String(e)));
   // 온라인 사전의 404·차단 응답은 의도한 것이므로 콘솔 오류에서 뺀다.
   page.on('console', (m) => { if (m.type() === 'error' && !/dictionaryapi|mymemory|microsofttranslator/.test(m.location().url || '')) errors.push(m.text()); });
@@ -843,6 +846,7 @@ try {
   await disp.getByRole('checkbox', { name: '문장 번호 표시' }).check();
   await page.screenshot({ path: `${OUT}/30-display.png` });
   await disp.getByRole('button', { name: '닫기' }).click();
+  await afterOverlay();
   await page.reload();
   await page.locator('.viewer.paged[data-rt="sepia"].show-no').waitFor();
   if ((await page.locator('.viewer').evaluate((el) => el.style.getPropertyValue('--read-size'))) !== '28px') fail('VWR-010: 재실행 후 유지');
@@ -965,6 +969,26 @@ try {
   if (JSON.stringify(info) !== '["Lincoln Reader (edited)"]') fail('DOC-006: 정보 수정 ' + JSON.stringify(info));
   await page.evaluate(async () => { const r = indexedDB.open('recitation'); await new Promise((ok) => { r.onsuccess = ok; });
     const tx = r.result.transaction('settings', 'readwrite'); for (const key of ['viewer.theme', 'viewer.fontSize', 'viewer.showNumbers']) tx.objectStore('settings').delete(key); });
+  // 스크롤 모드의 1단계 장·절 넘김(VWR-001): 1단계마다 한 장씩, 끝의 다음 버튼·가로 끌기로 넘김. 시험 뒤 패키지 삭제.
+  const secDoc = await page.evaluate(async () => {
+    const D = await import('./src/document/index.js');
+    const para = (c) => Array.from({ length: 6 }, (_, k) => `Part ${c} sentence ${k} is here.`).join(' ');
+    return D.registerText({ title: 'Sections', text: ['Part One', para(1), 'Part Two', para(2), 'Part Three', para(3)].join('\n\n') });
+  });
+  await page.goto(base + `#/doc/${secDoc.documentId}`);
+  await page.locator('.sec-foot .sec-no', { hasText: '1/3' }).waitFor();
+  if (await page.locator('.reader .rh1:visible').count() !== 1) fail('VWR-001: 스크롤 모드 장·절 한 장씩');
+  await page.locator('.sec-foot').getByRole('button', { name: '다음' }).click();
+  await page.locator('.reader .rh1:visible', { hasText: 'Part Two' }).waitFor();
+  await page.locator('.page-curl').waitFor({ state: 'detached' });
+  await page.screenshot({ path: `${OUT}/31c-scroll-section.png` });
+  const scdp = await page.context().newCDPSession(page);
+  const stouch = (type, x, y) => scdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  await stouch('touchStart', 330, 400); for (let k = 1; k <= 8; k++) await stouch('touchMove', 330 - k * 25, 400 + k); await stouch('touchEnd');
+  await page.locator('.reader .rh1:visible', { hasText: 'Part Three' }).waitFor();
+  await page.locator('.page-curl').waitFor({ state: 'detached' });
+  await scdp.detach();
+  await page.evaluate(async (id) => { const L = await import('./src/learning/index.js'); await L.deletePackage(id, { keepHistory: false }); }, secDoc.packageId);
   // 6) 11개 선택 제한, HWPX 단일 파일은 등록 후 바로 뷰어
   await page.goto(base + '#/register/file');
   await page.locator('#reg-files').setInputFiles(Array.from({ length: 11 }, () => `${FD}/korean.hwpx`));
@@ -1203,6 +1227,7 @@ try {
   await page.getByText('"endure"을(를) 즐겨찾는 단어에 추가했습니다.').waitFor();
   await page.keyboard.press('Escape');
   // 레이블 만들기(색 선택) + 중복 이름 거부
+  await afterOverlay();
   await page.goto(base + '#/words');
   await page.getByText('단어 4개 / 전체 4개').waitFor();
   await page.getByRole('link', { name: '레이블', exact: true }).click();
@@ -1260,6 +1285,7 @@ try {
   const maps = await idb((db) => new Promise((res) => { db.transaction('vocabulary_label_map').objectStore('vocabulary_label_map').getAll().onsuccess = (e) => res(e.target.result.length); }));
   if (maps !== 1) fail('WBK-007: 연결 정보 ' + maps);
   // 즐겨찾기 해제(상세 ★)
+  await afterOverlay();
   await page.goto(base + '#/words');
   await page.locator('.label-filter', { hasText: 'verbs' }).click();
   await page.getByText('단어 4개 / 전체 4개').waitFor();
