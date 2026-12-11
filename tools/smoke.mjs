@@ -2393,8 +2393,15 @@ try {
   await page.locator('.pkg-stats .pkg-stat', { hasText: '쓰기 암송율' }).getByText(`평가한 문장 ${pkgSents.length}/${pkgSents.length}`).waitFor();
   await page.goto(base + '#/');
   await page.locator('.pkg-card').first().waitFor();
-  const statEl = page.locator(`[data-stat-for="${pkgId}"]`);
-  if (await statEl.count()) await statEl.getByText(`쓰기 암송 ${evPct}%`, { exact: false }).waitFor(); // 목록 첫 쪽에 있을 때
+  // 라이브러리 카드의 암송율 가로 막대(쓰기·말하기, role=meter): 목록 첫 쪽에 있을 때
+  const rateEl = page.locator(`[data-rates-for="${pkgId}"]`);
+  if (await rateEl.count()) {
+    await rateEl.locator(`.pkg-rate.write [role=meter][aria-valuenow="${evPct}"]`).waitFor();
+    const w = await rateEl.locator('.pkg-rate.write .pkg-rate-fill').evaluate((e) => e.style.width);
+    if (w !== `${evPct}%`) fail('라이브러리 암송율 막대 너비 ' + w);
+    await page.locator(`[data-stat-for="${pkgId}"]`).getByText(/학습 /).waitFor();
+    await rateEl.locator('xpath=ancestor::article').screenshot({ path: `${OUT}/78b-library-rates.png` });
+  }
   // 복습 탭: 자주 틀리는 문장(위 평가에서 미달) → 보기 → 듣기 → 말하기 → 쓰기
   await page.goto(base + `#/pkg/${pkgId}/learn/review`);
   await page.locator('.review-item').first().waitFor();

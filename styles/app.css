@@ -744,6 +744,16 @@ label.vocab-item input { grid-area: chk; width: 22px; height: 22px; accent-color
 .pkg-list-body.list .pkg-card:first-child { border-radius: 12px 12px 0 0; }
 .pkg-list-body.list .pkg-card:last-child { border-radius: 0 0 12px 12px; border-bottom-width: 1px; }
 .pkg-list-body.list .pkg-name { font-size: 15px; }
+.pkg-rates { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; max-width: 420px; }
+.pkg-rate { display: grid; grid-template-columns: 3.2em minmax(0, 1fr) 3em; align-items: center; gap: 8px; font-size: 12px; color: var(--sub); }
+.pkg-rate-track { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.pkg-rate-fill { display: block; height: 100%; border-radius: 4px; background: var(--accent); transition: width .3s; }
+.pkg-rate.speak .pkg-rate-fill { background: color-mix(in srgb, var(--accent) 55%, var(--surface)); }
+.pkg-rate-value { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink); }
+.pkg-list-body.list .pkg-rates { flex-direction: row; gap: 12px; margin-top: 2px; }
+.pkg-list-body.list .pkg-rate { flex: 1; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px; font-size: 11px; }
+.pkg-list-body.list .pkg-rate-track { height: 5px; }
+@media (prefers-reduced-motion: reduce) { .pkg-rate-fill { transition: none; } }
 .pkg-pager { justify-content: center; gap: 12px; margin-top: 12px; }
 .pkg-report { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .pkg-check { display: grid; grid-template-columns: auto 1fr; gap: 4px 8px; align-items: center; }

@@ -125,16 +125,32 @@ function packageList(main, items, catMap) {
       categories.length ? select(t('pkg.category'), state.category, [['', t('pkg.allCategories')], ...categories.map((c) => [c, names.get(c)])], (v) => { state.category = v; state.page = 1; paint(); }) : null,
       select(t('pkg.sort'), getSetting('library.sort'), PACKAGE_SORTS.map((k) => [k, t(`pkg.sort.${k}`)]), (v) => { setSetting('library.sort', v); state.page = 1; paint(); }),
       select(t('pkg.pageSize'), getSetting('library.pageSize'), PACKAGE_PAGE_SIZES.map((n) => [n, t('pkg.perPage', { n })]), (v) => { setSetting('library.pageSize', Number(v)); state.page = 1; paint(); })));
-  // 패키지 학습 시간·쓰기/말하기 암송율(평가 탭 기준, 문장 수로 나눔): 이력 전체를 읽으므로 목록을 그린 뒤 채운다.
+  // 패키지 학습 시간·쓰기/말하기 암송율(평가 탭 기준, 문장 수로 나눔): 이력 전체를 읽으므로 목록을 그린 뒤 채운다(PRF-001).
+  // 암송율은 가로 막대 2개(쓰기·말하기)로 보인다. 읽기 전에는 빈 막대 자리를 먼저 그려 카드 높이가 바뀌지 않게 한다.
   const statText = (id) => {
     const st = pkgStats?.get(id);
-    return st?.seconds ? t('pkg.statLine', { time: fmtDuration(st.seconds), write: st.rates.write.rate, speak: st.rates.speak.rate }) : '';
+    return st?.seconds ? ` · ${t('pkg.studyTime', { time: fmtDuration(st.seconds) })}` : '';
   };
-  const statLine = (id) => h('span', { class: 'muted small pkg-stat-line', dataset: { statFor: id } }, statText(id));
+  const paintRates = (el, id) => {
+    const st = pkgStats?.get(id);
+    el.setAttribute('aria-busy', String(!st));
+    el.replaceChildren(...(/** @type {const} */ (['write', 'speak'])).map((kind) => {
+      const rate = st ? st.rates[kind].rate : 0;
+      return h('div', { class: `pkg-rate ${kind}` },
+        h('span', { class: 'pkg-rate-label', 'aria-hidden': 'true' }, t(`pkg.rate.${kind}`)),
+        h('span', { class: 'pkg-rate-track', role: 'meter', 'aria-label': t(`eval.rate.${kind}`), 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(rate), 'aria-valuetext': st ? `${rate}%` : t('pkg.rateLoading') },
+          h('span', { class: 'pkg-rate-fill', style: `width: ${rate}%` })),
+        h('span', { class: 'pkg-rate-value', 'aria-hidden': 'true' }, st ? `${rate}%` : ''));
+    }));
+    return el;
+  };
+  const statLine = (id) => h('span', { dataset: { statFor: id } }, statText(id));
+  const rateBars = (id) => paintRates(h('div', { class: 'pkg-rates', dataset: { ratesFor: id } }), id);
   if (!pkgStats) {
     loadHistoryAndContents().then((hist) => {
       pkgStats = new Map(items.map((it) => [it.pkg.id, packageSummaryStats(hist, it.pkg.id, it.doc.sentence_count || 0)]));
       for (const el of main.querySelectorAll('[data-stat-for]')) el.textContent = statText(el.dataset.statFor);
+      for (const el of main.querySelectorAll('[data-rates-for]')) paintRates(el, el.dataset.ratesFor);
     }).catch(() => {});
   }
   const card = ({ pkg, doc, progress }) => {
@@ -143,8 +159,8 @@ function packageList(main, items, catMap) {
       h('a', { class: 'card-link', href: `#/doc/${doc.id}` },
         h('span', { class: 'pkg-name' }, pkg.name),
         list ? null : h('span', { class: 'muted small' }, t('library.meta', { count: doc.sentence_count, date: fmtDate(pkg.last_studied_at || pkg.updated_at) }),
-          progress ? ` · ${t('pkg.progress', { pct: progress })}` : ''),
-        list ? null : statLine(pkg.id),
+          progress ? ` · ${t('pkg.progress', { pct: progress })}` : '', statLine(pkg.id)),
+        rateBars(pkg.id),
         list ? null : categoryChips(pkg.categories, catMap, 3)),
       list ? null : h('button', { class: 'btn small-btn', onClick: () => openRecitationEntry({ pkg, title: doc.title }) }, icon('recite', 18), t('viewer.recitation')),
       h('button', { class: 'icon-btn', 'aria-label': t('pkg.menu', { name: pkg.name }), onClick: () => openSheet({
