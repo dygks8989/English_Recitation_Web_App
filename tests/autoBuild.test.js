@@ -127,6 +127,8 @@ test('CNT-020 ③: 1,000문장 문서 계획 + 구성 ≤ 2초', () => {
   const plan = planAuto(items);
   const comps = autoCompositions(plan, { packageId: 'pk', fallbackName: 'x', batch: 'b', label });
   const ms = performance.now() - t0;
+  // 목록(최근 수정 순)에 문서 순서로 보이도록 시각이 앞 콘텐츠일수록 늦어야 한다(생성 중 시계가 넘어가도).
+  assert.ok(comps.every((c, i) => i === 0 || c.content.updated_at < comps[i - 1].content.updated_at));
   assert.equal(comps.reduce((n, c) => n + new Set(c.steps.flatMap((s) => s.sentence_ids)).size, 0), 1000);
   assert.ok(ms < 2000, `${ms}ms`);
 });

@@ -245,6 +245,7 @@ export function autoSteps(big, opt) {
  *   batch: 한 번에 만든 콘텐츠 묶음 ID(마지막 콘텐츠 완료 시 평가 안내에 쓴다)
  */
 export function autoCompositions(plan, opt) {
+  let base0 = NaN;
   return plan.map((big, i) => {
     const ch = big.chapter;
     const base = (ch ? [ch.number, ch.title].filter(Boolean).join(' ').trim() : '') || opt.fallbackName;
@@ -253,7 +254,9 @@ export function autoCompositions(plan, opt) {
     comp.content.status = 'done';
     comp.content.auto = { batch: opt.batch, index: i, total: plan.length };
     // 목록은 최근 수정 순이므로 앞 묶음일수록 1ms씩 늦은 시각을 줘 문서 순서대로 보이게 한다.
-    const at = new Date(Date.parse(comp.content.created_at) + (plan.length - i)).toISOString();
+    // 기준 시각은 첫 콘텐츠 것 하나로 고정한다(만드는 사이 시계가 넘어가도 순서 유지).
+    if (Number.isNaN(base0)) base0 = Date.parse(comp.content.created_at);
+    const at = new Date(base0 + (plan.length - i)).toISOString();
     comp.content.created_at = at;
     comp.content.updated_at = at;
     comp.steps = autoSteps(big, opt);
