@@ -241,13 +241,41 @@ export function editSentence(m, id, text) {
  */
 export function deleteSentences(m, ids) {
   const t = stamp();
+  // 앞 문장은 지우기 전에 모두 정해 둔다(이웃 문장을 함께 지워도 복원 때 원래 순서를 따르도록).
+  const afters = new Map();
   for (const id of ids) {
     const x = findSentence(m, id);
-    if (!x) continue;
-    const after = x.index > 0 ? x.para.sentences[x.index - 1].id : null;
+    if (x) afters.set(id, x.index > 0 ? x.para.sentences[x.index - 1].id : null);
+  }
+  for (const [id, after] of afters) {
+    const x = findSentence(m, id);
     x.para.sentences.splice(x.index, 1);
     m.trash.push({ id, text: x.s.text, paragraph_id: x.para.id, after_id: after, deleted_at: t, merged_from: x.s.merged_from });
   }
+}
+
+/**
+ * 문단 삭제(SRS-TXT-012 ④): 문단의 문장은 모두 휴지통으로 옮기고(원래 문단·앞 문장 기억) 문단 항목을 뺀다.
+ * 지운 문단이 소제목으로 나뉜 뒤쪽 문단(cont)의 앞부분이었으면 이어짐 표시를 없앤다(다시 붙을 앞 문단이 없으므로).
+ * 원래 문단이 없어진 문장을 복원하면 문서 끝 "복원된 문장" 문단으로 간다(restoreSentence).
+ * @param {StructModel} m
+ * @param {string} id 문단 ID
+ * @returns {number} 휴지통으로 옮긴 문장 수
+ */
+export function deleteParagraph(m, id) {
+  const k = m.items.findIndex((i) => i.kind === 'para' && i.id === id);
+  if (k < 0) return 0;
+  const para = /** @type {ParaItem} */ (m.items[k]);
+  const n = para.sentences.length;
+  deleteSentences(m, para.sentences.map((s) => s.id));
+  m.items.splice(k, 1);
+  for (let j = k; j < m.items.length; j++) {
+    const it = m.items[j];
+    if (it.kind === 'chapter') continue;
+    if (it.cont) delete it.cont;
+    break;
+  }
+  return n;
 }
 
 /**

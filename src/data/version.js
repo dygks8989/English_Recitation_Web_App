@@ -4,4 +4,4 @@
  * 앱은 시작할 때 서버의 version.json과 비교해 새 버전이면 캐시를 비우고 다시 불러온다(main.js).
  * 규칙: 기능 추가·변경 = 두 번째 자리, 버그 수정·문구 = 세 번째 자리.
  */
-export const APP_VERSION = '0.13.1';
+export const APP_VERSION = '0.14.0';

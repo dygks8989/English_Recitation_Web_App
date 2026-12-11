@@ -356,8 +356,27 @@ export async function renderStructure(main, documentId, focusId) {
           items: [{ label: t('struct.noChapter'), onSelect: () => apply(() => S.assignParagraph(m, it.id, null)) },
             ...chapters.map((c) => ({ label: `${'  '.repeat(c.level - 1)}${S.chapterLabel(c) || t('struct.untitled')}`, onSelect: () => apply(() => S.assignParagraph(m, it.id, c.id)) }))],
         }) },
+        { label: t('struct.deletePara'), icon: icon('trash', 20), onSelect: () => deleteParagraph(it, pno) },
       ],
     });
+  }
+
+  /** 문단 삭제(SRS-TXT-012 ④): 문장은 휴지통으로. 빈 문단은 확인 없이 지운다. */
+  async function deleteParagraph(it, pno) {
+    const ids = it.sentences.map((s) => s.id);
+    if (ids.length) {
+      const refs = await countReferences(ids);
+      const ok = await confirmDialog({
+        title: t('struct.deleteParaTitle', { n: pno }),
+        body: [t('struct.deleteParaBody', { n: ids.length, days: S.TRASH_DAYS }), refs ? t('struct.deleteRefs', { n: refs }) : ''].filter(Boolean).join(' '),
+        confirmLabel: t('struct.delete'), danger: true,
+      });
+      if (!ok) return;
+    }
+    apply(() => S.deleteParagraph(m, it.id));
+    sel = new Set([...sel].filter((id) => !ids.includes(id)));
+    render();
+    toast(t('struct.paraDeleted'));
   }
 
   /** 문장 더보기: 한 칸 이동, 앞 간격(이어 쓰기·줄바꿈·빈 줄), 들여쓰기. */

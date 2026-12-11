@@ -740,6 +740,14 @@ try {
   if (await famousPara().locator('.st-s-btn', { hasText: 'Abraham Lincoln' }).count()) fail('TXT-015: 문단 가운데 추가 시 문단을 나누지 않음');
   await page.keyboard.press('Control+z');
   await page.locator('.st-ch-label', { hasText: 'Added Part' }).waitFor({ state: 'detached' });
+  // TXT-012 ④: 문단 삭제(확인 → 문장 휴지통) → 실행 취소
+  await famousPara().locator('.st-para-head button[aria-label$="메뉴"]').click();
+  await page.getByRole('dialog').getByRole('button', { name: '문단 삭제' }).click();
+  await page.getByRole('alertdialog').getByText(/문장 \d+개는 휴지통에/).waitFor();
+  await page.getByRole('alertdialog').getByRole('button', { name: '삭제' }).click();
+  await sbtn('It became very famous.').waitFor({ state: 'detached' });
+  await page.keyboard.press('Control+z');
+  await sbtn('It became very famous.').waitFor();
   await sbtn('It became very famous.').click();
   await page.locator('.struct-bar').getByRole('button', { name: '더보기' }).click();
   await page.getByRole('dialog').getByRole('button', { name: '앞에서 줄바꿈' }).click();

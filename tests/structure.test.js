@@ -269,3 +269,27 @@ test('TXT-015: 본문 추가 — 등록처럼 구조화해 처음·끝·문장 �
   recordsOk(rec);
   assert.deepEqual(S.toRecords(S.fromRecords('doc', rec)), rec);
 });
+
+test('TXT-012 ④: 문단 삭제 = 문장은 휴지통, 문단 제거, 나뉜 뒤 문단의 이어짐 해제, 복원은 복원 문단으로', () => {
+  const m = model();
+  const a = m.items.find((it) => it.kind === 'para' && it.sentences[0]?.text === 'A one.');
+  assert.equal(S.deleteParagraph(m, a.id), 3);
+  assert.ok(!m.items.some((it) => it.id === a.id));
+  assert.deepEqual(m.trash.map((t) => t.text), ['A one.', 'A two.', 'A three.']);
+  recordsOk(S.toRecords(m));
+  S.restoreSentence(m, m.trash[0].id);
+  S.restoreSentence(m, m.trash[0].id);
+  const restored = m.items.find((it) => it.kind === 'para' && it.restored);
+  assert.deepEqual(restored.sentences.map((s) => s.text), ['A one.', 'A two.']);
+
+  const m2 = S.fromStructure('doc', [{ block_type: 'paragraph', text: '', sentences: ['One.', 'Two.'] }]);
+  const two = m2.items[0].sentences[1].id;
+  S.insertChapterAt(m2, { level: 1, title: 'H' }, two, 'before');
+  assert.equal(m2.items[2].cont, true);
+  S.deleteParagraph(m2, m2.items[0].id);
+  assert.ok(!m2.items[1].cont, '앞부분이 지워지면 이어짐 해제');
+  const empty = { kind: 'para', id: 'e', block_type: 'paragraph', sentences: [] };
+  m2.items.push(/** @type {any} */ (empty));
+  assert.equal(S.deleteParagraph(m2, 'e'), 0, '빈 문단도 지운다');
+  assert.ok(!m2.items.some((it) => it.id === 'e'));
+});
