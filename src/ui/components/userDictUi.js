@@ -60,14 +60,19 @@ export async function openUserEntryEditor(opt = {}) {
  * 사전 팝업의 "내 사전" 영역.
  * @param {any[]} entries 적용 순서대로
  * @param {(e: any) => void} onEdit
+ * @param {string} [headTerm] 팝업 표제어. 이와 다른 형태로 등록한 항목은 그 형태를 함께 보인다.
  */
-export async function userEntriesSection(entries, onEdit) {
+export async function userEntriesSection(entries, onEdit, headTerm) {
   if (!entries?.length) return null;
+  // 표제어와 같은 형태의 뜻을 먼저, 다른 형태(justified 등)는 그 뒤에(각각 적용 순서 유지).
+  if (headTerm) entries = [...entries.filter((e) => e.term === headTerm), ...entries.filter((e) => e.term !== headTerm)];
   const map = categoryMap(await listAllCategories());
   return h('section', { class: 'dict-user', 'aria-label': t('udict.title') },
     h('h3', null, icon('book', 16), t('udict.title')),
     h('ul', null, entries.map((e) => h('li', null,
       h('div', { class: 'dict-user-main' },
+        // 표제어와 다른 형태로 등록한 뜻(justify 아래의 justified 등)은 그 형태를 대소문자 그대로 앞에 밝힌다.
+        headTerm && e.term !== headTerm ? h('span', { class: 'dict-user-term', lang: 'en' }, e.term) : null,
         h('strong', { class: 'dict-user-mean' }, e.meaning),
         e.pos ? h('span', { class: 'small muted' }, t(`dict.pos.${e.pos}`)) : null,
         categoryChips(e.categories, map, 3) || h('span', { class: 'chip plain cat-chip' }, t('udict.allPackages')),

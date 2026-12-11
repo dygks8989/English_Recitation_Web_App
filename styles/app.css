@@ -827,6 +827,7 @@ label.vocab-item input { grid-area: chk; width: 22px; height: 22px; accent-color
 .dict-user li { display: flex; align-items: flex-start; gap: 6px; }
 .dict-user-main { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--ink); }
 .dict-user-main p { flex-basis: 100%; }
+.dict-user-term { flex-basis: 100%; font-family: var(--font-read); font-size: 16px; font-weight: 600; color: var(--accent-ink); }
 .dict-user-add { align-self: flex-start; }
 .udict-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .udict-row { width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; text-align: left; border: 0; color: inherit; font: inherit; cursor: pointer; }

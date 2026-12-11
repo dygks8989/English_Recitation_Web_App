@@ -225,7 +225,7 @@ export function openDictionary(query, opt = {}) {
       // 사용자 사전(SRS-DIC-009): 표제어 바로 아래에 "내 사전" 뜻, 없으면 등록 버튼
       const myTerm = res.type === 'phrase' ? (res.idiom?.term || res.query) : (res.entry?.term || res.lemma);
       const edit = async (entry) => { const r = await openUserEntryEditor(entry ? { entry } : { term: myTerm, categories: cats || [] }); if (r) run(); };
-      const mine = await userEntriesSection(res.user, edit);
+      const mine = await userEntriesSection(res.user, edit, myTerm);
       if (signal.aborted) return;
       const addBtn = h('button', { class: 'btn ghost small-btn dict-user-add', onClick: () => edit(null) }, icon('plus', 16), t(res.user?.length ? 'udict.addAnother' : 'udict.addHere'));
       const at = nodes[0]?.classList?.contains('dict-head') ? 1 : 0;

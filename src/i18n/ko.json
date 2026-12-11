@@ -774,7 +774,7 @@
   "viewer.page": "{k}/{n}쪽",
   "viewer.prevPage": "이전 쪽",
   "viewer.nextPage": "다음 쪽",
-  "viewer.section": "소제목 {k}/{n}",
+  "viewer.section": "{k}/{n}",
   "viewer.prevSection": "이전",
   "viewer.nextSection": "다음",
   "viewer.sectionNav": "소제목 넘기기",
