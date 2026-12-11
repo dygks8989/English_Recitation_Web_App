@@ -319,7 +319,7 @@
   "cond.unitRepeat": "단위 반복(연달아 재생)",
   "cond.listenFirst": "따라 읽기 전에 한 번 먼저 듣기",
   "cond.hideLast": "마지막 회차는 원문 숨김",
-  "cond.translate": "문장 아래 해석 표시",
+  "cond.translate": "해석 보기 버튼(누르면 문장 아래 해석)",
   "step.see_listen": "보며 듣기",
   "step.listen_only": "듣기만",
   "step.see_repeat": "보며 따라 읽기",
@@ -1810,5 +1810,7 @@
   "eval.skip": "넘어가기",
   "eval.autoPlaying": "듣는 중…",
   "study.translating": "해석 불러오는 중…",
+  "study.trShow": "해석 보기",
+  "study.trHide": "해석 숨기기",
   "study.hiddenPass": "이번에는 원문 없이 들어요"
 }

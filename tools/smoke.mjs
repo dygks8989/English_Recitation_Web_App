@@ -2556,7 +2556,11 @@ try {
     // 재생 순서를 세려고 가짜 브라우저 음성으로 바꾼다(앞 시험에서 기기 내 음성을 골랐을 수 있다).
     const prevVoice = await page.evaluate(() => import('/src/data/index.js').then(async (d) => { const v = [d.getSetting('voice.provider'), d.getSetting('voice.voiceName')]; await d.setSetting('voice.provider', 'webspeech'); await d.setSetting('voice.voiceName', ''); return v; }));
     await page.evaluate(() => { window.__spoken = []; window.__ttsDelay = 500; });
+    await page.evaluate(() => localStorage.removeItem('recitation.study.translate'));
     await page.goto(base + `#/study/${autoC[0].id}/2`);
+    await page.getByRole('button', { name: '해석 보기' }).waitFor();
+    if (await page.locator('.study-text .s-tr').count()) fail('CNT-009: 해석은 기본으로 숨겨야 함');
+    await page.getByRole('button', { name: '해석 보기' }).click();
     await page.locator('.study-text .s-tr .s-tr-text', { hasText: '[번역] Line 1 of this part' }).waitFor({ timeout: 8000 });
     await page.screenshot({ path: `${OUT}/80-auto-follow.png` });
     await page.getByText('이번에는 원문 없이 들어요').waitFor({ timeout: 8000 });

@@ -4,8 +4,8 @@
  * - 원문 숨김 단계는 원문 텍스트를 DOM에 넣지 않는다. "원문 보기"는 현재 문장만 잠깐 보이고 횟수를 기록한다(SRS-LRN-003).
  * - 진행 위치(단계·문장)는 자동 저장되어 다음 진입 시 "이어하기"로 재개한다(SRS-LRN-008/010).
  * - 평가형 단계(⑥⑦⑧⑨)는 studyEval.js의 mountEval이 맡고, 완료 시 시도(attempt)를 이력과 함께 저장한다.
- * - 단위 반복의 숨김 회차(runner.state.hidden)는 원문 숨김 단계처럼 그린다. 해석 표시(settings.translate)는
- *   번역 어댑터로 단계 문장을 한 번 번역해 두고 원문이 보이는 동안 문장 아래에 보인다(SRS-CNT-009).
+ * - 단위 반복의 숨김 회차(runner.state.hidden)는 원문 숨김 단계처럼 그린다. 해석(settings.translate)은
+ *   "해석 보기" 버튼으로 켤 때만 번역해 원문이 보이는 동안 문장 아래에 보인다(기본 끔, 선택은 기기에 기억, SRS-CNT-009).
  * - 자동 생성 콘텐츠(content.auto)의 마지막 묶음을 마치면 패키지 평가로 안내한다(SRS-CNT-020).
  * 경로: #/study/:id/:from — from = resume | restart | 단계 번호(1부터)
  * 키보드: Space 재생/일시정지, ←/→ 이전·다음 문장, R 다시 듣기(평가형 단계의 키는 studyEval.js).
@@ -26,6 +26,8 @@ import { stepName } from '../components/steps.js';
 import { mountEval } from './studyEval.js';
 
 const AUTO_NEXT_DELAY_MS = 1500;
+/** "해석 보기" 선택을 기억하는 키(recitation.* = 전체 초기화 때 함께 지움). */
+const TR_SHOW_KEY = 'recitation.study.translate';
 
 /**
  * @param {HTMLElement} main
@@ -93,8 +95,10 @@ export async function renderStudy(main, contentId, from) {
   let trProvider = '';
   let trFailed = false;
   let trBusy = false;
+  /** 사용자가 "해석 보기"를 켰는지(기본 끔, 기기에 기억). */
+  let trShow = localStorage.getItem(TR_SHOW_KEY) === '1';
   async function ensureTranslations(s) {
-    if (!s.settings.translate || trFailed || trBusy) return;
+    if (!s.settings.translate || !trShow || trFailed || trBusy) return;
     const todo = stepSentences(s).filter((x) => !trText.has(x.id));
     if (!todo.length) return;
     trBusy = true;
@@ -319,7 +323,7 @@ export async function renderStudy(main, contentId, from) {
         h('p', { style: 'margin: 6px 0 0' }, type.runnable ? t('study.noSentenceBody') : t('study.soonBody'))));
     } else if (show) {
       // 해석: 문장별 단위면 지금 문장만, 묶음이면 모든 문장 아래
-      const trOn = s.settings.translate && !trFailed;
+      const trOn = s.settings.translate && trShow && !trFailed;
       const trAt = (i) => trOn && (s.settings.unit === 'bundle' || i === st.sentence);
       textBox.replaceChildren(h('p', { class: 'study-sentences', lang: 'en' }, sents.flatMap((x, i) => [
         h('span', { class: 's' + (i === st.sentence && st.phase !== 'done' && st.phase !== 'idle' ? ' now' : '') }, x.text), ' ',
@@ -362,6 +366,13 @@ export async function renderStudy(main, contentId, from) {
     replaceChildren(extras,
       runnable && fields.includes('record') && recorder.supported ? h('label', { class: 'toggle' }, t('study.recordToggle'),
         h('input', { type: 'checkbox', checked: recordOn, onChange: (e) => { recordOn = e.target.checked; } })) : null,
+      runnable && show && s.settings.translate && type.fields.includes('translate') ? h('button', { class: 'btn', 'aria-pressed': String(trShow), onClick: () => {
+        userInput();
+        trShow = !trShow;
+        localStorage.setItem(TR_SHOW_KEY, trShow ? '1' : '0');
+        paint();
+        ensureTranslations(s);
+      } }, t(trShow ? 'study.trHide' : 'study.trShow')) : null,
       url ? h('button', { class: 'btn', onClick: () => { new Audio(url).play().catch(() => {}); } }, icon('play', 18), t('study.playRecording')) : null);
 
     // 버튼 상태
