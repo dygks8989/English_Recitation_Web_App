@@ -854,7 +854,10 @@ try {
   const pageNo = () => page.locator('.page-no').textContent();
   const pgTotal = Number((await pageNo()).split('/')[1].replace(/\D/g, ''));
   if (!(pgTotal > 1)) fail('VWR-001: 쪽 수 ' + (await pageNo()));
-  if (!(await page.getByRole('button', { name: '이전 쪽' }).isDisabled())) fail('VWR-001: 첫 쪽 이전 버튼 활성');
+  // 크기를 바꿔도 보던 줄(복원된 위치 = 마지막 문장)이 든 쪽에 머문다 → 첫 쪽으로 돌아간 뒤 시험한다.
+  if (!/^\d+\/(\d+)/.test(await pageNo()) || (await pageNo()).split('/')[0] !== (await pageNo()).split('/')[1].replace(/\D/g, '')) fail('VWR-001: 크기 변경 후 보던 쪽 유지 ' + await pageNo());
+  while (!(await page.getByRole('button', { name: '이전 쪽' }).isDisabled())) { await page.getByRole('button', { name: '이전 쪽' }).click(); await page.locator('.page-curl').waitFor({ state: 'detached' }); }
+  if (!(await page.getByRole('button', { name: '이전 쪽' }).isDisabled())) fail('VWR-001: 첫 쪽 이전 버튼 활성 ' + await pageNo());
   await page.getByRole('button', { name: '다음 쪽' }).click();
   await page.locator('.page-no', { hasText: /^2\// }).waitFor();
   // 쪽 경계는 줄 단위: 보이는 영역(clip-path 아래쪽 제외)에 걸쳐 잘린 줄이 없어야 한다. 넘김 효과(.page-curl)는 끝나면 제거된다.
@@ -866,7 +869,30 @@ try {
     return n;
   });
   if (cutLines) fail('VWR-001: 쪽 경계에서 잘린 줄 ' + cutLines);
-  await page.getByRole('button', { name: '이전 쪽' }).click();
+  // 끝 쪽까지 넘기면 n/n이어야 하고(끝 쪽이 앞 쪽으로 되돌아가던 문제), 어느 쪽에도 다음 줄 윗부분이 비치거나 잘린 줄이 없어야 한다.
+  const visibleCut = () => page.locator('.reader').evaluate((r) => {
+    const rr = r.getBoundingClientRect(); const m = /inset\(0px 0px ([\d.]+)px/.exec(r.style.clipPath);
+    const bottom = rr.bottom - (m ? +m[1] : 0); let n = 0;
+    for (const el of r.querySelectorAll('.s, .rh, .pno')) for (const b of el.getClientRects()) if (b.bottom > rr.top + 0.5 && b.top < bottom - 0.5 && (b.top < rr.top - 0.5 || b.bottom > bottom + 0.5)) n++;
+    return n;
+  });
+  for (let k = 2; k < pgTotal; k++) {
+    await page.getByRole('button', { name: '다음 쪽' }).click();
+    await page.locator('.page-curl').waitFor({ state: 'detached' });
+    await page.locator('.page-no', { hasText: new RegExp(`^${k + 1}/`) }).waitFor();
+    if (await visibleCut()) fail(`VWR-001: ${k + 1}쪽 잘린 줄`);
+  }
+  await page.waitForTimeout(400); // 스크롤 멈춤 처리 뒤에도 끝 쪽 유지
+  if ((await pageNo()).split('/')[0].replace(/\D/g, '') !== String(pgTotal)) fail('VWR-001: 끝 쪽 유지 안 됨 ' + await pageNo());
+  // 화면 크기가 바뀌었다 돌아와도 같은 쪽(픽셀 위치가 아니라 보던 줄 기준)
+  const vp0 = page.viewportSize();
+  await page.setViewportSize({ width: 700, height: 360 }); await page.waitForTimeout(300);
+  await page.setViewportSize(vp0); await page.waitForTimeout(300);
+  if ((await pageNo()).split('/')[0].replace(/\D/g, '') !== String(pgTotal)) fail('VWR-001: 크기 변경 후 쪽 ' + await pageNo());
+  for (let k = pgTotal; k > 1; k--) {
+    await page.getByRole('button', { name: '이전 쪽' }).click();
+    await page.locator('.page-curl').waitFor({ state: 'detached' });
+  }
   await page.locator('.page-no', { hasText: /^1\// }).waitFor();
   const rbox = await page.locator('.reader').boundingBox();
   const cdp = await page.context().newCDPSession(page);

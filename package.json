@@ -1,6 +1,6 @@
 {
   "name": "english-recitation-web-app",
-  "version": "0.15.1",
+  "version": "0.15.2",
   "private": true,
   "description": "영어 발음·암송 학습 PWA (서버 없음, IndexedDB/OPFS)",
   "type": "module",

@@ -652,7 +652,7 @@ export async function renderViewer(main, documentId, focusSid) {
     paint();
   }
   function openSearch() { if (searchbar.hidden) searchUntrack = trackOverlay(closeSearch); searchbar.hidden = false; sInput.focus(); sInput.select(); layout(); }
-  function closeSearch() { searchUntrack(); searchUntrack = () => {}; searchbar.hidden = true; sInput.value = ''; hits = []; paintHits(); sCount.textContent = ''; layout(); spans[current]?.focus({ preventScroll: true }); }
+  function closeSearch() { searchUntrack(); searchUntrack = () => {}; searchbar.hidden = true; sInput.value = ''; hits = []; paintHits(); sCount.textContent = ''; layout(); if (paged && spans[current]) showElement(spans[current]); spans[current]?.focus({ preventScroll: true }); }
 
   // ---------- 스크롤/페이지 모드(SRS-VWR-001)·현재 위치(SRS-VWR-009) ----------
   let paged = getSetting('viewer.mode') === 'page';
@@ -662,14 +662,43 @@ export async function renderViewer(main, documentId, focusSid) {
   const pageInd = h('div', { class: 'page-ind small' }, prevPageBtn, pageNo, nextPageBtn);
   let quietUntil = 0;
   const quietScroll = () => { quietUntil = performance.now() + 700; };
+  // 마지막 쪽도 그 쪽 시작 위치까지 스크롤할 수 있도록 본문 끝에 쪽 높이만큼 빈 공간을 둔다(없으면 끝 쪽이 앞 쪽으로 되돌아갔다).
+  const pageTail = h('div', { class: 'page-tail', 'aria-hidden': 'true' });
+  reader.append(pageTail);
   function layout() {
+    const wasPaged = viewer.classList.contains('paged');
     viewer.classList.toggle('paged', paged);
     pagesDirty = true;
     if (paged) {
-      const top = reader.getBoundingClientRect().top + (paged ? 0 : scrollY);
+      const top = reader.getBoundingClientRect().top;
       reader.style.height = Math.max(120, innerHeight - Math.max(0, top) - playerbar.offsetHeight - (pageInd.offsetHeight || 48) - 4) + 'px';
-      showPage(pageAt(reader.scrollTop));
-    } else { reader.style.height = ''; reader.style.clipPath = ''; }
+      pageTail.style.height = reader.clientHeight + 'px';
+      // 화면 크기·글자 크기·검색 막대로 줄 배치가 바뀌어도 보던 줄이 든 쪽을 보인다(픽셀 위치는 배치가 바뀌면 다른 글을 가리킨다).
+      showPage(wasPaged ? anchorPage() : pageAt(reader.scrollTop), wasPaged);
+    } else { reader.style.height = ''; reader.style.clipPath = ''; pageTail.style.height = '0'; }
+  }
+  /** @type {{ i: number, line: number } | null} 지금 쪽 맨 위에 온전히 보이는 첫 문장 줄(쪽을 다시 나눌 때의 기준) */
+  let topLine = null;
+  /** 지금 쪽의 첫 문장 줄을 기억한다(이진 탐색). */
+  function rememberAnchor() {
+    if (!total) { topLine = null; return; }
+    const edge = reader.getBoundingClientRect().top - 1;
+    let lo = 0, hi = total - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (spans[mid].getBoundingClientRect().bottom > edge + 1) hi = mid; else lo = mid + 1;
+    }
+    const rects = [...spans[lo].getClientRects()];
+    const line = rects.findIndex((q) => q.top >= edge);
+    topLine = line >= 0 ? { i: lo, line } : (lo + 1 < total ? { i: lo + 1, line: 0 } : { i: lo, line: Math.max(0, rects.length - 1) });
+  }
+  /** 기억한 줄이 지금 배치에서 든 쪽 번호. */
+  function anchorPage() {
+    if (!topLine || !spans[topLine.i]) return pageAt(reader.scrollTop);
+    const rects = spans[topLine.i].getClientRects();
+    const q = rects[Math.min(topLine.line, rects.length - 1)];
+    if (!q) return pageAt(reader.scrollTop);
+    return pageAt(q.top - reader.getBoundingClientRect().top + reader.scrollTop + 1);
   }
 
   // ---------- 쪽 나누기(SRS-VWR-001): 줄이 잘리지 않게 줄 경계에서 나눈다 ----------
@@ -708,9 +737,11 @@ export async function renderViewer(main, documentId, focusSid) {
       // 장·절 제목은 책처럼 새 쪽에서 시작한다(바로 위가 제목이면 함께 둔다) → 목차로 가면 제목이 쪽 맨 위.
       while (j < lines.length && lines[j][1] <= limit && !(j > i && lines[j].head && !lines[j - 1].head)) { end = lines[j][1]; j++; }
       if (j === i) { end = limit; j++; } // 한 줄이 쪽보다 높으면(큰 글자) 잘라서라도 넘긴다
-      pages.push({ start, end: Math.min(limit, end + 4) });
+      // 아래 여유(4px)는 다음 줄 윗변을 넘지 않는다(줄 사이가 4px보다 좁으면 다음 줄 윗부분이 비쳐 보였다).
+      const nextTop = j < lines.length ? lines[j][0] : Infinity;
+      pages.push({ start, end: Math.min(limit, end + 4, Math.max(end, nextTop)) });
       if (j >= lines.length) break;
-      start = Math.max(end, lines[j][0] - 6);
+      start = Math.max(end, nextTop - 6);
       i = j;
     }
     if (!pages.length) pages.push({ start: 0, end: H });
@@ -723,13 +754,18 @@ export async function renderViewer(main, documentId, focusSid) {
     while (k + 1 < pages.length && pages[k + 1].start <= y + 1) k++;
     return k;
   }
-  /** k쪽을 보인다(줄 경계 아래는 가림). */
-  function showPage(k) {
+  /**
+   * k쪽을 보인다(줄 경계 아래는 가림).
+   * @param {number} k
+   * @param {boolean} [keepTopLine] 배치가 바뀌어 다시 보이는 경우: 기준 줄을 바꾸지 않는다(가로·세로를 오가도 같은 쪽으로 돌아온다)
+   */
+  function showPage(k, keepTopLine = false) {
     ensurePages();
     pageIdx = Math.max(0, Math.min(pages.length - 1, k));
     const p = pages[pageIdx];
     reader.scrollTop = p.start;
     reader.style.clipPath = `inset(0 0 ${Math.max(0, reader.clientHeight - (p.end - p.start))}px 0)`;
+    if (!keepTopLine || !topLine) rememberAnchor();
     paintPage();
   }
   /** 요소의 윗부분이 든 쪽으로 간다(이미 그 쪽이면 그대로). */
@@ -1022,7 +1058,7 @@ export async function renderViewer(main, documentId, focusSid) {
     h('div', { class: 'viewer-body' }, reader, tocPanel), pageInd, tocScrim, playerbar);
   main.replaceChildren(viewer);
   // 번역 펼침·메모 표시 등 본문이 바뀌거나 글꼴이 늦게 로드되면 쪽을 다시 나눈다(지금 보던 줄 유지).
-  const repaginate = () => { pagesDirty = true; if (paged) showPage(pageAt(reader.scrollTop)); };
+  const repaginate = () => { pagesDirty = true; if (paged) showPage(anchorPage(), true); };
   const mo = new MutationObserver(() => { pagesDirty = true; queueMicrotask(() => { if (paged && pagesDirty) repaginate(); }); });
   mo.observe(reader, { childList: true, subtree: true, characterData: true });
   document.fonts?.ready.then(() => { if (reader.isConnected) repaginate(); });
