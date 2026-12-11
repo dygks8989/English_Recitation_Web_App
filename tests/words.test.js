@@ -90,6 +90,13 @@ test('DIC-002: 대소문자 구분 — god ≠ God, polish ≠ Polish, 문장 �
   const china = await s.lookupWord('china');
   assert.notEqual(china.entry?.term, 'China');
   assert.ok(china.candidates.includes('China'));
+  // 사전에 없는 대문자 단어(고유명사)는 원문 형태 그대로 찾는다(cephas로 바꾸지 않음)
+  for (const [w, o] of [['Cephas', {}], ['Cephas', { initial: true }], ['Cephas.', {}]]) {
+    const r = await s.lookupWord(w, o);
+    assert.equal(r.lemma, 'Cephas', `${w} ${JSON.stringify(o)}`);
+    assert.equal(r.candidates[0], 'Cephas');
+    assert.ok(!r.candidates.includes('cephas'));
+  }
   // 후보 전환은 그 철자 그대로
   assert.equal((await s.lookupWord('God', { lemma: 'god' })).entry.term, 'god');
   assert.equal((await s.lookupWord('god', { lemma: 'God' })).entry.term, 'God');

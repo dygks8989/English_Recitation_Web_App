@@ -213,7 +213,15 @@ export function createDictionaryService(deps) {
     const keys = [...new Set([hasUpper ? cased : cap(cased), ...candidates.map(cap)])];
     let upper = null;
     for (const k of keys) { upper = await bundled.lookup(k, { exact: true }); if (upper) break; }
-    if (!upper) return { entry, candidates };
+    if (!upper) {
+      // 내장 사전에 어느 쪽도 없는 대문자 단어(Cephas 등 고유명사): 원문 형태 그대로를 표제어로 쓴다
+      // (온라인 사전·내 사전·직접 등록도 이 형태로). 끝 마침표는 약어(U.S.)가 아니면 뗀다.
+      if (hasUpper && !entry) {
+        const bare = /[A-Za-z]\.[A-Za-z]/.test(cased) ? cased : cased.replace(/\.+$/, '');
+        return { entry, candidates: [bare, ...candidates.filter((c) => c !== bare.toLowerCase() && c !== bare)] };
+      }
+      return { entry, candidates };
+    }
     const rest = candidates.filter((c) => c !== upper.term);
     if (hasUpper && !(initial && entry)) return { entry: upper, candidates: [upper.term, ...rest] };
     return { entry, candidates: [...rest, upper.term] };

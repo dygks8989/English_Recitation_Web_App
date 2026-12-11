@@ -1149,7 +1149,7 @@ try {
   await page.screenshot({ path: `${OUT}/03f-user-dict.png` });
   // 5) 검색 실패(E-DIC-002) → 다시 시도 → 결과 없음(E-DIC-001) + 유사 단어 → 이동
   await page.goto(base + '#/register');
-  await page.locator('#reg-text').fill('The qwzlt nation was liberti. We thank God, not a god.');
+  await page.locator('#reg-text').fill('The qwzlt nation was liberti. We thank God, not a god. Then Cephas came.');
   await page.locator('#reg-title').fill('Dict test');
   await page.getByRole('button', { name: '등록', exact: true }).click();
   await page.locator('.reader .s').first().waitFor();
@@ -1181,6 +1181,12 @@ try {
   if (await dsheet.getByText('하느님').count()) fail('DIC-002: 소문자 god에 God 뜻');
   await dsheet.locator('.dict-forms').getByRole('button', { name: 'God', exact: true }).waitFor();
   await page.screenshot({ path: `${OUT}/34b-dict-case.png` });
+  await page.keyboard.press('Escape');
+  // 사전에 없는 고유명사는 원문 형태 그대로(Cephas → cephas로 바꾸지 않음)
+  pt = await wordAt(2, 'Cephas');
+  await page.mouse.dblclick(pt.x, pt.y);
+  await dsheet.locator('.dict-term h2', { hasText: /^Cephas$/ }).waitFor();
+  if (await dsheet.getByText('cephas', { exact: true }).count()) fail('DIC-002: 고유명사를 소문자로 검색');
   await page.keyboard.press('Escape');
   // 온라인 결과 캐시(30일): endure 1건 이상 저장
   const cached = await idb((db) => new Promise((res) => { db.transaction('dict_cache').objectStore('dict_cache').getAll().onsuccess = (e) => res(e.target.result.map((x) => x.key)); }));
