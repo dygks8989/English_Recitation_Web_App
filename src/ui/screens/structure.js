@@ -83,7 +83,37 @@ export async function renderStructure(main, documentId, focusId) {
   const suspectBtn = h('button', { class: 'btn small-btn', onClick: () => jumpSuspect() });
   const undoBtn = h('button', { class: 'icon-btn', 'aria-label': t('struct.undo'), 'aria-keyshortcuts': 'Control+Z', onClick: doUndo }, icon('replay'));
 
+  const FOCUSABLE = 'button, [tabindex]';
+  /**
+   * 다시 그리기 전 화면 기준점: 포커스가 있던 행(눌린 행)을, 없으면 화면 위쪽에 보이는 행들을 화면상 위치와 함께 기억한다.
+   * 목록을 통째로 바꾸면 눌린 버튼·스크롤 기준 요소가 사라져 브라우저(특히 Android Chrome)가 스크롤을 다시 잡으며 화면이 튀므로,
+   * 다시 그린 뒤 같은 ID의 행을 같은 위치로 되돌리고 포커스도 스크롤 없이 옮긴다.
+   */
+  function captureView() {
+    const active = /** @type {HTMLElement|null} */ (document.activeElement);
+    const focusRow = list.contains(active) ? /** @type {HTMLElement|null} */ (active.closest('[data-id]')) : null;
+    const focusIdx = focusRow ? [...focusRow.querySelectorAll(FOCUSABLE)].indexOf(active) : -1;
+    const rows = [...list.querySelectorAll('.st-s[data-id], .st-ch[data-id], .st-para[data-id]')];
+    const visible = rows.filter((el) => { const r = el.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; })
+      .filter((el) => !el.matches('.st-para')).slice(0, 8);
+    const anchors = [focusRow, ...visible].filter(Boolean).map((el) => ({ id: el.dataset.id, top: el.getBoundingClientRect().top }));
+    return { anchors, focusId: focusIdx >= 0 ? focusRow.dataset.id : null, focusIdx };
+  }
+  function restoreView(v) {
+    for (const a of v.anchors) {
+      const el = list.querySelector(`[data-id="${CSS.escape(a.id)}"]`);
+      if (!el) continue;
+      const d = el.getBoundingClientRect().top - a.top;
+      if (Math.abs(d) >= 1) scrollBy({ top: d, behavior: 'instant' });
+      break;
+    }
+    if (!v.focusId || list.contains(document.activeElement)) return;
+    const row = list.querySelector(`[data-id="${CSS.escape(v.focusId)}"]`);
+    /** @type {HTMLElement|undefined} */ (row?.querySelectorAll(FOCUSABLE)[v.focusIdx])?.focus({ preventScroll: true });
+  }
+
   function render() {
+    const view = captureView();
     const live = S.liveSentences(m);
     const no = new Map(live.map((x, i) => [x.s.id, i + 1]));
     let pno = 0;
@@ -117,6 +147,7 @@ export async function renderStructure(main, documentId, focusId) {
     trashBtn.replaceChildren(t('struct.trash', { n: m.trash.length }));
     undoBtn.disabled = !undo.length;
     paintBar();
+    restoreView(view);
   }
 
   function sentenceRow(para, s, si, n) {
@@ -134,7 +165,7 @@ export async function renderStructure(main, documentId, focusId) {
         if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); commit(); }
         else if (e.key === 'Escape') { e.preventDefault(); editing = null; render(); }
       });
-      queueMicrotask(() => { ta.focus(); ta.select(); });
+      queueMicrotask(() => { ta.focus({ preventScroll: true }); ta.select(); ta.scrollIntoView({ block: 'nearest' }); });
       return h('li', { class: 'st-s editing' }, ta,
         h('div', { class: 'row' }, h('span', { class: 'small muted', style: 'flex: 1' }, t('struct.editHint')),
           h('button', { class: 'btn', onClick: () => { editing = null; render(); } }, t('common.cancel')),
