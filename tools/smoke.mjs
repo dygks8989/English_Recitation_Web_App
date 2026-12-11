@@ -714,7 +714,7 @@ try {
   // TXT-009: 문장 앞에 장·절 넣기(문단 나눔) → 선택해 삭제하면 문단이 다시 붙는다. 문장 앞 줄바꿈.
   const famousPara = () => page.locator('.st-para', { has: sbtn('It became very famous.') });
   await sbtn('It became very famous.').click();
-  await page.locator('.struct-bar').getByRole('button', { name: '장·절' }).click();
+  await page.locator('.struct-bar').getByRole('button', { name: '소제목' }).click();
   await page.locator('#ch-title').fill('Inserted');
   await page.getByRole('alertdialog').getByRole('button', { name: '추가' }).click();
   await page.locator('.st-ch-label', { hasText: 'Inserted' }).waitFor();
@@ -731,7 +731,7 @@ try {
   await page.locator('.struct-bar').getByRole('button', { name: '더보기' }).click();
   await page.getByRole('dialog').getByRole('button', { name: '이 문장 뒤에 본문 추가' }).click();
   await page.locator('#st-add-text').fill('Chapter 7: Added Part\n\nAdded one is here. Added two is here.\n\nAdded three is here.');
-  await page.getByText('문단 2 · 문장 3 · 장·절 1').waitFor();
+  await page.getByText('문단 2 · 문장 3 · 소제목 1').waitFor();
   await page.getByRole('alertdialog').getByRole('button', { name: '추가', exact: true }).click();
   await page.locator('.st-ch-label', { hasText: 'Chapter 7 Added Part' }).waitFor();
   const addOrder = await page.locator('.st-s-btn, .st-ch-label').evaluateAll((els) => els.map((e) => e.textContent));
