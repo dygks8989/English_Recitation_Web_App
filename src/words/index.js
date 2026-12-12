@@ -9,7 +9,7 @@ import { createFreeDictionary } from './freeDictionary.js';
 import { createDictionaryService } from './lookup.js';
 import { lemmaCandidates } from './lemma.js';
 import { registerDictionaryProvider, getDictionaryProvider, registerTranslationProvider, listTranslationProviders } from './provider.js';
-import { findUserEntries, termsInText } from './userDict.js';
+import { findUserEntries, termsInText, glossaryText } from './userDict.js';
 import { createBrowserTranslator, createAzureTranslator, createMyMemoryTranslator, createTranslationService, AZURE_TRANSLATOR_ID } from './translate.js';
 
 export { wordTokens, normalizeWord, lemmaCandidates, phraseCandidates, suffixCandidates } from './lemma.js';
@@ -143,7 +143,26 @@ export async function getLemmaOf() {
 }
 
 export { USER_DICT_LIMITS, termKey, appliesTo, rankEntries, cleanEntry, listUserDict, saveUserEntry, deleteUserEntries, invalidateUserDict,
-  findUserEntries } from './userDict.js';
+  findUserEntries, glossMeaning } from './userDict.js';
+
+/**
+ * 문장 기계 번역(내 사전 우선 적용, SRS-DIC-009·VWR-011). 원문 속 내 사전 용어를 대표 뜻으로 바꿔 번역기에 보낸다
+ * (glossaryText). 바꾼 문장이 캐시 키가 되므로 내 사전을 고치면 다음 번역부터 반영된다.
+ * @param {string[]} texts
+ * @param {string[] | undefined} categories 패키지 카테고리(맥락 밖이면 undefined = 모든 항목)
+ * @param {{ signal?: AbortSignal }} [opt]
+ * @returns {Promise<{ texts: string[], provider: string, applied: { term: string, meaning: string }[][] } | { texts: null, error: string }>}
+ */
+export async function translateSentences(texts, categories, opt = {}) {
+  getDictionary();
+  const bundled = /** @type {any} */ (getDictionaryProvider('bundled'));
+  await bundled.ready().catch(() => {});
+  const lemmaDict = bundled.lemmaDict?.() || null;
+  const prepared = await Promise.all(texts.map((x) => glossaryText(x, categories, { lemmaDict }).catch(() => ({ text: x, applied: [] }))));
+  const r = await getTranslator().translateDetailed(prepared.map((x) => x.text), opt);
+  if (!r.texts) return r;
+  return { ...r, applied: prepared.map((x) => x.applied) };
+}
 
 /**
  * 문장 안 사용자 사전 용어(문장 번역 아래 "내 사전" 줄, SRS-DIC-009).

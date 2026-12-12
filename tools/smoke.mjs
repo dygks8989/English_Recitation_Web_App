@@ -1137,10 +1137,12 @@ try {
   if (await dsheet.locator('.dict-user', { hasText: '민족(교회)' }).count()) fail('DIC-009: 카테고리 밖 뜻 표시');
   await page.screenshot({ path: `${OUT}/03e-dict-user.png` });
   await page.keyboard.press('Escape');
-  // 문장 번역에는 내 사전 항목을 덧붙이지 않는다(기계 번역이 반영하지 못함)
+  // 문장 번역에 내 사전 뜻을 우선 적용: 번역기에 보내는 원문에서 nation → "국가"(이 패키지 카테고리 역사), 교회 뜻은 쓰지 않음
   await page.locator('.reader .s').nth(0).click();
   await page.locator('.selbar').getByRole('button', { name: '번역' }).click();
   await page.locator('.reader .s-tr .s-tr-src').first().waitFor();
+  const trWithDict = await page.locator('.reader .s-tr .s-tr-text').first().textContent();
+  if (!trWithDict.includes('국가') || trWithDict.includes('민족') || /\bnation\b/i.test(trWithDict)) fail('DIC-009: 번역에 내 사전 적용 ' + trWithDict);
   if (await page.locator('.reader .s-tr .s-tr-terms').count()) fail('DIC-009: 번역 아래 내 사전 표시');
   await page.locator('.selbar').getByRole('button', { name: '번역' }).click();
   await page.locator('.selbar').getByRole('button', { name: '선택 해제' }).click();

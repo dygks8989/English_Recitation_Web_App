@@ -25,7 +25,7 @@ import { openMp3Dialog } from '../components/mp3Ui.js';
 import { attachWordPicker } from '../components/wordPick.js';
 import { createPageCurl } from '../components/pageCurl.js';
 import { openDictionaryForPick, openWordChooser } from '../components/dictPopup.js';
-import { wordTokens, getTranslator, TRANSLATE_MAX_TEXTS } from '../../words/index.js';
+import { wordTokens, translateSentences, TRANSLATE_MAX_TEXTS } from '../../words/index.js';
 import { categoryPicker, categoryNames } from '../components/categoryUi.js';
 
 const { chapterLabel } = structure;
@@ -388,14 +388,14 @@ export async function renderViewer(main, documentId, focusSid) {
       trEls.set(i, el);
     }
     paint();
-    const r = await getTranslator().translateDetailed(todo.map((i) => sentences[i].text)).catch(() => ({ texts: null, error: 'unavailable' }));
+    const r = await translateSentences(todo.map((i) => sentences[i].text), pkg ? (pkg.categories || []) : undefined).catch(() => ({ texts: null, error: 'unavailable' }));
     if (!r.texts) {
       todo.forEach(removeTr);
       paint();
       toast(t(r.error === 'quota' ? 'translate.quota' : 'translate.unavailable'), 5000);
       return;
     }
-    // 기계 번역은 내 사전 뜻을 반영하지 못하므로 번역문과 출처만 보인다(내 사전은 단어·구 검색에서 먼저 쓰인다).
+    // 번역문에는 내 사전 뜻이 이미 들어가 있다(translateSentences가 용어를 대표 뜻으로 바꿔 보낸다).
     todo.forEach((i, k) => {
       const el = trEls.get(i);
       if (!el) return;

@@ -17,7 +17,7 @@ import { navigate } from '../../core/router.js';
 import { AutoSaver, getSetting, saveFile, opfsAvailable, now, applyRecordingRetention } from '../../data/index.js';
 import { getTTSProvider, createRecorder } from '../../audio/index.js';
 import { loadPackageText } from '../../document/index.js';
-import { getTranslator, TRANSLATE_MAX_TEXTS } from '../../words/index.js';
+import { translateSentences, TRANSLATE_MAX_TEXTS } from '../../words/index.js';
 import {
   loadComposition, getStepType, StepRunner, ActivityClock, buildHistoryRecords, addHistory, saveProgress, stepBlanksFor, blankItemId,
 } from '../../learning/index.js';
@@ -106,7 +106,7 @@ export async function renderStudy(main, contentId, from) {
     try {
       for (let i = 0; i < todo.length; i += TRANSLATE_MAX_TEXTS) {
         const part = todo.slice(i, i + TRANSLATE_MAX_TEXTS);
-        const r = await getTranslator().translateDetailed(part.map((x) => x.text)).catch(() => ({ texts: null, error: 'unavailable' }));
+        const r = await translateSentences(part.map((x) => x.text), ctx.pkg.categories || []).catch(() => ({ texts: null, error: 'unavailable' }));
         if (!r.texts) { trFailed = true; toast(t(r.error === 'quota' ? 'translate.quota' : 'translate.unavailable'), 5000); break; }
         trProvider = r.provider;
         part.forEach((x, k) => trText.set(x.id, r.texts[k] || ''));

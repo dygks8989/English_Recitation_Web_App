@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { termKey, appliesTo, rankEntries, cleanEntry, findUserEntries, termsInText, USER_DICT_LIMITS } from '../src/words/userDict.js';
+import { termKey, appliesTo, rankEntries, cleanEntry, findUserEntries, termsInText, glossaryText, glossMeaning, USER_DICT_LIMITS } from '../src/words/userDict.js';
 import { DictData, createBundledDictionary, createDictionaryService } from '../src/words/index.js';
 import { queryPackages } from '../src/document/packageQuery.js';
 import { PRESET_CATEGORIES, CATEGORY_GROUPS, categoryNameKey } from '../src/data/categoryPresets.js';
@@ -64,6 +64,25 @@ test('TC-DIC-009 ⑤: 문장 속 용어(활용형 원형 복원·구·등장 순
   assert.deepEqual(acc.map((x) => x.entry.meaning), ['상계하다', '원장', '우아함']);
   const chr = await termsInText(text, ['p:christianity'], { list: LIST, lemmaDict });
   assert.deepEqual(chr.map((x) => x.entry.meaning), ['은혜']);
+});
+
+test('TC-DIC-009: 기계 번역 전 원문 속 내 사전 용어를 대표 뜻으로 바꾼다', async () => {
+  await bundled.ready();
+  const lemmaDict = bundled.lemmaDict();
+  assert.equal(glossMeaning('국가(역사); 나라, 민족'), '국가');
+  assert.equal(glossMeaning(' 성령 / 영 '), '성령');
+  const list = [...LIST, E('9', 'Holy Spirit', '성령(기독교), 거룩한 영', ['p:christianity']), E('10', 'justified', '의롭게 된')];
+  // 여러 단어 항목이 먼저, 대소문자 무시, 원형(ledgers → ledger), 같은 용어 여러 번
+  const a = await glossaryText('The Holy  Spirit gave grace; grace again.', ['p:christianity'], { list, lemmaDict });
+  assert.equal(a.text, 'The 성령 gave 은혜; 은혜 again.');
+  assert.deepEqual(a.applied.map((x) => x.term), ['Holy Spirit', 'grace']);
+  const b = await glossaryText('Post two ledgers and set off the balance.', ['p:accounting'], { list, lemmaDict });
+  assert.equal(b.text, 'Post two 원장 and 상계하다 the balance.');
+  // 카테고리 밖 항목은 쓰지 않고, 공통 항목은 쓴다
+  const c = await glossaryText('He was justified by grace.', ['p:cs'], { list, lemmaDict });
+  assert.equal(c.text, 'He was 의롭게 된 by 우아함.');
+  const d = await glossaryText('Nothing here.', [], { list, lemmaDict });
+  assert.deepEqual(d, { text: 'Nothing here.', applied: [] });
 });
 
 test('TC-DIC-009 ⑥: 사전 검색 결과에 맥락에 맞는 사용자 뜻이 먼저 나온다', async () => {

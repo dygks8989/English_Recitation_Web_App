@@ -138,3 +138,54 @@ export async function termsInText(text, cats, opt = {}) {
   }
   return [...best.values()].sort((a, b) => a.at - b.at);
 }
+
+/**
+ * 기계 번역용 대표 뜻: 첫 뜻 하나(쉼표·세미콜론·빗금·가운뎃점 앞), 괄호 보충은 뺀다.
+ * @param {string} meaning
+ */
+export function glossMeaning(meaning) {
+  const first = String(meaning || '').split(/[;,/·\n]/)[0] || '';
+  return first.replace(/\s*[(（][^)）]*[)）]/g, '').trim();
+}
+
+/**
+ * 내 사전을 기계 번역에 우선 적용하기 위한 원문 치환(SRS-DIC-009).
+ * 번역기에는 용어집 기능이 없으므로(브라우저 번역기·MyMemory), 번역 전에 원문 속 내 사전 용어를 그 대표 뜻(한국어)으로 바꿔 보낸다.
+ * 번역기는 이미 한국어인 부분을 그대로 두므로 번역문에 내 뜻이 들어간다.
+ * - 여러 단어 항목을 먼저(긴 것 우선) 찾고, 한 단어 항목은 토큰의 원문 형태·원형 후보로 찾는다. 겹치는 자리는 먼저 잡은 것이 이긴다.
+ * - 같은 표제어가 여러 번 나오면 모두 바꾼다. 항목 우선순위는 rankEntries(카테고리가 겹치는 뜻 → 공통 뜻).
+ * @param {string} text
+ * @param {string[] | undefined | null} cats
+ * @param {{ lemmaDict?: Map<string, any> | Record<string, any> | null, list?: any[] }} [opt]
+ * @returns {Promise<{ text: string, applied: { term: string, meaning: string }[] }>}
+ */
+export async function glossaryText(text, cats, opt = {}) {
+  const all = rankEntries((opt.list || await listUserDict()).filter((e) => appliesTo(e, cats) && glossMeaning(e.meaning)), cats);
+  if (!all.length || !text) return { text, applied: [] };
+  const byKey = new Map();
+  for (const e of all) if (!byKey.has(e.term_key)) byKey.set(e.term_key, e);
+  /** @type {{ s: number, e: number, mean: string, term: string }[]} */
+  const spans = [];
+  const free = (s, e) => spans.every((x) => e <= x.s || s >= x.e);
+  // 여러 단어 항목: 원문에서 단어 경계 일치(대소문자 무시, 단어 사이 공백·하이픈 차이 무시)
+  const multi = [...byKey.values()].filter((e) => e.term_key.includes(' ')).sort((a, b) => b.term_key.length - a.term_key.length);
+  for (const e of multi) {
+    const pat = e.term_key.split(' ').map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/'/g, "['’]")).join('[\\s-]+');
+    const re = new RegExp(`(?<![\\p{L}\\p{N}])${pat}(?![\\p{L}\\p{N}])`, 'giu');
+    for (const m of text.matchAll(re)) if (free(m.index, m.index + m[0].length)) spans.push({ s: m.index, e: m.index + m[0].length, mean: glossMeaning(e.meaning), term: e.term });
+  }
+  // 한 단어 항목: 토큰마다 원문 형태 → 원형 후보 순으로 찾는다
+  for (const tk of wordTokens(text)) {
+    if (!free(tk.start, tk.end)) continue;
+    const keys = [termKey(tk.text), ...(opt.lemmaDict ? lemmaCandidates(tk.text, opt.lemmaDict) : [])];
+    const e = keys.map((k) => byKey.get(k)).find((x) => x && !x.term_key.includes(' '));
+    if (e) spans.push({ s: tk.start, e: tk.end, mean: glossMeaning(e.meaning), term: e.term });
+  }
+  if (!spans.length) return { text, applied: [] };
+  spans.sort((a, b) => a.s - b.s);
+  let out = '', at = 0;
+  for (const x of spans) { out += text.slice(at, x.s) + x.mean; at = x.e; }
+  out += text.slice(at);
+  const applied = [...new Map(spans.map((x) => [x.term, { term: x.term, meaning: x.mean }])).values()];
+  return { text: out, applied };
+}
