@@ -15,7 +15,11 @@ import {
 import { recordWordResults } from '../../learning/index.js';
 import { appBar } from '../components/shell.js';
 import { icon } from '../components/icons.js';
-import { toast } from '../components/feedback.js';
+import { toast, cheer, celebrate } from '../components/feedback.js';
+
+/** 같은 결과로 화면을 다시 그려도 축하는 한 번만. @type {WeakSet<object>} */
+const celebrated = new WeakSet();
+const celebrateOnce = (key) => { if (key && !celebrated.has(key)) { celebrated.add(key); setTimeout(celebrate, 0); } return null; };
 import { labelChip } from '../components/vocabUi.js';
 import { speakTerm } from '../components/dictPopup.js';
 
@@ -66,7 +70,7 @@ export async function renderWordStudy(main) {
   let wrongOnly = false;
 
   if (!items.length) {
-    main.replaceChildren(appBar({ title: t('wqz.title'), back: '#/words' }),
+    replaceChildren(main, appBar({ title: t('wqz.title'), back: '#/words' }),
       h('div', { class: 'empty page' }, h('h2', null, t('wqz.noWords')), h('p', { class: 'muted' }, t('wbk.empty.body')), h('a', { class: 'btn', href: '#/words', dataset: { back: '' } }, t('wbk.title'))));
     return () => {};
   }
@@ -82,8 +86,7 @@ export async function renderWordStudy(main) {
 
   function setupView() {
     const labelBox = h('div', { class: 'stack', style: 'gap: 8px' });
-    const paintLabels = () => labelBox.replaceChildren(
-      h('div', { class: 'chip-row', role: 'group', 'aria-label': t('wqz.labels') }, labels.map((l) => h('button', {
+    const paintLabels = () => replaceChildren(labelBox, h('div', { class: 'chip-row', role: 'group', 'aria-label': t('wqz.labels') }, labels.map((l) => h('button', {
         type: 'button', class: 'toggle-chip label-filter', 'aria-pressed': String(setup.labels.includes(l.id)), onClick: () => {
           setup.labels = setup.labels.includes(l.id) ? setup.labels.filter((x) => x !== l.id) : [...setup.labels, l.id];
           paintLabels(); refreshCount();
@@ -96,15 +99,14 @@ export async function renderWordStudy(main) {
     const rangeExtra = h('div', { class: 'cond-grid' });
     const paintRange = () => {
       if (setup.range === 'period') {
-        rangeExtra.replaceChildren(
-          h('div', { class: 'field' }, h('label', { for: 'wq-from' }, t('wqz.from')), h('input', { id: 'wq-from', class: 'input', type: 'date', value: setup.from, onChange: (e) => { setup.from = e.target.value; refreshCount(); } })),
+        replaceChildren(rangeExtra, h('div', { class: 'field' }, h('label', { for: 'wq-from' }, t('wqz.from')), h('input', { id: 'wq-from', class: 'input', type: 'date', value: setup.from, onChange: (e) => { setup.from = e.target.value; refreshCount(); } })),
           h('div', { class: 'field' }, h('label', { for: 'wq-to' }, t('wqz.to')), h('input', { id: 'wq-to', class: 'input', type: 'date', value: setup.to, onChange: (e) => { setup.to = e.target.value; refreshCount(); } })));
       } else if (setup.range === 'wrong') {
-        rangeExtra.replaceChildren(h('div', { class: 'field' }, h('label', { for: 'wq-top' }, t('wqz.top')),
+        replaceChildren(rangeExtra, h('div', { class: 'field' }, h('label', { for: 'wq-top' }, t('wqz.top')),
           h('input', { id: 'wq-top', class: 'input', type: 'number', min: 1, max: WQZ_LIMITS.countMax, value: setup.top, onChange: (e) => {
             setup.top = Math.max(1, Math.min(WQZ_LIMITS.countMax, Math.round(Number(e.target.value)) || 10)); e.target.value = String(setup.top); refreshCount();
           } })));
-      } else rangeExtra.replaceChildren();
+      } else replaceChildren(rangeExtra);
     };
     paintRange();
 
@@ -119,13 +121,13 @@ export async function renderWordStudy(main) {
     const typeBox = h('div', { class: 'chip-row', role: 'group', 'aria-label': t('wqz.types') });
     const fmtBox = h('div');
     const paintTypes = () => {
-      typeBox.replaceChildren(...['meaning', 'word', 'context'].map((k) => h('button', {
+      replaceChildren(typeBox, ...['meaning', 'word', 'context'].map((k) => h('button', {
         type: 'button', class: 'toggle-chip', 'aria-pressed': String(setup.types.includes(k)), onClick: () => {
           const next = setup.types.includes(k) ? setup.types.filter((x) => x !== k) : [...setup.types, k];
           if (!next.length) { toast(t('wqz.typeRequired')); return; }
           setup.types = next; paintTypes();
         } }, setup.types.includes(k) ? '✓ ' : '', t(`wqz.type.${k}`))));
-      fmtBox.replaceChildren(setup.types.includes('meaning') ? h('div', { class: 'field' }, h('span', { class: 'label' }, t('wqz.meaningFormat')),
+      replaceChildren(fmtBox, setup.types.includes('meaning') ? h('div', { class: 'field' }, h('span', { class: 'label' }, t('wqz.meaningFormat')),
         segmented(t('wqz.meaningFormat'), [{ value: 'input', label: t('wqz.format.input') }, { value: 'choice', label: t('wqz.format.choice') }], setup.meaningFormat,
           (v) => { setup.meaningFormat = /** @type {any} */ (v); })) : '');
     };
@@ -254,7 +256,8 @@ export async function renderWordStudy(main) {
         h('div', { class: 'row', style: 'align-items: flex-end' },
           h('div', { class: 'rate' + (s.rate >= 80 ? ' ok' : ''), style: 'flex: 1' }, String(s.rate), h('span', null, '%')),
           h('div', { class: 'small muted', style: 'text-align: right' }, t('wqz.resultStat', { ok: s.correct, total: s.total }),
-            s.retries ? [h('br'), t('wqz.retryStat', { n: s.retries, ok: s.recovered })] : null))),
+            s.retries ? [h('br'), t('wqz.retryStat', { n: s.retries, ok: s.recovered })] : null)),
+        cheer(s.rate), s.rate >= 80 ? celebrateOnce(session) : null),
       s.wrong.length ? h('section', { class: 'card', 'aria-labelledby': 'wq-wrong' },
         h('h2', { id: 'wq-wrong', class: 'result-label' }, t('quiz.wrongList'), ' ', h('span', { class: 'muted' }, s.wrong.length)),
         h('ol', { class: 'wrong-list' }, s.wrong.map((q) => h('li', null,
@@ -270,18 +273,18 @@ export async function renderWordStudy(main) {
   function paint() {
     if (disposed) return;
     if (!session) {
-      main.replaceChildren(appBar({ title: t('wqz.title'), back: '#/words' }), setupView());
+      replaceChildren(main, appBar({ title: t('wqz.title'), back: '#/words' }), setupView());
       return;
     }
     if (!main.querySelector('.study')) {
-      main.replaceChildren(h('div', { class: 'study' },
+      replaceChildren(main, h('div', { class: 'study' },
         h('header', { class: 'study-head' },
           h('div', { class: 'appbar' }, h('button', { class: 'icon-btn', 'aria-label': t('study.close'), onClick: () => { session = null; answered = null; paint(); } }, icon('close')), titleEl),
           h('div', { class: 'progress' }, h('div', { class: 'track' }, progressFill), progressText)),
         body));
     }
     const p = session.progress();
-    titleEl.replaceChildren(t('wqz.title'), h('span', { class: 'sub' }, session.done ? t('wqz.resultTitle')
+    replaceChildren(titleEl, t('wqz.title'), h('span', { class: 'sub' }, session.done ? t('wqz.resultTitle')
       : t(`wqz.type.${session.current.q.type}`) + (wrongOnly ? ` · ${t('wqz.wrongMode')}` : '')));
     progressFill.style.width = `${Math.round(((session.done ? p.total : p.index) / p.total) * 100)}%`;
     progressText.textContent = session.done ? t('quiz.done') : p.inRetry ? t('wqz.posRetry', { m: p.index - p.main + 1, total: p.total - p.main }) : t('quiz.pos', { m: p.index + 1, total: p.main });

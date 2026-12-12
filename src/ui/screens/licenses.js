@@ -4,7 +4,7 @@
  * 기기 내 음성 모델은 audio 모듈의 카탈로그(MODEL_CATALOG)에서 그대로 가져와 목록과 고지가 어긋나지 않게 한다.
  * 구성 요소를 추가·갱신하면 THIRD_PARTY와 vendor/<폴더>/VERSION.txt를 함께 고친다(tests/licenses.test.js가 대조).
  */
-import { h } from '../../core/dom.js';
+import { h, replaceChildren } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { MODEL_CATALOG } from '../../audio/index.js';
 import { appBar } from '../components/shell.js';
@@ -96,8 +96,7 @@ export function renderLicenses(main) {
     name: `${m.name} (${t(m.kind === 'tts' ? 'lic.modelTts' : 'lic.modelStt')})`, version: m.version, license: m.license, holder: m.source,
     files: [], links: [{ label: t('lic.modelCard'), url: m.sourceUrl }],
   }));
-  main.replaceChildren(
-    appBar({ title: t('lic.title'), back: '#/settings' }),
+  replaceChildren(main, appBar({ title: t('lic.title'), back: '#/settings' }),
     h('div', { class: 'page' },
       h('p', { class: 'small muted', style: 'margin: 0' }, t('lic.intro')),
       h('h2', { class: 'license-group' }, t('lic.bundled')),

@@ -3,7 +3,7 @@
  * 문장 복습은 평가형 부품(studyEval.js)을 콘텐츠 없이 붙여 쓰기·말하기·빈칸 중 하나로 진행하고,
  * 완료 시 이력(content_id null, result_json.review)과 시도를 저장해 숙련도·복습일을 갱신한다.
  */
-import { h } from '../../core/dom.js';
+import { h, replaceChildren } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { navigate } from '../../core/router.js';
 import { now, newId, getSetting, applyRecordingRetention } from '../../data/index.js';
@@ -108,7 +108,6 @@ export async function renderReview(main) {
 
   const weakSec = h('section', { class: 'card stack', 'aria-labelledby': 'rv-weak' },
     h('h2', { id: 'rv-weak', class: 'section-title', style: 'margin: 0' }, t('review.weakTitle'), ' ', h('span', { class: 'muted' }, data.weak.length)),
-    h('p', { class: 'small muted', style: 'margin: 0' }, t('review.weakBody')),
     data.weak.length
       ? [
         h('button', { class: 'btn', onClick: () => start(data.weak, 'weak') }, t('review.weakAll', { n: Math.min(REVIEW_BATCH, data.weak.length) })),
@@ -139,18 +138,23 @@ export async function renderReview(main) {
     pkgBody);
   loadWrongByPackage().catch(() => []).then((byPkg) => {
     pkgCount.textContent = String(byPkg.length);
-    pkgBody.replaceChildren(byPkg.length
+    replaceChildren(pkgBody, byPkg.length
       ? h('ul', { class: 'eval-hist' }, byPkg.slice(0, LIST_MAX).map((x) => h('li', null,
         h('a', { href: `#/pkg/${x.pkg.id}/learn/review` }, h('span', { class: 'eval-hist-main' }, h('strong', null, x.pkg.name)),
           h('span', { class: 'chip weak' }, t('review.pkgCount', { n: x.count }))))))
       : h('p', { class: 'muted', style: 'margin: 0' }, t('review.pkgEmpty')));
   });
 
-  main.replaceChildren(
-    appBar({ title: t('nav.review'), root: true }),
+  replaceChildren(main, appBar({ title: t('nav.review'), root: true }),
     h('div', { class: 'page stack review-page' },
-      h('p', { class: 'small muted', style: 'margin: 0' }, t('review.rule')),
-      pkgSec, dueSec, weakSec, wordSec));
+      // 맨 위에는 오늘 할 양과 걸릴 시간만. 숙련도·취약 판정 규칙은 맨 아래 접기 영역에 둔다.
+      h('p', { class: 'review-today' }, data.due.length || data.words.length
+        ? t('review.today', { s: data.due.length, w: data.words.length, min: Math.max(1, Math.round((Math.min(REVIEW_BATCH, data.due.length) * 30 + data.words.length * 8) / 60)) })
+        : t('review.todayNone')),
+      dueSec, weakSec, wordSec, pkgSec,
+      h('details', { class: 'small muted review-rules' },
+        h('summary', { class: 'more-summary' }, t('review.rulesTitle')),
+        h('p', null, t('review.rule')), h('p', null, t('review.weakBody')))));
 }
 
 /**
@@ -183,7 +187,7 @@ export async function renderReviewStudy(main) {
   const titleEl = h('h1');
   const paint = () => {
     if (!ctl) return;
-    titleEl.replaceChildren(t('review.studyTitle', { mode: t(`review.mode.${kind}`) }),
+    replaceChildren(titleEl, t('review.studyTitle', { mode: t(`review.mode.${kind}`) }),
       h('span', { class: 'sub' }, t(state.source === 'weak' ? 'review.weakTitle' : 'review.dueTitle')));
     const pr = ctl.progress();
     progressFill.style.width = `${Math.round((pr.pos / pr.total) * 100)}%`;
@@ -204,7 +208,7 @@ export async function renderReviewStudy(main) {
     } catch { toast(t('error.save')); }
     const after = await getMastery(sentences.map((s) => s.id)).catch(() => new Map());
     paint();
-    statusBox.replaceChildren(h('div', { class: 'done-box' },
+    replaceChildren(statusBox, h('div', { class: 'done-box' },
       h('strong', null, t('review.doneTitle')),
       h('ul', { class: 'review-list', style: 'text-align: left; width: 100%' }, sentences.map((s) => {
         const b = before.get(s.id) ?? 0;
@@ -234,7 +238,7 @@ export async function renderReviewStudy(main) {
   };
   mount();
 
-  main.replaceChildren(h('div', { class: 'study' },
+  replaceChildren(main, h('div', { class: 'study' },
     h('header', { class: 'study-head' },
       h('div', { class: 'appbar' },
         h('a', { class: 'icon-btn', href: '#/review', dataset: { back: '' }, 'aria-label': t('study.close') }, icon('close')),

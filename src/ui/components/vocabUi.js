@@ -2,7 +2,7 @@
  * 단어장 공통 UI: 사전 팝업의 즐겨찾기 버튼(SRS-WBK-001/002), 직접 등록(SRS-ITF-014 ③),
  * 레이블 편집 대화상자(SRS-WBK-005/006), 레이블 지정 시트(SRS-WBK-008).
  */
-import { h } from '../../core/dom.js';
+import { h, replaceChildren } from '../../core/dom.js';
 import { trackOverlay } from '../../core/router.js';
 import { t } from '../../core/i18n.js';
 import { findVocab, addFavorite, removeFavorites, saveLabel, listLabels, setLabelFor, LABEL_COLORS, VOCAB_LIMITS, POS_KEYS } from '../../words/index.js';
@@ -54,7 +54,7 @@ export function favoriteButton(res, context) {
     btn.setAttribute('aria-pressed', String(!!saved));
     btn.setAttribute('aria-label', t(saved ? 'wbk.saved' : 'wbk.add'));
     btn.classList.toggle('on', !!saved);
-    btn.replaceChildren(icon(saved ? 'starFill' : 'star', 22));
+    replaceChildren(btn, icon(saved ? 'starFill' : 'star', 22));
   };
   const refresh = async () => { saved = await findVocab(payload.term); paint(); };
   const add = async () => {
@@ -133,7 +133,7 @@ export async function openLabelEditor(label = null) {
   const name = h('input', { id: 'lb-name', class: 'input', maxlength: VOCAB_LIMITS.labelName, value: label?.name || '', required: true });
   const desc = h('input', { id: 'lb-desc', class: 'input', maxlength: VOCAB_LIMITS.labelDesc, value: label?.description || '' });
   const swatches = h('div', { class: 'swatches', role: 'radiogroup', 'aria-label': t('wbk.labelColor') });
-  const paintSw = () => swatches.replaceChildren(...LABEL_COLORS.map((c, i) => h('button', { type: 'button', class: 'swatch', role: 'radio', 'aria-checked': String(c === color),
+  const paintSw = () => replaceChildren(swatches, ...LABEL_COLORS.map((c, i) => h('button', { type: 'button', class: 'swatch', role: 'radio', 'aria-checked': String(c === color),
     'aria-label': t('wbk.colorN', { n: i + 1 }), style: `background: ${c}`, onClick: () => { color = c; paintSw(); } }, c === color ? '✓' : '')));
   paintSw();
   const content = h('div', { class: 'stack' },
@@ -171,7 +171,7 @@ export function openLabelAssign(vocabIds, current) {
     const list = h('div', { class: 'label-assign' });
     const paint = async () => {
       const labels = await listLabels();
-      list.replaceChildren(...(labels.length ? labels.map((l) => {
+      replaceChildren(list, ...(labels.length ? labels.map((l) => {
         const n = vocabIds.filter((id) => (current.get(id) || []).includes(l.id)).length;
         const state = n === 0 ? 'false' : n === vocabIds.length ? 'true' : 'mixed';
         return h('button', { class: 'sheet-item', role: 'checkbox', 'aria-checked': state, onClick: async () => {

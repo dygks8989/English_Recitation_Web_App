@@ -1,7 +1,7 @@
 /**
  * 레이블 관리(SRS-WBK-005~007): 목록(색·이름·설명·연결 단어 수), 만들기(최대 100개), 고치기, 삭제(연결 단어 수 확인, 단어는 유지).
  */
-import { h } from '../../core/dom.js';
+import { h, replaceChildren } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { listLabels, deleteLabel, VOCAB_LIMITS } from '../../words/index.js';
 import { appBar } from '../components/shell.js';
@@ -27,8 +27,7 @@ export async function renderLabels(main) {
     rerender();
   }
 
-  main.replaceChildren(
-    appBar({ title: t('wbk.labels'), sub: t('wbk.labelCount', { n: labels.length, max: VOCAB_LIMITS.labels }), back: '#/words' }),
+  replaceChildren(main, appBar({ title: t('wbk.labels'), sub: t('wbk.labelCount', { n: labels.length, max: VOCAB_LIMITS.labels }), back: '#/words' }),
     h('div', { class: 'page' },
       labels.length ? h('ul', { class: 'label-list' }, labels.map((l) => h('li', { class: 'card' },
         h('div', { style: 'flex: 1; min-width: 0' }, labelChip(l), l.description ? h('p', { class: 'small muted', style: 'margin: 4px 0 0' }, l.description) : null),

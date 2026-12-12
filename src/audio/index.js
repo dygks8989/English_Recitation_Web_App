@@ -7,7 +7,6 @@ import { createPiperProvider } from './tts/piper.js';
 import { registerSTTProvider } from './stt/provider.js';
 import { createWebSpeechSTT } from './stt/webspeech.js';
 import { createDeviceSTT } from './stt/device.js';
-import { createAzurePronProvider, registerPronProvider } from './pron/provider.js';
 import { createMp3Service } from './mp3/export.js';
 import { pruneRetiredModels } from './models/manager.js';
 import { getSetting, setSetting } from '../data/index.js';
@@ -26,10 +25,6 @@ export { cacheKey, normalizeText, textHash } from './tts/cache.js';
 export { beginTtsWait, currentTtsWait, onTtsWait, estimateFraction } from './tts/activity.js';
 export { shortVoiceName } from './tts/voiceInfo.js';
 export { buildAudioInventory, listAudioInventory, deleteAudio, audioUsage, audioKind } from './manage.js';
-
-export { getPronunciationProvider, pronProvider, registerPronProvider, createAzurePronProvider, AZURE_SECRET, quotaError } from './pron/provider.js';
-export { parseAzureResult, assessmentHeader, azureEndpoint, azureErrorKey, isValidRegion, AZURE_ID } from './pron/azure.js';
-export { PRON_LIMITS, PRON_MONTHLY_MINUTES, PRON_WEAK_WORD, monthlyLimitSec } from './pron/limits.js';
 
 export { createMp3Service, createMp3Encoder, mp3FileName, rangeFileName, safeFilePart, MP3_KBPS, MP3_GAP, MP3_REPEAT, MP3_MAX_SENTENCES } from './mp3/export.js';
 export { concatMp3, scanFrames, parseHeader, mp3DurationMs, silentFrame } from './mp3/frames.js';
@@ -53,8 +48,6 @@ export async function initAudio() {
   mp3Service = createMp3Service({ provider: piperProvider });
   deviceSTT = createDeviceSTT();
   registerSTTProvider(deviceSTT);
-  const pron = createAzurePronProvider();
-  registerPronProvider(pron);
   // 지원을 끝낸 모델(예: Kokoro)이 남아 있으면 지우고, 그 음성을 고른 상태였으면 브라우저 음성으로 되돌린다.
   const gone = await pruneRetiredModels().catch(() => []);
   const cur = String(getSetting('voice.voiceName') || '');
@@ -62,5 +55,5 @@ export async function initAudio() {
     await setSetting('voice.voiceName', '').catch(() => {});
     await setSetting('voice.provider', 'webspeech').catch(() => {});
   }
-  await Promise.all([piperProvider.refresh(), deviceSTT.refresh(), pron.refresh()]);
+  await Promise.all([piperProvider.refresh(), deviceSTT.refresh()]);
 }

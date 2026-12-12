@@ -1,8 +1,8 @@
 /**
  * 설정(SRS-SYS-010): 화면·음성·뷰어·학습 그룹. 변경은 즉시 적용·저장된다(SRS-REL-008).
- * 저장·백업 그룹은 백업·복원(SRS-REL-004/005), 발음 평가 그룹은 API 키·월 한도·사용량(SEC-001, ITF-015), 로그는 MNT-004.
+ * 저장·백업 그룹은 백업·복원(SRS-REL-004/005), 사전 그룹에 온라인 사용량(ITF-015), 로그는 MNT-004.
  */
-import { h } from '../../core/dom.js';
+import { h, replaceChildren } from '../../core/dom.js';
 import { renderTicket } from '../../core/router.js';
 import { t } from '../../core/i18n.js';
 import { getSetting, setSetting, resetGroup, applyRecordingRetention, RECORDING_RETENTION, RECORDING_DAYS, storageStatus, requestPersist } from '../../data/index.js';
@@ -17,8 +17,7 @@ import { toast } from '../components/feedback.js';
 import { dictCacheCount, clearDictCache } from '../../words/index.js';
 import { runBackup, pickAndRestore, lastBackupText } from '../components/backupUi.js';
 import { BACKUP_REMIND_DAYS } from '../../data/index.js';
-import { pronSettingsBody, logSection } from '../components/pronSettings.js';
-import { translatorKeyBlock } from '../components/translatorKey.js';
+import { logSection, onlineUsageLines } from '../components/logSettings.js';
 
 /**
  * 라디오 그룹(세그먼트) 생성.
@@ -102,6 +101,10 @@ export async function renderSettings(main, focus, again = false) {
   const sttList = listSTTProviders();
   const sttOk = sttList.filter((x) => x.isAvailable());
   const learning = group('settings.learning', 'learning', rerender,
+    h('div', { class: 'field' }, h('label', { for: 'set-goal' }, t('settings.dailyGoal')),
+      h('select', { id: 'set-goal', class: 'select', onChange: (e) => setSetting('learning.dailyGoalMin', Number(e.target.value)) },
+        [5, 10, 15, 20, 30, 45, 60].map((n) => h('option', { value: n, selected: n === Number(getSetting('learning.dailyGoalMin')) }, t('settings.minutesN', { n })))),
+      h('span', { class: 'small muted' }, t('settings.dailyGoalHint'))),
     toggle('learning.autoNextStep', 'settings.autoNextStep'),
     h('h3', { class: 'settings-sub' }, t('settings.writing')),
     toggle('learning.strictWriting', 'settings.strictWriting', t('settings.strictWritingHint')),
@@ -205,7 +208,7 @@ export async function renderSettings(main, focus, again = false) {
   const dictGroup = group('settings.dictionary', 'dictionary', rerender,
     toggle('dictionary.online', 'settings.dictOnline', t('settings.dictOnlineHint')),
     toggle('dictionary.translateOnline', 'settings.translateOnline', t('settings.translateOnlineHint')),
-    await translatorKeyBlock(rerender),
+    ...(await onlineUsageLines()),
     h('div', { class: 'row' }, h('span', { class: 'small', style: 'flex: 1' }, t('settings.dictCache', { n: cacheN })),
       h('button', { class: 'btn', style: 'min-height: 36px', disabled: !cacheN, onClick: async () => { await clearDictCache(); toast(t('settings.dictCacheCleared')); rerender(); } }, t('settings.dictCacheClear'))),
     h('a', { class: 'row', href: '#/words/dict', style: 'gap: 8px; min-height: 44px; color: inherit; text-decoration: none' },
@@ -213,8 +216,7 @@ export async function renderSettings(main, focus, again = false) {
       icon('chevron', 20)),
     h('p', { class: 'small muted', style: 'margin: 0' }, t('settings.dictSource')));
 
-  // ---------- 발음 평가(SRS-SEC-001, ITF-009/015) ----------
-  const pronGroup = group('settings.pron', 'pron', rerender, ...(await pronSettingsBody(rerender)));
+  // ---------- 로그(SRS-MNT-004) ----------
   const logGroup = await logSection();
 
   // ---------- 정보: 오픈 소스 라이선스(SRS-MNT-005) ----------
@@ -226,9 +228,13 @@ export async function renderSettings(main, focus, again = false) {
       icon('chevron', 20)));
 
   if (!current()) return; // 그리는 동안 다른 화면으로 이동함
-  main.replaceChildren(
-    appBar({ title: t('settings.title'), root: !focus, back: focus ? () => history.back() : undefined, actions: [h('span', { class: 'status-dot', style: 'padding-right: 8px' }, t('settings.autosave'))] }),
-    h('div', { class: 'page' }, display, voice, viewer, learning, pronGroup, backupGroup, storageGroup, docGroup, dictGroup, logGroup, aboutGroup),
+  replaceChildren(main, appBar({ title: t('settings.title'), root: !focus, back: focus ? () => history.back() : undefined, actions: [h('span', { class: 'status-dot', style: 'padding-right: 8px' }, t('settings.autosave'))] }),
+    // 긴 설정 화면: 맨 위에 그룹 바로 가기(가로로 넘기는 칩)를 둔다.
+    h('nav', { class: 'settings-jump', 'aria-label': t('settings.jump') },
+      [['display', 'settings.display'], ['voice', 'settings.voice'], ['viewer', 'settings.viewer'], ['learning', 'settings.learning'], ['backup', 'settings.backup'],
+        ['storage', 'storage.title'], ['document', 'settings.document'], ['dictionary', 'settings.dictionary'], ['log', 'settings.log'], ['about', 'settings.about']]
+        .map(([id, key]) => h('button', { class: 'toggle-chip', onClick: () => main.querySelector(`#g-${id}`)?.closest('section')?.scrollIntoView({ block: 'start', behavior: 'smooth' }) }, t(key)))),
+    h('div', { class: 'page' }, display, voice, viewer, learning, backupGroup, storageGroup, docGroup, dictGroup, logGroup, aboutGroup),
   );
   if (focus && !again) main.querySelector(`#g-${CSS.escape(focus)}`)?.closest('section')?.scrollIntoView({ block: 'start' });
 }

@@ -284,3 +284,40 @@ export function toCsv(rows) {
   };
   return '﻿' + rows.map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';
 }
+
+/** 'YYYY-MM-DD'(현지 날짜). */
+const localDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+/**
+ * 연속 학습일(동기 부여 지표). 일별 요약(stat_daily)에서 학습한 날(세션·단어 학습·학습 시간 중 하나라도 있는 날)을 모아
+ * 오늘부터 하루씩 거슬러 센다. 오늘 아직 학습하지 않았으면 어제부터 센다(오늘 하면 이어진다).
+ * @param {{ day: string, sessions?: number, word_sessions?: any[], seconds?: number }[]} rows
+ * @param {Date} [now]
+ * @returns {{ days: number, studiedToday: boolean, best: number, todaySeconds: number }}
+ */
+export function studyStreak(rows, now = new Date()) {
+  const studied = new Set();
+  let todaySeconds = 0;
+  const today = localDay(now);
+  for (const r of rows) {
+    if ((r.sessions || 0) > 0 || (r.word_sessions?.length || 0) > 0 || (r.seconds || 0) > 0) studied.add(r.day);
+    if (r.day === today) todaySeconds += r.seconds || 0;
+  }
+  const studiedToday = studied.has(today);
+  const cur = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (!studiedToday) cur.setDate(cur.getDate() - 1);
+  let days = 0;
+  while (studied.has(localDay(cur))) { days++; cur.setDate(cur.getDate() - 1); }
+  // 최장 기록: 정렬한 날짜에서 하루 간격으로 이어지는 가장 긴 구간
+  let best = 0;
+  let run = 0;
+  let prev = null;
+  for (const d of [...studied].sort()) {
+    const [y, m, dd] = d.split('-').map(Number);
+    const t = new Date(y, m - 1, dd).getTime();
+    run = prev != null && Math.round((t - prev) / 86400000) === 1 ? run + 1 : 1;
+    best = Math.max(best, run);
+    prev = t;
+  }
+  return { days, studiedToday, best, todaySeconds };
+}

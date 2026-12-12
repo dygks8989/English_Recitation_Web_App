@@ -2,18 +2,20 @@
  * 라이브러리(홈): 학습 패키지 목록(SRS-PKG-005 카드·목록 보기, 정렬, 페이지)·검색(SRS-PKG-006)과 문서 등록·패키지 가져오기 진입.
  * 패키지별 메뉴: 학습·편집, 내보내기(PKG-011), 삭제(PKG-010).
  */
-import { h } from '../../core/dom.js';
+import { h, replaceChildren } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { getSetting, setSetting, storageStatus, listAllCategories, categoryMap, APP_VERSION } from '../../data/index.js';
-import { listPackages, queryPackages, setPackageCategories, PACKAGE_SORTS, PACKAGE_PAGE_SIZES, PACKAGE_SEARCH_DEBOUNCE } from '../../document/index.js';
+import { listPackages, queryPackages, setPackageCategories, PACKAGE_SORTS, PACKAGE_SEARCH_DEBOUNCE } from '../../document/index.js';
 import { appBar } from '../components/shell.js';
 import { icon } from '../components/icons.js';
-import { reviewCounts, packageProgress, loadHistoryAndContents, packageSummaryStats } from '../../learning/index.js';
+import { reviewCounts, packageProgress, loadHistoryAndContents, packageSummaryStats, loadStreak } from '../../learning/index.js';
 import { fmtDuration } from './pkgEval.js';
 import { openSheet, toast } from '../components/feedback.js';
 import { categoryChips, openCategoryDialog } from '../components/categoryUi.js';
 import { exportPackageFlow, deletePackageFlow, pickAndImport } from '../components/packageUi.js';
 import { openRecitationEntry } from './recitationEntry.js';
+import { startSample } from '../components/quickStart.js';
+import { navigate } from '../../core/router.js';
 import { runBackup, backupReminderDays } from '../components/backupUi.js';
 
 const fmtDate = (iso) => new Date(iso).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' });
@@ -56,20 +58,33 @@ export async function renderLibrary(main) {
           h('span', { class: 'small muted' }, t('home.storageBody', { pct: Math.round(storage.ratio * 100) }))),
         h('a', { class: 'btn primary small-btn', href: '#/settings/audio' }, t('home.storageGo'))))
     : null;
+  // 오늘의 학습(동기 부여): 연속 학습일·오늘 목표·이어하기. 일별 요약을 읽으므로 화면을 그린 뒤 채운다(PRF-001).
+  const todayCard = items.length ? todayLearning(items) : null;
   const catMap = categoryMap(cats);
   const list = items.length ? packageList(main, items, catMap) : h('div', { class: 'empty page' },
     h('h2', null, t('library.empty.title')),
     h('p', { class: 'muted', style: 'margin: 0' }, t('library.empty.body')),
+    // 첫 실행: 이 앱으로 어떻게 공부하는지 3단계로 보이고, 샘플 글로 바로 체험하게 한다.
+    h('ol', { class: 'how-steps' }, [1, 2, 3].map((n) => h('li', null, h('strong', null, t(`library.how${n}`)), h('span', { class: 'small muted' }, t(`library.how${n}Sub`))))),
+    h('button', { class: 'btn primary block sample-btn', onClick: async (e) => {
+      e.currentTarget.disabled = true;
+      try {
+        const r = await startSample();
+        toast(t('library.sampleDone'));
+        navigate(r.contentIds.length ? `/study/${r.contentIds[0]}/restart` : `/pkg/${r.packageId}/learn`);
+      } catch (err) { e.currentTarget.disabled = false; toast(err.key ? t(err.key, err.params) : t('error.save')); }
+    } }, icon('play', 20), t('library.sample')),
     // 최초 실행 안내(SRS-REL-007 ④): 사이트 데이터·앱 삭제 시 데이터도 삭제됨
     h('p', { class: 'small muted', style: 'margin: 8px 0 0; max-width: 420px' }, t('library.empty.notice')),
     h('div', { class: 'row', style: 'margin-top: 12px; gap: 8px; justify-content: center' },
-      h('a', { class: 'btn primary', href: '#/register' }, icon('plus', 20), t('library.add')),
+      h('a', { class: 'btn', href: '#/register' }, icon('plus', 20), t('library.add')),
       h('button', { class: 'btn', onClick: () => importThen(main) }, icon('upload', 20), t('pkg.import'))));
-  main.replaceChildren(...[
+  replaceChildren(main, ...[
     appBar({ title: t('library.title'), root: true, actions: [
       h('button', { class: 'icon-btn', 'aria-label': t('pkg.import'), onClick: () => importThen(main) }, icon('upload')),
       h('a', { class: 'icon-btn', href: '#/settings', 'aria-label': t('nav.settings') }, icon('settings'))] }),
     storageCard,
+    todayCard,
     backupCard,
     reviewCard,
     list,
@@ -77,6 +92,40 @@ export async function renderLibrary(main) {
     h('p', { class: 'small muted app-version', style: 'text-align: center; margin: 16px 0 8px' }, t('app.version', { version: APP_VERSION })),
     items.length ? h('a', { class: 'fab', href: '#/register' }, icon('plus', 20), t('library.add')) : null,
   ].filter(Boolean));
+}
+
+/**
+ * 홈 맨 위 "오늘의 학습" 카드: 연속 학습일, 오늘 학습 시간 / 하루 목표, 가장 최근에 학습한 패키지 이어하기.
+ * @param {{ pkg: any, doc: any }[]} items
+ */
+function todayLearning(items) {
+  const goal = Math.max(1, Number(getSetting('learning.dailyGoalMin')) || 10);
+  const recent = [...items].filter((x) => x.pkg.last_studied_at).sort((a, b) => b.pkg.last_studied_at.localeCompare(a.pkg.last_studied_at))[0] || null;
+  const target = recent || items[0];
+  const streakEl = h('strong', { class: 'streak-num' }, '–');
+  const streakSub = h('span', { class: 'small muted' });
+  const minEl = h('span', { class: 'small' });
+  const fill = h('span', { style: 'width: 0%' });
+  const bar = h('div', { class: 'goal-bar', role: 'progressbar', 'aria-label': t('home.goalLabel'), 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0' }, fill);
+  const go = h('button', { class: 'btn primary block', onClick: () => (recent ? navigate(`/pkg/${target.pkg.id}/learn`) : openRecitationEntry({ pkg: target.pkg, title: target.doc.title })) },
+    icon('play', 18), h('span', { class: 'go-label' }, t(recent ? 'home.resume' : 'home.start', { name: target.pkg.name })));
+  const card = h('section', { class: 'page', 'aria-labelledby': 'td-h', style: 'padding-bottom: 0' },
+    h('div', { class: 'card today-card' },
+      h('div', { class: 'row', style: 'gap: 12px; align-items: center' },
+        h('div', { class: 'streak', 'aria-live': 'polite' }, h('span', { class: 'flame', 'aria-hidden': 'true' }, '🔥'), h('span', { class: 'stack', style: 'gap: 0' }, h('span', { id: 'td-h', class: 'small muted' }, t('home.streakTitle')), streakEl)),
+        h('div', { class: 'stack', style: 'flex: 1; gap: 6px' }, h('div', { class: 'row', style: 'justify-content: space-between' }, h('span', { class: 'small muted' }, t('home.goalLabel')), minEl), bar, streakSub)),
+      go));
+  loadStreak().then((st) => {
+    const min = Math.floor(st.todaySeconds / 60);
+    const pct = Math.min(100, Math.round((st.todaySeconds / 60 / goal) * 100));
+    streakEl.textContent = t('home.streakDays', { n: st.days });
+    minEl.textContent = t('home.goalValue', { min, goal });
+    fill.style.width = `${pct}%`;
+    bar.setAttribute('aria-valuenow', String(pct));
+    bar.classList.toggle('done', pct >= 100);
+    streakSub.textContent = pct >= 100 ? t('home.goalDone') : st.studiedToday ? t('home.goalLeft', { n: Math.max(1, goal - min) }) : st.days ? t('home.keepStreak', { n: st.days + 1 }) : t('home.firstDay');
+  }).catch(() => { streakEl.textContent = t('home.streakDays', { n: 0 }); });
+  return card;
 }
 
 /** 가져오기 후 목록을 새로 그린다. */
@@ -123,8 +172,7 @@ function packageList(main, items, catMap) {
     h('div', { class: 'row', style: 'gap: 8px' }, search, viewBtn),
     h('div', { class: 'row pkg-filters' },
       categories.length ? select(t('pkg.category'), state.category, [['', t('pkg.allCategories')], ...categories.map((c) => [c, names.get(c)])], (v) => { state.category = v; state.page = 1; paint(); }) : null,
-      select(t('pkg.sort'), getSetting('library.sort'), PACKAGE_SORTS.map((k) => [k, t(`pkg.sort.${k}`)]), (v) => { setSetting('library.sort', v); state.page = 1; paint(); }),
-      select(t('pkg.pageSize'), getSetting('library.pageSize'), PACKAGE_PAGE_SIZES.map((n) => [n, t('pkg.perPage', { n })]), (v) => { setSetting('library.pageSize', Number(v)); state.page = 1; paint(); })));
+      select(t('pkg.sort'), getSetting('library.sort'), PACKAGE_SORTS.map((k) => [k, t(`pkg.sort.${k}`)]), (v) => { setSetting('library.sort', v); state.page = 1; paint(); })));
   // 패키지 학습 시간·쓰기/말하기 암송율(평가 탭 기준, 문장 수로 나눔): 이력 전체를 읽으므로 목록을 그린 뒤 채운다(PRF-001).
   // 암송율은 가로 막대 2개(쓰기·말하기)로 보인다. 읽기 전에는 빈 막대 자리를 먼저 그려 카드 높이가 바뀌지 않게 한다.
   const statText = (id) => {
@@ -134,7 +182,7 @@ function packageList(main, items, catMap) {
   const paintRates = (el, id) => {
     const st = pkgStats?.get(id);
     el.setAttribute('aria-busy', String(!st));
-    el.replaceChildren(...(/** @type {const} */ (['write', 'speak'])).map((kind) => {
+    replaceChildren(el, ...(/** @type {const} */ (['write', 'speak'])).map((kind) => {
       const rate = st ? st.rates[kind].rate : 0;
       return h('div', { class: `pkg-rate ${kind}` },
         h('span', { class: 'pkg-rate-label', 'aria-hidden': 'true' }, t(`pkg.rate.${kind}`)),
@@ -162,7 +210,7 @@ function packageList(main, items, catMap) {
           progress ? ` · ${t('pkg.progress', { pct: progress })}` : '', statLine(pkg.id)),
         rateBars(pkg.id),
         list ? null : categoryChips(pkg.categories, catMap, 3)),
-      list ? null : h('button', { class: 'btn small-btn', onClick: () => openRecitationEntry({ pkg, title: doc.title }) }, icon('recite', 18), t('viewer.recitation')),
+      list ? null : h('button', { class: 'btn primary small-btn', onClick: () => openRecitationEntry({ pkg, title: doc.title }) }, icon('play', 18), t('library.study')),
       h('button', { class: 'icon-btn', 'aria-label': t('pkg.menu', { name: pkg.name }), onClick: () => openSheet({
         title: pkg.name,
         items: [
@@ -179,19 +227,27 @@ function packageList(main, items, catMap) {
         ],
       }) }, icon('more')));
   };
-  const pager = h('nav', { class: 'row pkg-pager', 'aria-label': t('pkg.pages') });
+  // 페이지 번호 대신 이어서 불러오기: 목록 끝이 화면에 가까워지면 다음 묶음(library.pageSize개)을 붙인다.
+  const pager = h('div', { class: 'pkg-more' });
+  const more = () => { state.page++; paint(); };
+  const io = typeof IntersectionObserver === 'function'
+    ? new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting) && pager.dataset.more === '1') more(); }, { rootMargin: '400px 0px' })
+    : null;
+  io?.observe(pager);
   function paint() {
-    const r = queryPackages(items, { names, q: state.q, category: state.category, sort: getSetting('library.sort'), page: state.page, size: getSetting('library.pageSize') });
-    state.page = r.page;
+    const opt = { names, q: state.q, category: state.category, sort: getSetting('library.sort'), size: getSetting('library.pageSize') };
+    const first = queryPackages(items, { ...opt, page: 1 });
+    state.page = Math.min(Math.max(1, state.page), first.pages);
+    const r = { ...first, items: [...first.items] };
+    for (let pg = 2; pg <= state.page; pg++) r.items.push(...queryPackages(items, { ...opt, page: pg }).items);
+    const left = r.total - r.items.length;
     count.textContent = (state.q || state.category) ? `${r.total} / ${items.length}` : String(items.length);
     status.textContent = state.q || state.category ? t('pkg.found', { n: r.total }) : '';
     body.className = 'pkg-list-body' + (view() === 'list' ? ' list' : '');
-    body.replaceChildren(...(r.items.length ? r.items.map(card) : [h('p', { class: 'muted' }, t('pkg.noMatch'))]));
-    pager.replaceChildren(...(r.pages > 1 ? [
-      h('button', { class: 'btn small-btn', disabled: r.page <= 1, onClick: () => { state.page--; paint(); window.scrollTo(0, 0); } }, t('pkg.prev')),
-      h('span', { class: 'small muted' }, t('pkg.pageOf', { page: r.page, pages: r.pages })),
-      h('button', { class: 'btn small-btn', disabled: r.page >= r.pages, onClick: () => { state.page++; paint(); window.scrollTo(0, 0); } }, t('pkg.next')),
-    ] : []));
+    replaceChildren(body, ...(r.items.length ? r.items.map(card) : [h('p', { class: 'muted' }, t('pkg.noMatch'))]));
+    pager.dataset.more = left > 0 ? '1' : '';
+    // 자동으로 붙이지만, 스크롤 감지가 안 되는 환경·키보드 사용자를 위해 버튼도 둔다.
+    replaceChildren(pager, left > 0 ? h('button', { class: 'btn block', onClick: more }, t('pkg.loadMore', { n: left })) : null);
   }
   paint();
   return h('section', { class: 'page', 'aria-labelledby': 'pk-h' },

@@ -7,6 +7,7 @@ import { navigate } from '../../core/router.js';
 import { listContents } from '../../learning/index.js';
 import { openSheet, toast } from '../components/feedback.js';
 import { icon } from '../components/icons.js';
+import { quickStartContents } from '../components/quickStart.js';
 
 /**
  * @param {{ pkg: any, title: string, selectionCount?: number }} p
@@ -24,13 +25,19 @@ export async function openRecitationEntry(p) {
     sub: sel ? t('entry.subSelected', { title: p.title, count: sel }) : p.title,
     items: [
       {
-        label: t('entry.learn'), icon: icon('play', 22), primary: true,
+        label: t(done.length ? 'entry.learn' : 'entry.quick'), icon: icon('play', 22), primary: true,
         desc: done.length
           ? t('entry.learnDesc', { recite, quiz }) + (canResume ? ' · ' + t('entry.resumable') : '')
           : t('entry.learnEmpty'),
-        onSelect: () => {
-          if (done.length) navigate(`/pkg/${p.pkg.id}/learn`);
-          else { toast(t('entry.learnEmptyToast')); navigate(`/pkg/${p.pkg.id}/edit`); } // 완료 콘텐츠 0개: 편집 모드로 안내
+        onSelect: async () => {
+          if (done.length) { navigate(`/pkg/${p.pkg.id}/learn`); return; }
+          // 완료 콘텐츠 0개: 추천 코스를 만들어 바로 첫 코스를 시작한다(편집 모드를 거치지 않음).
+          try {
+            const ids = await quickStartContents(p.pkg.id);
+            if (!ids.length) { toast(t('entry.learnEmptyToast')); navigate(`/pkg/${p.pkg.id}/edit`); return; }
+            toast(t('entry.quickDone', { count: ids.length }));
+            navigate(`/study/${ids[0]}/restart`);
+          } catch (err) { toast(err.key ? t(err.key, err.params) : t('error.save')); }
         },
       },
       {

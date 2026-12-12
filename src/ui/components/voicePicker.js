@@ -5,7 +5,7 @@
  * - 미리 듣기는 한 번 누르면 한 번만 읽고, 읽는 중에 다시 누르면 멈춘다(겹쳐 쌓이지 않음).
  * - 시스템 음성이 나중에 설치·로딩되면(voiceschanged) 목록을 다시 그린다.
  */
-import { h } from '../../core/dom.js';
+import { h, replaceChildren } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { getSetting, setSetting } from '../../data/index.js';
 import { getTTSProvider, listTTSProviders, shortVoiceName } from '../../audio/index.js';
@@ -56,7 +56,7 @@ function paintPreview() {
   for (const b of document.querySelectorAll('.voice-list [data-preview]')) {
     const on = preview?.key === b.dataset.preview;
     b.setAttribute('aria-pressed', String(on));
-    b.replaceChildren(icon(on ? 'stop' : 'play', 18));
+    replaceChildren(b, icon(on ? 'stop' : 'play', 18));
     b.setAttribute('aria-label', t(on ? 'voice.previewStop' : 'voice.previewOf', { name: b.dataset.name }));
   }
 }

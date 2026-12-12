@@ -2,7 +2,7 @@
  * 내 사전 화면(SRS-DIC-009): 사용자가 정한 단어·구의 뜻 목록(검색·카테고리 필터), 만들기·고치기·삭제,
  * 사용자 정의 카테고리 관리(이름 바꾸기·삭제 — 삭제하면 패키지·항목에서 그 카테고리만 빠진다, SRS-PKG-015).
  */
-import { h } from '../../core/dom.js';
+import { h, replaceChildren } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { renderTicket } from '../../core/router.js';
 import { listAllCategories, categoryMap, renameCategory, deleteCategory, categoryUsage, CATEGORY_LIMITS } from '../../data/index.js';
@@ -36,7 +36,7 @@ export async function renderUserDict(main) {
       && (!qn || e.term_key.includes(q) || e.meaning.toLowerCase().includes(qn)))
       .sort((a, b) => a.term_key.localeCompare(b.term_key) || String(b.updated_at).localeCompare(String(a.updated_at)));
     count.textContent = t('udict.count', { n: shown.length, total: entries.length });
-    list.replaceChildren(...shown.map((e) => h('li', null, h('button', { class: 'card udict-row', onClick: async () => { if (await openUserEntryEditor({ entry: e })) rerender(); } },
+    replaceChildren(list, ...shown.map((e) => h('li', null, h('button', { class: 'card udict-row', onClick: async () => { if (await openUserEntryEditor({ entry: e })) rerender(); } },
       h('span', { class: 'udict-term', lang: 'en' }, e.term),
       h('span', { class: 'udict-mean' }, e.meaning),
       categoryChips(e.categories, map, 3) || h('span', { class: 'chip plain cat-chip' }, t('udict.allPackages'))))));
@@ -80,8 +80,7 @@ export async function renderUserDict(main) {
     });
   }
 
-  main.replaceChildren(
-    appBar({ title: t('udict.title'), back: '#/words', actions: [
+  replaceChildren(main, appBar({ title: t('udict.title'), back: '#/words', actions: [
       h('button', { class: 'icon-btn', 'aria-label': t('category.manage'), onClick: manageCategories }, icon('label')),
     ] }),
     h('div', { class: 'page stack' },

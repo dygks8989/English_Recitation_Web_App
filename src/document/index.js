@@ -4,7 +4,7 @@
 import { transaction, getAll, get, newId, now, promisify, KeyedError, STORES, saveFile, log } from '../data/index.js';
 import { normalizeWhitespace, splitParagraphs } from './normalize.js';
 import { splitSentences } from './segment.js';
-import { detectHeadings, normalizeLevels } from './headings.js';
+import { detectHeadings, normalizeLevels, matchPattern } from './headings.js';
 import { fromStructure, fromRecords, toRecords, chapterTree } from './structure.js';
 
 export { normalizeWhitespace, splitParagraphs } from './normalize.js';
@@ -49,7 +49,9 @@ function applyDetection(paragraphs, useTitleHeuristic) {
   const out = [];
   let chapter = null;
   paragraphs.forEach((p, i) => {
-    const hd = p.block_type === 'paragraph' && p.sentences.length <= 1 ? headings[i] : null;
+    // "Chapter 1. The Little Prince"처럼 번호 뒤 마침표로 문장이 둘로 나뉘어도, 장·절 패턴에 맞는 짧은 줄은 제목으로 본다.
+    const titleLike = p.sentences.length <= 1 || (p.text.length <= 100 && !!matchPattern(p.text));
+    const hd = p.block_type === 'paragraph' && titleLike ? headings[i] : null;
     if (hd) { out.push({ block_type: 'heading', level: hd.level, number: hd.number, text: hd.title, sentences: [] }); return; }
     const v = verses[i];
     if (v) {

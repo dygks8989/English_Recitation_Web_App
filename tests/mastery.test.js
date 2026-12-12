@@ -217,3 +217,14 @@ test('TC-STA-007 일별 요약(stat_daily) 집계 = 원자료 집계, 나눠 저
     }
   }
 });
+
+test('연속 학습일: 오늘부터(오늘 안 했으면 어제부터) 거슬러 센다, 최장 기록', async () => {
+  const { studyStreak } = await import('../src/learning/stats.js');
+  const now = new Date(2026, 11, 12, 10);
+  const row = (day, sessions = 1) => ({ day, sessions, word_sessions: [], seconds: 60 });
+  assert.deepEqual(studyStreak([row('2026-12-10'), row('2026-12-11'), row('2026-12-12')], now), { days: 3, studiedToday: true, best: 3, todaySeconds: 60 });
+  assert.equal(studyStreak([row('2026-12-10'), row('2026-12-11')], now).days, 2); // 오늘 아직 안 함 → 이어짐
+  assert.equal(studyStreak([row('2026-12-09'), row('2026-12-10')], now).days, 0); // 어제 끊김
+  assert.equal(studyStreak([row('2026-11-01'), row('2026-11-02'), row('2026-11-03'), row('2026-11-04'), row('2026-12-12')], now).best, 4);
+  assert.equal(studyStreak([], now).days, 0);
+});

@@ -5,7 +5,7 @@
  * 결과 없음(E-DIC-001)·검색 실패(E-DIC-002)는 구분해 안내하고 유사 단어를 제안한다.
  * 팝업 안 이동(유사 단어·단어별 뜻·구간 숙어)은 내부 기록으로 "뒤로" 돌아갈 수 있다.
  */
-import { h } from '../../core/dom.js';
+import { h, replaceChildren } from '../../core/dom.js';
 import { trackOverlay } from '../../core/router.js';
 import { t } from '../../core/i18n.js';
 import { getSetting } from '../../data/index.js';
@@ -13,7 +13,7 @@ import { getTTSProvider } from '../../audio/index.js';
 import { getDictionary, POS_KEYS, PHRASE_MIN, PHRASE_MAX, wordTokens } from '../../words/index.js';
 import { tagWords } from '../../learning/index.js';
 import { icon } from './icons.js';
-import { copyText } from './feedback.js';
+import { copyText, errMsg } from './feedback.js';
 import { clearPick } from './wordPick.js';
 import { favoriteButton, openManualEntry } from './vocabUi.js';
 import { openUserEntryEditor, userEntriesSection } from './userDictUi.js';
@@ -83,7 +83,7 @@ export function senseList(senses, mode) {
     }
     const more = !expanded && list.length > SENSE_LIMIT
       ? h('button', { class: 'btn ghost more', onClick: () => { expanded = true; paint(); } }, t('dict.more', { n: list.length - SENSE_LIMIT })) : null;
-    wrap.replaceChildren(...parts, ...(more ? [more] : []));
+    replaceChildren(wrap, ...parts, ...(more ? [more] : []));
   };
   paint();
   return wrap;
@@ -153,7 +153,7 @@ export function openDictionary(query, opt = {}) {
     const code = res.status === 'failed' ? 'E-DIC-002' : 'E-DIC-001';
     return h('div', { class: 'dict-problem' },
       h('div', { class: 'error-box', role: 'alert' },
-        h('strong', null, t(`dict.err.${code}`)),
+        h('strong', null, errMsg(t(`dict.err.${code}`))),
         h('div', null, t(`dict.cause.${code}`)),
         h('div', null, t(`dict.action.${code}`))),
       res.suggestions?.length ? h('div', { class: 'field' }, h('span', { class: 'label' }, t('dict.suggest')),
@@ -212,7 +212,7 @@ export function openDictionary(query, opt = {}) {
     ctl = new AbortController();
     const signal = ctl.signal;
     backBtn.hidden = !stack.length;
-    body.replaceChildren(h('p', { class: 'muted' }, t('dict.loading')));
+    replaceChildren(body, h('p', { class: 'muted' }, t('dict.loading')));
     const dict = getDictionary();
     try {
       const cats = opt.categories;
@@ -230,12 +230,12 @@ export function openDictionary(query, opt = {}) {
       const addBtn = h('button', { class: 'btn ghost small-btn dict-user-add', onClick: () => edit(null) }, icon('plus', 16), t(res.user?.length ? 'udict.addAnother' : 'udict.addHere'));
       const at = nodes[0]?.classList?.contains('dict-head') ? 1 : 0;
       nodes.splice(at, 0, ...(mine ? [mine, addBtn] : [addBtn]));
-      body.replaceChildren(...nodes);
+      replaceChildren(body, ...nodes);
     } catch (err) {
       if (signal.aborted) return;
       console.error(err);
       const term = current.kind === 'word' ? current.surface : current.words.join(' ');
-      body.replaceChildren(problem({ status: 'failed', suggestions: [] }, term));
+      replaceChildren(body, problem({ status: 'failed', suggestions: [] }, term));
     }
   }
 
@@ -264,7 +264,7 @@ export function openWordChooser(text, tokens, onPick) {
   const chips = h('div', { class: 'chip-row word-chooser', lang: 'en' });
   const paint = () => {
     hint.textContent = t(phrase ? (first < 0 ? 'dict.choosePhraseStart' : 'dict.choosePhraseEnd') : 'dict.chooseHint');
-    chips.replaceChildren(...tokens.map((tk, i) => h('button', { class: 'toggle-chip', 'aria-pressed': String(i === first), onClick: () => {
+    replaceChildren(chips, ...tokens.map((tk, i) => h('button', { class: 'toggle-chip', 'aria-pressed': String(i === first), onClick: () => {
       if (!phrase) { close(); onPick(i, i, tokens); return; }
       if (first < 0) { first = i; paint(); return; }
       const a = Math.min(first, i), b = Math.max(first, i);

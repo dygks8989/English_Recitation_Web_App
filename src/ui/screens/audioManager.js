@@ -3,7 +3,7 @@
  * 문서별 묶음(개수·용량), 문장 WAV/MP3·범위 MP3 개별 선택 삭제, 문서 전체·전체·오래된 음성 삭제.
  * 지운 음성은 다음 재생·MP3 요청 때 다시 만든다.
  */
-import { h } from '../../core/dom.js';
+import { h, replaceChildren } from '../../core/dom.js';
 import { renderTicket } from '../../core/router.js';
 import { t } from '../../core/i18n.js';
 import { listAudioInventory, deleteAudio, findModel } from '../../audio/index.js';
@@ -89,8 +89,7 @@ export async function renderAudioManager(main) {
           h('span', { class: 'small muted' }, sizeText(it.size)))))))));
 
   if (!current()) return; // 그리는 동안 다른 화면으로 이동함
-  main.replaceChildren(
-    appBar({ title: t('audioMgr.title'), back: '#/settings' }),
+  replaceChildren(main, appBar({ title: t('audioMgr.title'), back: '#/settings' }),
     h('div', { class: 'page' }, summary,
       list.length ? list : h('div', { class: 'empty' }, h('h2', null, t('audioMgr.empty')), h('p', { class: 'muted', style: 'margin: 0' }, t('audioMgr.emptyBody')))),
     selBar,

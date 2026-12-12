@@ -33,9 +33,9 @@ export {
   judgeWeak, applySentenceScore, applyWordResult, sessionScores, sessionWordResults, masteryState, replayMastery,
 } from './mastery.js';
 export { deleteHistory, selectHistory, historyOverview, listRecordings, deleteRecordings, inPeriod, REVIEW_KEY } from './erase.js';
-export { recordWordResults, getMastery, loadReview, reviewCounts, loadStatSummary, loadResults, rebuildDaily } from './review.js';
+export { recordWordResults, getMastery, loadReview, reviewCounts, loadStatSummary, loadResults, rebuildDaily, loadStreak } from './review.js';
 export {
-  STAT_METHODS, STAT_UNITS, STAT_PRESETS, bucketKey, presetRange, dayRange, filterStatData, aggregateStats, dailyRows, mergeDaily, aggregateDaily, completionRate, resultRows, toCsv,
+  STAT_METHODS, STAT_UNITS, STAT_PRESETS, bucketKey, presetRange, dayRange, filterStatData, aggregateStats, dailyRows, mergeDaily, aggregateDaily, completionRate, resultRows, toCsv, studyStreak,
 } from './stats.js';
 export {
   PKG_FORMAT, PKG_FORMAT_VERSION, PKG_CHECKS, packageSummary, deletePackage, exportPackage, checkPackage, inspectPackage, importPackage,

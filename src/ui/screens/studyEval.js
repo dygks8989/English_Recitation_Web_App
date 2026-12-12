@@ -15,10 +15,9 @@ import { h, replaceChildren } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { getSetting, saveFile, opfsAvailable, log } from '../../data/index.js';
 import { getTTSProvider, getSTTProvider, createRecorder, createTimerRecorder, liveSttBlocksRecording } from '../../audio/index.js';
-import { pronCard, runPron } from '../components/pronResult.js';
 import { EvalSession, recordLimitMs, countWords } from '../../learning/index.js';
 import { icon } from '../components/icons.js';
-import { toast } from '../components/feedback.js';
+import { toast, errMsg } from '../components/feedback.js';
 import { blankSentence } from '../components/blankSentence.js';
 import { attachWordPicker } from '../components/wordPick.js';
 import { openDictionaryForPick } from '../components/dictPopup.js';
@@ -69,7 +68,8 @@ export function renderDiff(res, kind) {
     h('span', { class: 'al al-head', 'aria-hidden': 'true' }, h('span', { class: 'al-r' }, t('eval.reference')), h('span', { class: 'al-h' }, t(kind === 'speak' ? 'eval.recognized' : 'eval.yourInput'))),
     cols.map((c) => h('span', { class: 'al' },
       h('span', { class: 'al-r' }, cell(c.r != null ? res.ref[c.r] : null, c.op.type === 'extra' ? null : c.op)),
-      h('span', { class: 'al-h' }, cell(c.h != null ? res.hyp[c.h] : null, c.hop.type === 'miss' ? null : c.hop)))));
+      // 맞힌 칸의 아래 줄(내 입력)은 흐리게: 원문 줄은 그대로 읽히고, 아래 줄에서는 틀린 곳만 눈에 띈다.
+      h('span', { class: 'al-h' + (c.op.type === 'eq' ? ' same' : '') }, cell(c.h != null ? res.hyp[c.h] : null, c.hop.type === 'miss' ? null : c.hop)))));
   // 화면 읽기 프로그램용: 원문·입력 각각 한 줄
   const plain = (toks) => toks.map((x) => x.raw || x.key).join(' ');
   const refEl = rows;
@@ -107,7 +107,7 @@ const mmss = (ms) => { const s = Math.floor(ms / 1000); return `${Math.floor(s /
  *           onUnitDone?: (nextUnit: number, settled: Promise<any>) => void,
  *           onComplete: (attempts: any[], recordings: { fileId: string, sentenceIds: string[] }[]) => void,
  *           onFallbackWrite: () => void, onState: () => void }} p
- *   onUnitDone: 단위를 마치고 다음 단위로 갔을 때(마지막 단위는 onComplete). settled = 그 단위의 발음 평가가 끝나면(최대 35초) 풀리는 약속
+ *   onUnitDone: 단위를 마치고 다음 단위로 갔을 때(마지막 단위는 onComplete). settled = 저장 전에 기다릴 약속(지금은 바로 풀림)
  *   — 단위별로 바로 저장하는 패키지 평가(중간 저장·이어 하기)가 쓴다.
  * @returns {{ session: EvalSession, progress: () => { pos: number, total: number }, dispose: () => void }}
  */
@@ -147,10 +147,6 @@ export function mountEval(p) {
   let lastBlob = null;
   let lastUrl = '';
   let stopping = false;
-  /** 발음 평가 상태(SRS-SPK-010): 결과 화면의 시도마다 하나. */
-  let pronView = null;
-  /** @type {Promise<any>[]} 진행 중인 발음 평가(단계 완료 전에 기다린다) */
-  const pronPending = [];
   const baseMaxMs = Math.round(Number(getSetting('learning.maxRecordSec')) * 1000);
   /** 이번 단위의 최대 녹음 시간: 묶음 암송은 단어 수로 예상한 길이까지 늘린다(SRS-SPK-002). */
   const unitMaxMs = () => recordLimitMs(session.targets.reduce((n, x) => n + countWords(x.text), 0), session.targets.length, baseMaxMs);
@@ -193,7 +189,7 @@ export function mountEval(p) {
     const on = recPlaying();
     for (const b of recBtns) {
       if (!b.isConnected) { recBtns.delete(b); continue; }
-      b.replaceChildren(icon(on ? 'stop' : 'play', 18), t(on ? 'eval.myRecordingStop' : 'eval.myRecording'));
+      replaceChildren(b, icon(on ? 'stop' : 'play', 18), t(on ? 'eval.myRecordingStop' : 'eval.myRecording'));
     }
   };
   const playRecording = () => new Promise((resolve) => {
@@ -315,30 +311,7 @@ export function mountEval(p) {
     }
     const attempt = session.submit(result.text, { stt_confidence: result.confidence, recording_path: fileId, duration_ms: Math.round(elapsed) });
     rec = 'ready';
-    startPron(attempt, lastBlob);
     afterSubmit();
-  }
-
-  /**
-   * 발음 평가 시작(SRS-SPK-010). 결과는 시도 레코드의 pron_scores_json에 넣어 단계 완료 때 함께 저장된다.
-   * 연습 시도는 평가하지 않는다(사용량 절약).
-   */
-  function startPron(attempt, blob) {
-    const text = session.targets.map((x) => x.text).join(' ');
-    pronView = { attemptId: attempt.id, status: 'off', reason: attempt.practice ? 'practice' : null };
-    if (attempt.practice || !blob) { if (!blob) pronView.reason = 'noRecording'; return; }
-    const view = pronView;
-    const job = runPron({
-      blob, text, locale: getSetting('voice.locale'),
-      onState: (st) => {
-        Object.assign(view, st);
-        if (st.status === 'done') attempt.pron_scores_json = st.result;
-        if (pronView === view && !disposed) host.querySelector('#pron-card')?.replaceWith(pronCard(view, retryPron));
-      },
-    });
-    pronPending.push(job);
-    function retryPron() { p.onActivity(); startPron(attempt, blob); host.querySelector('#pron-card')?.replaceWith(pronCard(pronView, retryPron)); }
-    view.retry = retryPron;
   }
 
   /** 재녹음: 진행 중 녹음·인식을 버리고 다시 시작(SRS-SPK-003 ②). */
@@ -362,16 +335,12 @@ export function mountEval(p) {
     p.onActivity();
     listenUsed = false;
     peeking = false;
-    pronView = null;
     const done = skip === true ? session.skip() : session.next();
     p.onUnit(session.state.unit);
     if (!done && p.onUnitDone) {
-      const settled = pronPending.length ? Promise.race([Promise.allSettled([...pronPending]), new Promise((r) => setTimeout(r, 35000))]) : Promise.resolve();
-      p.onUnitDone(session.state.unit, settled);
+      p.onUnitDone(session.state.unit, Promise.resolve());
     }
     if (done) {
-      // 진행 중인 발음 평가 결과가 시도와 함께 저장되도록 기다린다(최대 35초).
-      if (pronPending.length) await Promise.race([Promise.allSettled(pronPending), new Promise((r) => setTimeout(r, 35000))]);
       dispose(); p.onComplete(session.attempts, recordings); return;
     }
     paint();
@@ -438,10 +407,10 @@ export function mountEval(p) {
   const timeEl = h('div', { class: 'rec-time' });
   const levelEl = h('div', { class: 'small muted' });
   function paintMeter() {
-    timeEl.replaceChildren(mmss(elapsed), h('span', null, ' / ', mmss(unitMaxMs())));
+    replaceChildren(timeEl, mmss(elapsed), h('span', null, ' / ', mmss(unitMaxMs())));
     const bars = 16;
     const on = level == null ? 0 : Math.round(Math.max(0, Math.min(1, (level + 60) / 50)) * bars);
-    if (meterEl.childElementCount !== bars) meterEl.replaceChildren(...Array.from({ length: bars }, () => h('span')));
+    if (meterEl.childElementCount !== bars) replaceChildren(meterEl, ...Array.from({ length: bars }, () => h('span')));
     [...meterEl.children].forEach((b, i) => b.classList.toggle('on', i < on));
     levelEl.textContent = liveOnly ? t('eval.liveListening') : level == null ? t('eval.levelNone') : t('eval.level', { db: Math.round(level) })
       + (getSetting('learning.silenceStop') ? ' · ' + t('eval.silenceHint', { sec: getSetting('learning.silenceSec') }) : '');
@@ -511,7 +480,7 @@ export function mountEval(p) {
     const provider = stt();
     if (rec === 'mic') {
       return h('section', { class: 'eval-alert', role: 'alert' },
-        h('strong', null, t(recErr)),
+        h('strong', null, errMsg(t(recErr))),
         h('p', { class: 'small', style: 'margin: 0' }, t('eval.micHelp')),
         h('div', { class: 'row', style: 'gap: 8px; flex-wrap: wrap' },
           h('button', { class: 'btn', onClick: () => { rec = 'ready'; startRecording(); } }, t('eval.tryAgain')),
@@ -589,7 +558,6 @@ export function mountEval(p) {
           recBtn(),
           h('button', { class: 'btn', onClick: () => { p.onActivity(); speakTexts(session.targets.map((s) => s.text)); } }, icon('play', 18), t('eval.original')),
           h('button', { class: 'btn', disabled: !lastUrl, onClick: playAB }, t('eval.ab')))),
-      kind === 'speak' ? pronCard(pronView || { status: 'off', reason: null }, pronView?.retry) : null,
       lookupCard(session.targets),
       h('div', { class: 'eval-actions' },
         h('div', { class: 'row', style: 'gap: 8px' }, actions)));

@@ -6,7 +6,7 @@
  * - 본문 추가: 텍스트를 붙여 넣으면 등록 때처럼 문단·문장(장·절 자동 인식)으로 나눠 문서 처음·끝·문장 뒤에 넣는다.
  * - 모든 변경은 실행 취소(최근 50단계, Ctrl+Z)되고 1초 자동 저장 + 저장 버튼(Ctrl+S)으로 단일 트랜잭션 저장된다.
  */
-import { h } from '../../core/dom.js';
+import { h, replaceChildren } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { setLeaveGuard, trackOverlay } from '../../core/router.js';
 import { AutoSaver } from '../../data/index.js';
@@ -28,7 +28,7 @@ const fmtTime = (d) => d.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: 
 export async function renderStructure(main, documentId, focusId) {
   const data = await loadStructure(documentId);
   if (!data) {
-    main.replaceChildren(appBar({ title: t('viewer.notFound'), back: '#/' }));
+    replaceChildren(main, appBar({ title: t('viewer.notFound'), back: '#/' }));
     return () => {};
   }
   const { doc, saved } = data;
@@ -118,7 +118,7 @@ export async function renderStructure(main, documentId, focusId) {
     const live = S.liveSentences(m);
     const no = new Map(live.map((x, i) => [x.s.id, i + 1]));
     let pno = 0;
-    list.replaceChildren(...m.items.map((it, idx) => {
+    replaceChildren(list, ...m.items.map((it, idx) => {
       if (it.kind === 'chapter') {
         const on = selCh === it.id;
         // 장·절: 탭 = 선택(아래 바에서 위·아래 이동·이름·삭제), 핸들 끌기 = 어느 문장 앞으로든 이동(SRS-TXT-009)
@@ -145,7 +145,7 @@ export async function renderStructure(main, documentId, focusId) {
     const suspects = live.filter((x) => S.isSuspect(x.s.text)).length;
     suspectBtn.textContent = t('struct.suspects', { n: suspects });
     suspectBtn.disabled = !suspects;
-    trashBtn.replaceChildren(t('struct.trash', { n: m.trash.length }));
+    replaceChildren(trashBtn, t('struct.trash', { n: m.trash.length }));
     undoBtn.disabled = !undo.length;
     paintBar();
     restoreView(view);
@@ -271,7 +271,7 @@ export async function renderStructure(main, documentId, focusId) {
     if (selCh) {
       const c = /** @type {any} */ (m.items[chIdx]);
       const move = (dir) => { if (apply(() => S.moveChapter(m, c.id, dir)) !== false) { focusChapter(c.id); list.querySelector(`.st-ch[data-id="${c.id}"]`)?.scrollIntoView({ block: 'nearest' }); } };
-      bar.replaceChildren(...[
+      replaceChildren(bar, ...[
         h('span', { class: 'sel-count ch', 'aria-label': t('struct.chSelected', { name: S.chapterLabel(c) || t('struct.untitled') }) }, t('struct.chShort')),
         h('span', { class: 'spacer' }),
         chIdx > 0 ? b(t('struct.up'), 'up', () => move(-1)) : null,
@@ -287,7 +287,7 @@ export async function renderStructure(main, documentId, focusId) {
     }
     const one = ids.length === 1;
     const merge = S.canMerge(m, ids);
-    bar.replaceChildren(...[
+    replaceChildren(bar, ...[
       h('span', { class: 'sel-count', 'aria-label': t('struct.selected', { n: ids.length }) }, String(ids.length)),
       h('span', { class: 'spacer' }),
       merge ? b(t('struct.merge'), 'merge', () => { apply(() => S.mergeSentences(m, ids)); sel = new Set(); render(); toast(t('struct.merged', { n: ids.length })); }) : null,
@@ -321,7 +321,7 @@ export async function renderStructure(main, documentId, focusId) {
     const preview = h('ol', { class: 'split-preview', lang: 'en' });
     const wordBox = h('div', { class: 'split-words', lang: 'en', role: 'group', 'aria-label': t('struct.splitPick') });
     const paint = () => {
-      wordBox.replaceChildren(...words.map((w, i) => h('button', {
+      replaceChildren(wordBox, ...words.map((w, i) => h('button', {
         type: 'button', class: 'split-word' + (cuts.has(i) ? ' cut' : ''), disabled: i === 0, 'aria-pressed': String(cuts.has(i)),
         onClick: () => { cuts.has(i) ? cuts.delete(i) : cuts.add(i); paint(); },
       }, w)));
@@ -329,7 +329,7 @@ export async function renderStructure(main, documentId, focusId) {
       const parts = [];
       let st = 0;
       for (const c of [...at, words.length]) { parts.push(words.slice(st, c).join(' ')); st = c; }
-      preview.replaceChildren(...parts.map((p) => h('li', null, p)));
+      replaceChildren(preview, ...parts.map((p) => h('li', null, p)));
     };
     paint();
     const ok = await confirmDialog({
@@ -420,7 +420,7 @@ export async function renderStructure(main, documentId, focusId) {
     const number = h('input', { id: 'ch-number', class: 'input', maxlength: 30, value: c?.number ?? '' });
     const seg = (label, opts, get, setv) => {
       const box = h('div', { class: 'segmented', role: 'radiogroup', 'aria-label': label });
-      const paint = () => box.replaceChildren(...opts.map(([v, l]) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(get() === v), onClick: () => { setv(v); paint(); } }, l)));
+      const paint = () => replaceChildren(box, ...opts.map(([v, l]) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(get() === v), onClick: () => { setv(v); paint(); } }, l)));
       paint();
       return h('div', { class: 'field' }, h('span', { class: 'label' }, label), box);
     };
@@ -480,7 +480,7 @@ export async function renderStructure(main, documentId, focusId) {
     ta.addEventListener('input', update);
     const seg = (opts) => {
       const box = h('div', { class: 'segmented', role: 'radiogroup', 'aria-label': t('struct.where') });
-      const paint = () => box.replaceChildren(...opts.map(([v, l]) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(where === v), onClick: () => { where = v; paint(); } }, l)));
+      const paint = () => replaceChildren(box, ...opts.map(([v, l]) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(where === v), onClick: () => { where = v; paint(); } }, l)));
       paint();
       return h('div', { class: 'field' }, h('span', { class: 'label' }, t('struct.where')), box);
     };
@@ -525,7 +525,7 @@ export async function renderStructure(main, documentId, focusId) {
     const onKey = (e) => { if (e.key === 'Escape') close(); };
     const body = h('div', { class: 'trash-list' });
     const fmt = (iso) => new Date(iso).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' });
-    const paint = () => body.replaceChildren(...(m.trash.length ? [...m.trash].reverse().map((x) => h('div', { class: 'trash-item' },
+    const paint = () => replaceChildren(body, ...(m.trash.length ? [...m.trash].reverse().map((x) => h('div', { class: 'trash-item' },
       h('p', { lang: 'en', style: 'margin: 0' }, x.text),
       h('div', { class: 'row' }, h('span', { class: 'small muted', style: 'flex: 1' }, t('struct.deletedAt', { date: fmt(x.deleted_at) })),
         h('button', { class: 'btn small-btn', onClick: () => { apply(() => S.restoreSentence(m, x.id)); sel = new Set([x.id]); render(); paint(); toast(t('struct.restored')); } }, t('struct.restore')),
@@ -590,8 +590,7 @@ export async function renderStructure(main, documentId, focusId) {
       h('button', { class: 'btn small-btn', onClick: () => addTextDialog() }, icon('plus', 16), t('struct.addText')),
       suspectBtn, trashBtn),
     list);
-  main.replaceChildren(
-    appBar({ title: t('struct.title'), sub: statusEl, back: `#/doc/${documentId}`,
+  replaceChildren(main, appBar({ title: t('struct.title'), sub: statusEl, back: `#/doc/${documentId}`,
       actions: [undoBtn, h('button', { class: 'btn primary small-btn', 'aria-keyshortcuts': 'Control+S', onClick: saveNow }, t('common.save'))] }),
     page,
     bar,

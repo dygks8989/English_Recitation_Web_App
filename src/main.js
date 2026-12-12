@@ -5,7 +5,7 @@ import { t } from './core/i18n.js';
 import { startRouter } from './core/router.js';
 import {
   APP_VERSION, loadSettings, getSetting, setSetting, onSettingChange, installLifecycleFlush, flushAll, applyRecordingRetention, cleanupBackupTemp, now, log, trimLogs,
-  requestPersist,
+  requestPersist, purgeRetiredSecrets,
 } from './data/index.js';
 import { toast } from './ui/components/feedback.js';
 import { initAudio } from './audio/index.js';
@@ -84,6 +84,7 @@ async function main() {
   const root = /** @type {HTMLElement} */ (document.getElementById('app'));
   try {
     await loadSettings();
+    purgeRetiredSecrets().catch(() => {}); // 옛 버전의 Azure 키·발음 평가 설정 정리(DEC-002 v1.32)
   } catch (err) {
     console.error(err);
     root.textContent = t('error.db');

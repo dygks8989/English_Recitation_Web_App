@@ -3,7 +3,7 @@
  * ① 녹음 파일 개별·기간·전체 ② 학습 이력 콘텐츠별·기간·전체(숙련도·통계는 남은 기록으로 다시 계산)
  * ③ 음성 캐시(음성 파일 관리로 이동) ④ 전체 데이터 초기화(2단계 확인 → 다시 불러오기).
  */
-import { h } from '../../core/dom.js';
+import { h, replaceChildren } from '../../core/dom.js';
 import { renderTicket } from '../../core/router.js';
 import { t } from '../../core/i18n.js';
 import { log, resetAllData } from '../../data/index.js';
@@ -155,8 +155,7 @@ export async function renderDataErase(main) {
     h('button', { class: 'btn danger', style: 'align-self: flex-start', onClick: reset }, t('erase.resetBtn')));
 
   if (!current()) return; // 그리는 동안 다른 화면으로 이동함
-  main.replaceChildren(
-    appBar({ title: t('erase.title'), back: '#/settings' }),
+  replaceChildren(main, appBar({ title: t('erase.title'), back: '#/settings' }),
     h('div', { class: 'page' }, h('p', { class: 'small muted', style: 'margin: 0' }, t('erase.intro')), recSection, histSection, audioSection, resetSection),
   );
 }

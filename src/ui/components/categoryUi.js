@@ -2,7 +2,7 @@
  * 카테고리 선택 UI(SRS-PKG-015, DIC-009): 학문·종교·직무 기본 카테고리와 사용자 정의 카테고리를 칩으로 여러 개 고른다.
  * 묶음은 접을 수 있고(고른 것이 있는 묶음은 펼침), 사용자 정의 묶음에서 새 카테고리를 바로 만든다.
  */
-import { h } from '../../core/dom.js';
+import { h, replaceChildren } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { listAllCategories, categoryMap, addCustomCategory, CATEGORY_GROUPS, CATEGORY_LIMITS } from '../../data/index.js';
 import { icon } from './icons.js';
@@ -55,7 +55,7 @@ export async function categoryPicker(selected, opt = {}) {
         extra);
       return det;
     });
-    el.replaceChildren(summary, ...groups);
+    replaceChildren(el, summary, ...groups);
   }
   function addRow() {
     const input = h('input', { class: 'input', maxlength: CATEGORY_LIMITS.name, placeholder: t('category.newPh'), 'aria-label': t('category.new'),

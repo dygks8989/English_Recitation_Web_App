@@ -2,7 +2,7 @@
  * 편집 모드 콘텐츠 목록(SRS-CNT-014): 유형·상태·단계 수·수정일, 새 콘텐츠·편집·복제·삭제(SRS-CNT-001/013, SRS-DAT-008),
  * 암송 콘텐츠 자동 생성(SRS-CNT-020: 한도·속도 → 미리 보기 → 완료 상태로 저장).
  */
-import { h } from '../../core/dom.js';
+import { h, replaceChildren } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { navigate } from '../../core/router.js';
 import { loadPackageText, loadDocument } from '../../document/index.js';
@@ -22,7 +22,7 @@ export const fmtDate = (iso) => new Date(iso).toLocaleDateString('ko-KR', { mont
  */
 export async function renderContentList(main, packageId) {
   const ctx = await loadPackageText(packageId);
-  if (!ctx) { main.replaceChildren(appBar({ title: t('viewer.notFound'), back: '#/' })); return; }
+  if (!ctx) { replaceChildren(main, appBar({ title: t('viewer.notFound'), back: '#/' })); return; }
   const rerender = () => renderContentList(main, packageId);
   const items = await listContents(packageId);
 
@@ -59,8 +59,7 @@ export async function renderContentList(main, packageId) {
       comps.forEach((c) => { if (!picked.has(c.content.name)) picked.set(c.content.name, !existing.has(c.content.name)); });
       const on = comps.filter((c) => picked.get(c.content.name));
       const allOn = on.length === comps.length;
-      preview.replaceChildren(
-        h('div', { class: 'auto-head' },
+      replaceChildren(preview, h('div', { class: 'auto-head' },
           h('p', { class: 'small muted', style: 'margin: 0' }, t('auto.summaryPick', { picked: on.length, count: plan.length, words: plan.filter((_, i) => picked.get(nameOf(i, comps))).reduce((n, p) => n + p.words, 0) })),
           comps.length > 1 ? h('button', { type: 'button', class: 'btn ghost small-btn', onClick: () => { comps.forEach((c) => picked.set(c.content.name, !allOn)); paintPreview(); } }, t(allOn ? 'auto.pickNone' : 'auto.pickAll')) : null),
         h('ul', { class: 'auto-list' }, comps.map((c, i) => h('li', null,
@@ -134,8 +133,7 @@ export async function renderContentList(main, packageId) {
       h('button', { class: 'icon-btn', 'aria-label': t('content.menu', { name: c.name }), onClick: () => menu(it) }, icon('more', 22)));
   };
 
-  main.replaceChildren(
-    appBar({
+  replaceChildren(main, appBar({
       title: t('mode.edit'), sub: ctx.doc.title, back: `#/doc/${ctx.doc.id}`,
       actions: [h('a', { class: 'btn ghost small-btn', href: `#/pkg/${packageId}/learn` }, t('mode.learn'))],
     }),

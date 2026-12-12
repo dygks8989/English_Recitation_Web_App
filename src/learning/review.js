@@ -4,7 +4,7 @@
  */
 import { transaction, promisify, STORES } from '../data/index.js';
 import { sessionScores, sessionWordResults, applySentenceScore, applyWordResult, MASTERY_DONE } from './mastery.js';
-import { dailyRows, mergeDaily } from './stats.js';
+import { dailyRows, mergeDaily, studyStreak } from './stats.js';
 
 /**
  * 이력 저장 트랜잭션 안에서 숙련도를 반영한다(문장: sentence_mastery, 퀴즈 단어 문항: vocabulary).
@@ -151,6 +151,17 @@ export async function rebuildDaily() {
     for (const r of rows.values()) sd.put(r);
     sd.put({ key: '_built', day: '', built_at: new Date().toISOString() });
   });
+}
+
+/**
+ * 연속 학습일·오늘 학습 시간(홈 "오늘의 학습" 카드). 일별 요약만 읽는다.
+ * @param {Date} [now]
+ */
+export async function loadStreak(now = new Date()) {
+  const built = await transaction([S.statDaily], 'readonly', (tx) => promisify(tx.objectStore(S.statDaily).get('_built')));
+  if (!built) await rebuildDaily();
+  const rows = await transaction([S.statDaily], 'readonly', (tx) => promisify(tx.objectStore(S.statDaily).getAll()));
+  return studyStreak(rows.filter((r) => r.key !== '_built'), now);
 }
 
 /**

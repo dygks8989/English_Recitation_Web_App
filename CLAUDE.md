@@ -13,9 +13,9 @@
 - **저장**: IndexedDB(구조화 데이터) + OPFS(음성·녹음·원본 파일). 참조 무결성은 Repository 계층에서 보장(FK 없음).
 - **플랫폼**: Android Chrome 우선, PC Chrome/Edge 지원, iOS 미지원.
 - **무료 원칙**: 사용자 비용이 생기는 유료 API는 쓰지 않는다(SRS DEC-002).
-- **음성**: TTS·STT는 브라우저 Web Speech 기본 + 무료 라이선스 기기 내 모델(선택 다운로드 → OPFS, 오프라인, SRS-ITF-016). 발음 평가는 무료 등급 온라인 API(Azure AI Speech F0, 본인 무료 키, 앱 내부 한도 ≤ 월 5시간). 무료 등급에서 안 되면 발음 평가는 제외. 공급자 어댑터(TTSProvider 등)로 추상화.
-- **API 키**(발음 평가·번역용): 사용자가 본인 키 입력 → Web Crypto(non-extractable AES-GCM)로 암호화해 기기에만 저장. 소스·백업·로그에 포함 금지.
-- **사전·번역**: 내장 영한 사전(`vendor/dict/`, CC BY-SA 4.0, 오프라인 기본) + 외부 사전 API(Free Dictionary, 무료·키 없음, 설정에서 끔 가능). 번역은 브라우저 내장 번역기(Chrome Translator API) → Azure AI Translator(F0, 본인 무료 키를 등록했을 때만, 앱 한도 월 200만 자) → MyMemory(무료·키 없음, 하루 5,000자) → 숙어 반영 단어별 직역. 외부 번역은 첫 전송 전 동의, 설정에서 끔. 출처 표시 필수.
+- **음성**: TTS·STT는 브라우저 Web Speech 기본 + 무료 라이선스 기기 내 모델(선택 다운로드 → OPFS, 오프라인, SRS-ITF-016). 사용자 키가 필요한 외부 API는 쓰지 않는다(v0.26.0에서 Azure 발음 평가·번역 키 제거, 사용자 결정). 발음은 일치율·단어별 오류 표시로 점검(SRS-SPK-010). 공급자 어댑터(TTSProvider 등)로 추상화.
+- **API 키**: 저장하지 않는다. 이전 버전이 남긴 키·설정(`api.`/`secret.`/`pron.`)은 시작 때 `data/secrets.js` `purgeRetiredSecrets`가 지운다. 소스·백업·로그에 키 포함 금지.
+- **사전·번역**: 내장 영한 사전(`vendor/dict/`, CC BY-SA 4.0, 오프라인 기본) + 외부 사전 API(Free Dictionary, 무료·키 없음, 설정에서 끔 가능). 번역은 브라우저 내장 번역기(Chrome Translator API) → MyMemory(무료·키 없음, 하루 5,000자) → 숙어 반영 단어별 직역. 외부 번역은 첫 전송 전 동의, 설정에서 끔. 출처 표시 필수.
 - **기타**: HWPX만 지원, OCR 미적용(이미지 PDF는 안내만), 자동 백업 불가 → 백업 알림 + 1탭 백업.
 - **콘텐츠 모델**: 암송 콘텐츠(단계 유형 9종을 추가 순서대로 진행, 최대 100단계. 문서 구조로 자동 생성 가능: 1단계 장·절 = 큰 묶음(1,000단어), 문단 = 작은 묶음(160단어, 40 미만 합침), 듣기 → 쓰기 → 말하기를 문장 → 작은 묶음 → 큰 묶음 순. 문장별 단계는 작은 묶음마다 하나이고 화면에는 한 문장씩 보인다 — 문장마다 단계를 쪼개지 않음(사용자 확정)) / 퀴즈 콘텐츠(문항 7종, 자동 생성·직접 제작). 편집은 초안으로 자동 저장, "저장" 시 완료되고 완료본만 학습 모드에 노출. 진입: "암송 콘텐츠" 버튼 → 학습/편집 모드 선택.
 - **화면**: 메인 테마 색(프리셋 8 + 사용자 지정, 대비 자동 보정), 다크 모드(시스템/라이트/다크), 자동 저장.
@@ -47,9 +47,10 @@
 - 뷰어 문장 선택: 탭 = 추가·해제(점선 밑줄), 액션 시트 없음. 선택 도구는 앱바 위에 겹치는 아이콘 막대(`.selbar.vsel`, 본문 안 밀림)와 그 더보기 작은 메뉴(`.sel-menu`), 문장 번역은 문장 뒤 `.s-tr`로 펼친다. 페이지 모드는 고정 틀 `.page-sheet`(본문 + 쪽 번호 `.page-foot`) 안에서 CSS 다단(한 단 = 한 쪽, `scrollLeft`)으로 나누므로 위치 이동은 `showPage`/`showElement`로만 한다. 스크롤 모드는 1단계 장·절이 둘 이상이면 한 장씩 보이므로(`.sec-off` 숨김) 다른 장·절 요소로 가는 이동은 `reveal`(→ `ensureSection`)로 한다. 넘김(`turnPage`·끌기)은 `unit()`이 모드별 쪽/장·절을 고른다. 쪽 넘김 효과(종이 말림 기하·그리기)는 `ui/components/pageCurl.js`, 복제는 `makeCurl`(쪽 틀)·`makeSecCurl`(보이는 범위).
 - 반복 재생은 `audio/player.js` `nextPosition`(문장별/범위 전체, 0 = 무한), 잠금 화면 정보는 `audio/mediaSession.js`. 저장소 영구 보호·사용량은 `data/storage.js`. 취약 부분(오류 단어) 선별은 `learning/weakSpots.js`, 화면은 `ui/screens/weakStudy.js`.
 - 패키지 평가·복습(학습 모드 평가·복습 탭): 화면 `ui/screens/pkgEval.js`, 계산 `learning/packageStats.js`. 평가 단위 묶음은 `evalGroups`(자동 생성 `planAuto`와 같은 묶음) → 가상 단계 `step.groups` → `EvalSession`·`buildHistoryRecords`가 묶음별로 처리. 평가는 단위를 마칠 때마다 저장하고(`mountEval` `onUnitDone`, `result_json.eval_units`가 저장 수보다 크면 미완료) `#/pkg/:id/eval/:kind/c/:evalId`로 이어 한다. 평가 이력은 content_id null + `package_id`·`eval_id`·`eval_kind`(패키지 삭제·내보내기·가져오기 검사도 이 이력을 포함). 이력 전체를 읽는 요약(홈 목록·패키지별 복습 목록)은 화면을 그린 뒤 채운다(PRF-001).
-- 숙련도·복습·통계: 규칙은 `learning/mastery.js`·`stats.js`(순수 함수), 저장은 `review.js`. 문장·단어 숙련도와 일별 요약(`stat_daily`)은 `addHistory`·`recordWordResults`와 같은 트랜잭션에서 갱신하므로 학습 결과는 반드시 이 둘로 저장한다. 통계 화면은 `stat_daily`만 집계하고, `_built` 행이 없으면 원자료로 `rebuildDaily()`.
+- 첫 사용: 홈 빈 화면의 샘플 체험·"바로 학습 시작"은 `ui/components/quickStart.js`(기본 과정 자동 생성). 오류 문구는 `feedback.js` `errMsg`(코드는 작게), 결과 축하는 `cheer`·`celebrate`. ui에서 `el.replaceChildren(...)` 금지(null이 글자로 찍힘) — dom.js `replaceChildren(el, ...)`.
+- 숙련도·복습·통계: 규칙은 `learning/mastery.js`·`stats.js`(순수 함수, 연속 학습일 `studyStreak` — 홈 오늘 카드·하루 목표 `learning.dailyGoalMin`), 저장은 `review.js`. 문장·단어 숙련도와 일별 요약(`stat_daily`)은 `addHistory`·`recordWordResults`와 같은 트랜잭션에서 갱신하므로 학습 결과는 반드시 이 둘로 저장한다. 통계 화면은 `stat_daily`만 집계하고, `_built` 행이 없으면 원자료로 `rebuildDaily()`.
 - 음성 인식은 `STTProvider`(live: Web Speech / file: 기기 내 모델) 어댑터로만 쓴다. Android에서 live 인식 중에는 녹음기를 열지 않는다(`liveSttBlocksRecording` → `createTimerRecorder`, 마이크를 같이 잡으면 인식기에 무음). 기기 내 인식은 `stt/device.js`(녹음 → `decodeTo16k` 16kHz 모노 → `speechSegments`(앞뒤 무음 제거·1초 넘는 쉼 분할, Moonshine은 앞 무음이 길면 빈 결과) → `sttWorker.js` 모듈 워커, Moonshine tiny/base 중 catalog `rank` 큰 것 + vendor onnxruntime-web, `stt/engine/`의 디코딩·토크나이저, 원문 참고 인식 = 단어 단위: 새 단어마다 `seq2seq.js`가 들은 단어 전체와 원문 다음 단어들(`bias.js` 위치 추적 `nextWords`, 단어 → 토큰 `tokenizer.js` `createWordEncoder`)의 로그 확률을 비교해 원문 쪽에 가산점(`recognize(blob, { reference })`, 설정 `learning.sttReference`). 토큰 조각 가산은 없는 단어를 만들어 쓰지 않는다). 말하기 비교는 동음어 동치(`compare.js` `HOMOPHONES`, 쓰기는 구별). 평가 시도는 단계 완료 시 이력과 한 트랜잭션(`addHistory(records, attempts)`)으로 저장한다.
-- 발음 평가는 `audio/pron/`(`limits.js` = 공급자 제한 설정 파일, `azure.js` 요청·응답 변환, `provider.js` 평가 흐름)만 거친다. 키는 `data/secrets.js`(추출 불가 AES-GCM, `api.<이름>`)로만 저장·복호화하고 공급자 요청 헤더에만 붙인다. 외부 API 호출은 `data/apiUsage.js`로 월 사용량을 더하고, 외부 호출·오류·주요 작업은 `data/log.js` `log(level, category, message, meta)`로 남긴다(메타에 키·녹음·원문 금지, sanitize가 비밀 이름 제거·자르기·가림). `api_usage`·`logs`는 기기별 저장소(백업 제외).
+- 외부 API 호출(사전·번역)은 `data/apiUsage.js`로 월 사용량을 더하고(설정 사전 그룹에 `ui/components/logSettings.js`로 표시), 외부 호출·오류·주요 작업은 `data/log.js` `log(level, category, message, meta)`로 남긴다(메타에 녹음·원문 금지, sanitize가 비밀 이름 제거·자르기·가림). `api_usage`·`logs`는 기기별 저장소(백업 제외). 이전 이력의 발음 점수(`pron_scores_json`)는 읽기만 한다.
 - 오픈 소스 고지(SRS-MNT-005): vendor 구성 요소를 추가·갱신하면 `ui/screens/licenses.js` `THIRD_PARTY`와 `vendor/<폴더>/VERSION.txt`를 함께 고친다(`tests/licenses.test.js`가 폴더·버전·라이선스 파일 누락을 잡는다). 음성 모델은 카탈로그에서 자동 표시.
 - 공개 함수에는 JSDoc을 단다. 주요 알고리즘에는 처리 로직 주석을 단다(SRS-MNT-002).
 
@@ -62,7 +63,7 @@
 
 ## 문서
 - SSRS 원문: `docs/ssrs/SSRS_v1.1.txt`(수정 금지, 필요한 ID만 grep). 추적용 ID 목록: `docs/srs_src/ssrs_ids.txt`.
-- SRS: `docs/SRS_영어발음암송학습웹앱_v1.31.docx`는 생성 산출물이므로 직접 편집 금지. 원본은 `docs/srs_src/reqs_1~4.txt`(DSL)와 `build_srs.js`(1~3장·5장 이후 표·부록).
+- SRS: `docs/SRS_영어발음암송학습웹앱_v1.32.docx`는 생성 산출물이므로 직접 편집 금지. 원본은 `docs/srs_src/reqs_1~4.txt`(DSL)와 `build_srs.js`(1~3장·5장 이후 표·부록).
   - DSL 한 줄: `ID | 명칭 | 상세 | 합격기준(①②…) | 검증(T/A/I/D) | 상위 SSRS ID(쉼표) | [우선순위]`. 절 헤더는 `## 4.x 제목 (SRS-XXX)`, `@ 우선순위`는 기본 우선순위. 본문에 `|` 사용 금지.
   - 빌드 시 ID 중복, 상위 ID 존재, SSRS 전 항목 추적을 검증한다(실패 시 빌드 중단).
 - UI 시안: claude.ai 디자인 캔버스 https://claude.ai/artifact/E45aToYNUuV65nnXkkDNeg (저장소 밖. 화면을 추가·변경하면 함께 갱신).

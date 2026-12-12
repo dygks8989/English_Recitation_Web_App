@@ -17,7 +17,7 @@ import {
 import { listVocabulary, listLabels, selectQuizWords, meaningsOf } from '../../words/index.js';
 import { labelChip } from '../components/vocabUi.js';
 import { icon } from '../components/icons.js';
-import { openSheet, toast, confirmDialog } from '../components/feedback.js';
+import { openSheet, toast, confirmDialog, errMsg } from '../components/feedback.js';
 import { blankPicker } from '../components/blankPicker.js';
 import { startDrag, altArrowMove } from '../components/sortable.js';
 
@@ -110,7 +110,7 @@ export function mountQuizEditor(p) {
   function render(focusId) {
     const invalid = p.invalid();
     countEl.textContent = `${comp.quizzes.length} / ${QUIZ_LIMITS.perContent}`;
-    list.replaceChildren(...comp.quizzes.map((q, i) => {
+    replaceChildren(list, ...comp.quizzes.map((q, i) => {
       const li = h('li', {
         class: 'step' + (invalid.has(q.id) ? ' invalid' : ''), tabindex: 0, dataset: { id: q.id },
         'aria-label': t('quiz.itemAria', { n: i + 1, type: t(`quiz.type.${q.quiz_type}`) }),
@@ -217,7 +217,7 @@ export function mountQuizEditor(p) {
       const r = generateQuiz({ ...opt }, quizCtx(targets(), wordTargets()));
       if (!r.ok) {
         replaceChildren(result, h('div', { class: 'error-box', role: 'alert' },
-          h('strong', null, t('error.qiz001')), h('p', { style: 'margin: 4px 0' }, t('error.qiz001.body', { max: r.max })),
+          h('strong', null, errMsg(t('error.qiz001'))), h('p', { style: 'margin: 4px 0' }, t('error.qiz001.body', { max: r.max })),
           r.max > 0 ? h('button', { class: 'btn', onClick: () => { opt.count = r.max; paintForm(); generate(); } }, t('quiz.gen.useMax', { max: r.max })) : null));
         preview = [];
         return;

@@ -7,7 +7,7 @@
  * 평가·연습은 평가형 부품(studyEval.js mountEval)을 콘텐츠 없이 붙여 쓰고, 이력은 package_id(평가는 eval_id·eval_kind)와 함께
  * addHistory로 저장해 숙련도·통계에도 반영한다.
  */
-import { h } from '../../core/dom.js';
+import { h, replaceChildren } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { navigate, renderTicket } from '../../core/router.js';
 import { now, newId, getSetting, applyRecordingRetention } from '../../data/index.js';
@@ -185,12 +185,12 @@ export async function renderEvalRun(main, packageId, kind, resumeId) {
   const prev = resumeId && ctx ? evalSessions((await loadPackageData(packageId, [])).history, packageId).find((x) => x.id === resumeId) : null;
   if (!current()) return () => {};
   const back = `#/pkg/${packageId}/learn`;
-  if (!ctx || !docData || !EVAL_METHOD[kind]) { main.replaceChildren(appBar({ title: t('viewer.notFound'), back })); return () => {}; }
+  if (!ctx || !docData || !EVAL_METHOD[kind]) { replaceChildren(main, appBar({ title: t('viewer.notFound'), back })); return () => {}; }
   const opt = prev ? { scope: prev.scopeId, unit: prev.unit } : state.evalOpt[packageId] || { scope: 'all', unit: 'sentence' };
   const scopes = evalScopes(docData.items, structure.chapterLabel);
   const scope = scopes.find((s) => s.id === opt.scope) || scopes[0];
   const sentences = scope.sentenceIds.map((id) => ctx.byId.get(id)).filter(Boolean).map((s) => ({ id: s.id, text: s.text }));
-  if (!sentences.length) { main.replaceChildren(appBar({ title: t(`eval.kind.${kind}`), back }), h('div', { class: 'empty' }, h('h2', null, t('eval.noSentences')))); return () => {}; }
+  if (!sentences.length) { replaceChildren(main, appBar({ title: t(`eval.kind.${kind}`), back }), h('div', { class: 'empty' }, h('h2', null, t('eval.noSentences')))); return () => {}; }
 
   const evalId = prev ? prev.id : newId();
   let curKind = kind;
@@ -256,7 +256,7 @@ export async function renderEvalRun(main, packageId, kind, resumeId) {
     const data = await loadPackageData(packageId, allIds);
     const score = evalSessions(data.history, packageId).find((x) => x.id === evalId)?.score ?? 0;
     const st = packageSummaryStats(data, packageId, allIds);
-    f.status.replaceChildren(h('div', { class: 'done-box' },
+    replaceChildren(f.status, h('div', { class: 'done-box' },
       h('strong', null, t('eval.doneTitle', { score })),
       h('p', { class: 'small muted', style: 'margin: 0' }, t('eval.doneRate', { kind: t(`eval.rate.${curKind}`), rate: st.rates[curKind].rate })),
       h('div', { class: 'row', style: 'gap: 8px; flex-wrap: wrap; justify-content: center' },
@@ -280,10 +280,10 @@ export async function renderEvalRun(main, packageId, kind, resumeId) {
   };
   /** 지금까지의 녹음(시도의 recording_path로 모은다). */
   const recordingsOf = () => (ctl?.session.attempts || []).filter((a) => a.recording_path).map((a) => ({ fileId: a.recording_path, sentenceIds: a.sentence_ids }));
-  if (savedUnits >= groups.length) { finished = true; main.replaceChildren(f.el); complete([], []); return () => {}; }
+  if (savedUnits >= groups.length) { finished = true; replaceChildren(main, f.el); complete([], []); return () => {}; }
   if (prev) toast(t('eval.resumed', { done: savedUnits, total: groups.length }));
   mount();
-  main.replaceChildren(f.el);
+  replaceChildren(main, f.el);
   const pr = ctl?.progress();
   if (pr) f.progress(pr.pos, pr.total);
   return () => {
@@ -310,7 +310,7 @@ export async function renderEvalDetail(main, packageId, evalId) {
   const attempts = session ? (await Promise.all(session.records.map((r) => listAttempts(r.id)))).flat() : [];
   if (!current()) return;
   const back = `#/pkg/${packageId}/learn`;
-  if (!session) { main.replaceChildren(appBar({ title: t('viewer.notFound'), back })); return; }
+  if (!session) { replaceChildren(main, appBar({ title: t('viewer.notFound'), back })); return; }
   // 단위마다 마지막 시도만("다시" = 재평가). 다시 한 횟수는 함께 표시한다.
   const sorted = attempts.filter((a) => !a.practice).sort((a, b) => a.created_at.localeCompare(b.created_at));
   const byUnit = new Map();
@@ -318,8 +318,7 @@ export async function renderEvalDetail(main, packageId, evalId) {
   const real = [...byUnit.values()].map((x) => Object.assign(x.a, { _tries: x.tries }));
   const order = new Map((ctx?.sentences || []).map((s, i) => [s.id, i]));
   const ctxIndex = (id) => order.get(id);
-  main.replaceChildren(
-    appBar({ title: t('eval.resultTitle', { kind: t(`eval.kind.${session.kind}`) }), sub: `${fmtDate(session.at)} · ${session.scope || t('eval.scopeAll')}`, back }),
+  replaceChildren(main, appBar({ title: t('eval.resultTitle', { kind: t(`eval.kind.${session.kind}`) }), sub: `${fmtDate(session.at)} · ${session.scope || t('eval.scopeAll')}`, back }),
     h('div', { class: 'page' },
       h('section', { class: 'card pkg-stats' },
         h('div', { class: 'pkg-stat' }, h('span', { class: 'small muted' }, t('eval.score')), h('strong', null, `${session.score}%`)),
@@ -378,7 +377,7 @@ export async function renderPractice(main, packageId) {
   const stop = () => { speaking?.cancel(); speaking = null; };
 
   function paintStages() {
-    stageBar.replaceChildren(...STAGES.map((s, i) => h('li', { class: i === stage ? 'now' : i < stage ? 'done' : '', 'aria-current': i === stage ? 'step' : null },
+    replaceChildren(stageBar, ...STAGES.map((s, i) => h('li', { class: i === stage ? 'now' : i < stage ? 'done' : '', 'aria-current': i === stage ? 'step' : null },
       i < stage ? icon('check', 14) : null, t(`pkgReview.stage.${s}`))));
   }
 
@@ -388,7 +387,7 @@ export async function renderPractice(main, packageId) {
     const see = STAGES[stage] === 'see';
     f.progress(idx + 1, sentences.length);
     const textBox = h('p', { lang: 'en', class: 'practice-text' + (see ? '' : ' hidden-text') }, s.text);
-    f.host.replaceChildren(h('div', { class: 'practice-card' },
+    replaceChildren(f.host, h('div', { class: 'practice-card' },
       h('p', { class: 'small muted', style: 'margin: 0' }, t(see ? 'pkgReview.seeHint' : 'pkgReview.listenHint')),
       textBox,
       h('div', { class: 'row', style: 'gap: 8px; justify-content: center; flex-wrap: wrap' },
@@ -426,7 +425,7 @@ export async function renderPractice(main, packageId) {
     if (!s) {
       f.host.hidden = true;
       f.progress(sentences.length, sentences.length);
-      f.status.replaceChildren(h('div', { class: 'done-box' },
+      replaceChildren(f.status, h('div', { class: 'done-box' },
         h('strong', null, t('pkgReview.done')),
         h('div', { class: 'row', style: 'gap: 8px; flex-wrap: wrap; justify-content: center' },
           h('a', { class: 'btn primary', href: back, dataset: { back: '' } }, t('pkgReview.backToTab')))));
@@ -448,7 +447,7 @@ export async function renderPractice(main, packageId) {
     f.progress(pr.pos, pr.total);
   }
 
-  main.replaceChildren(f.el);
+  replaceChildren(main, f.el);
   paintStages();
   run();
   return () => { ctl?.dispose(); stop(); };

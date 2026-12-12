@@ -4,7 +4,7 @@
  * - 문장 재학습: 모은 문장으로 말하기 복습을 시작한다(복습 학습 화면, 이력·숙련도 반영).
  * - 단어 반복: 오류 단어를 골라 듣기(원문 음성)·말하기(녹음 → 음성 인식 → 맞음/틀림)를 원하는 만큼 반복한다.
  */
-import { h } from '../../core/dom.js';
+import { h, replaceChildren } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { renderTicket } from '../../core/router.js';
 import { getSetting, get, STORES } from '../../data/index.js';
@@ -40,7 +40,7 @@ export async function renderWeakStudy(main, contentId) {
   const spots = content ? await loadWeakSpots(contentId) : [];
   if (!current()) return () => {};
   const back = content ? `#/pkg/${content.package_id}/learn` : '#/';
-  if (!content || !ctx) { main.replaceChildren(appBar({ title: t('viewer.notFound'), back })); return () => {}; }
+  if (!content || !ctx) { replaceChildren(main, appBar({ title: t('viewer.notFound'), back })); return () => {}; }
   const textOf = (ids) => ids.map((id) => ctx.byId.get(id)?.text).filter(Boolean).join(' ');
   const items = spots.filter((s) => s.sentenceIds.every((id) => ctx.byId.has(id)))
     .sort((a, b) => (ctx.order.get(a.sentenceIds[0]) ?? 0) - (ctx.order.get(b.sentenceIds[0]) ?? 0));
@@ -117,8 +117,7 @@ export async function renderWeakStudy(main, contentId) {
     drillBox.hidden = !drill;
     if (!drill) return;
     const d = drill;
-    drillBox.replaceChildren(
-      h('div', { class: 'row' },
+    replaceChildren(drillBox, h('div', { class: 'row' },
         h('h2', { class: 'section-title', style: 'margin: 0; flex: 1' }, t('weak.drillTitle')),
         h('button', { class: 'icon-btn', 'aria-label': t('common.close'), onClick: () => { drill = null; speaking?.cancel(); paintDrill(); } }, icon('close'))),
       h('p', { class: 'weak-word', lang: 'en' }, d.word),
@@ -145,8 +144,7 @@ export async function renderWeakStudy(main, contentId) {
     : h('div', { class: 'empty' }, h('h2', null, t('weak.empty')), h('p', { class: 'muted' }, t('weak.emptyBody')));
 
   const sentences = items.flatMap((s) => s.sentenceIds).filter((id, i, a) => a.indexOf(id) === i).map((id) => ({ id, text: ctx.byId.get(id).text }));
-  main.replaceChildren(
-    appBar({ title: t('weak.title'), sub: content.name, back }),
+  replaceChildren(main, appBar({ title: t('weak.title'), sub: content.name, back }),
     h('div', { class: 'page' },
       h('p', { class: 'small muted', style: 'margin: 0' }, t('weak.hint')),
       items.length ? h('button', { class: 'btn primary', onClick: () => startSentenceStudy(sentences, 'speak', 'weak') }, t('weak.restudy', { n: sentences.length })) : null,

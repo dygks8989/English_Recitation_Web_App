@@ -19,7 +19,7 @@ export const LOG_TEXT_MAX = 80;
 const redactions = new Set();
 
 /**
- * 로그에서 가릴 문자열을 등록한다(API 키를 복호화할 때 secrets.js가 부른다).
+ * 로그에서 가릴 문자열을 등록한다(외부에 보내면 안 되는 값이 생기면 부른다).
  * @param {string} value
  */
 export function registerRedaction(value) {

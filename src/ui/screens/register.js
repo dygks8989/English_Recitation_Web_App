@@ -4,7 +4,7 @@
  * - 파일 탭: 선택·드래그 앤 드롭·공유 수신(1~10개) → 파일별 순차 처리(검증 → 추출 → 미리보기 → 중복 확인 → 등록),
  *   파일별 성공/실패 결과 표시. 실패하면 원인·조치와 [다시 등록]·[텍스트 직접 입력]을 보여 준다.
  */
-import { h } from '../../core/dom.js';
+import { h, replaceChildren } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { navigate, replaceTo } from '../../core/router.js';
 import { getSetting, setSetting } from '../../data/index.js';
@@ -13,7 +13,7 @@ import {
   extractFile, summarize, DocError, findDuplicates, sha256Hex,
 } from '../../document/index.js';
 import { appBar } from '../components/shell.js';
-import { toast, openSheet } from '../components/feedback.js';
+import { toast, openSheet, errMsg } from '../components/feedback.js';
 import { icon } from '../components/icons.js';
 import { categoryPicker } from '../components/categoryUi.js';
 
@@ -41,7 +41,9 @@ export async function renderRegister(main, mode = 'text') {
     if (ack) return h('p', { class: 'small muted', style: 'margin: 0' }, t('register.copyrightNotice'));
     const box = h('input', { type: 'checkbox', onChange: (e) => { for (const b of ackBoxes) b.checked = e.target.checked; ackChanged(); } });
     ackBoxes.push(box);
-    return h('label', { class: 'toggle small', style: 'align-items: flex-start' }, h('span', null, t('register.copyrightAck')), box);
+    // 체크하지 않으면 등록 버튼이 꺼져 있으므로, 왜 꺼져 있는지 체크 칸 바로 옆에 적어 둔다.
+    return h('label', { class: 'toggle small ack-card' },
+      h('span', null, h('strong', null, t('register.copyrightAck')), h('span', { class: 'ack-hint' }, t('register.ackNeeded'))), box);
   };
   const acked = () => ack || ackBoxes.some((b) => b.checked);
   const markAcked = async () => { if (!ack) { ack = true; await setSetting('notice.copyrightAck', true); } };
@@ -63,7 +65,7 @@ export async function renderRegister(main, mode = 'text') {
       h('div', { class: 'field' }, h('label', { for: `${prefix}-title` }, t('register.titleLabel')),
         titleAction ? h('div', { class: 'row' }, titleInput, titleAction) : titleInput),
       h('details', null,
-        h('summary', { style: 'min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 500' }, t('register.more')),
+        h('summary', { class: 'more-summary' }, t('register.more')),
         h('div', { style: 'display: flex; flex-direction: column; gap: 12px; padding-top: 8px' },
           field('author', 'register.author', LIMITS.author),
           catHolder,
@@ -178,7 +180,7 @@ export async function renderRegister(main, mode = 'text') {
   }
 
   function paintList() {
-    listEl.replaceChildren(...queue.map((it) => {
+    replaceChildren(listEl, ...queue.map((it) => {
       const st = it.status;
       const label = st === 'working' && it.progress ? it.progress : st === 'done' ? t('file.status.done', { count: it.count }) : t(`file.status.${st}`);
       return h('li', { class: `file-item ${st}` },
@@ -193,14 +195,14 @@ export async function renderRegister(main, mode = 'text') {
   /** 오류 안내(SRS-EXT-008): 코드·원인·조치. */
   function errorBox(err) {
     return h('div', { class: 'error-box file-error', role: 'alert' },
-      h('strong', null, t(`doc.err.${err.code}`)),
+      h('strong', null, errMsg(t(`doc.err.${err.code}`))),
       h('div', null, t(`doc.cause.${err.cause}`, err.params)),
       h('div', null, t(`doc.action.${err.cause}`, err.params)));
   }
 
   async function run() {
     running = true;
-    stage.replaceChildren();
+    replaceChildren(stage);
     paintList();
     for (const it of queue) {
       it.status = 'working';
@@ -227,8 +229,7 @@ export async function renderRegister(main, mode = 'text') {
     const ok = queue.filter((i) => i.status === 'done');
     const failed = queue.some((i) => i.status === 'error');
     if (queue.length === 1 && ok.length === 1) { replaceTo(`/doc/${ok[0].docId}`); return; }
-    stage.replaceChildren(
-      queue.length > 1 ? h('p', { class: 'note', role: 'status' }, t('file.summaryDone', { total: queue.length, ok: ok.length })) : null,
+    replaceChildren(stage, queue.length > 1 ? h('p', { class: 'note', role: 'status' }, t('file.summaryDone', { total: queue.length, ok: ok.length })) : null,
       failed ? h('div', { class: 'row', style: 'flex-wrap: wrap' },
         h('label', { class: 'btn', for: 'reg-files' }, icon('replay', 18), t('file.retry')),
         h('button', { class: 'btn', onClick: () => selectTab('text') }, icon('edit', 18), t('file.toText'))) : null);
@@ -254,14 +255,14 @@ export async function renderRegister(main, mode = 'text') {
         const s = structureBlocks(x.blocks, opt);
         resultLine.textContent = t('file.result', { paragraphs: s.paragraphCount, sentences: s.sentenceCount });
         submit.disabled = !s.sentenceCount || !acked();
-        blockList.replaceChildren(...x.blocks.slice(0, PREVIEW_BLOCKS).map((b) => h('li', { class: `block-item ${b.type}` + (excluded(b) ? ' excluded' : '') },
+        replaceChildren(blockList, ...x.blocks.slice(0, PREVIEW_BLOCKS).map((b) => h('li', { class: `block-item ${b.type}` + (excluded(b) ? ' excluded' : '') },
           h('span', { class: 'chip' }, badge(b)),
           h('span', { class: 'block-text', lang: 'en' }, b.text))),
         x.blocks.length > PREVIEW_BLOCKS ? h('li', { class: 'small muted' }, t('file.blocksMore', { n: x.blocks.length - PREVIEW_BLOCKS })) : '');
       };
       const toggle = (key, label, n) => n ? h('label', { class: 'toggle' }, t(label, { n }),
         h('input', { type: 'checkbox', checked: opt[key], onChange: (e) => { opt[key] = e.target.checked; paint(); } })) : null;
-      const finish = (v) => { stage.replaceChildren(); onAck.splice(onAck.indexOf(paint), 1); resolve(v); };
+      const finish = (v) => { replaceChildren(stage); onAck.splice(onAck.indexOf(paint), 1); resolve(v); };
       const submit = h('button', { class: 'btn primary', onClick: async () => {
         error.textContent = '';
         const m = meta.read();
@@ -281,7 +282,7 @@ export async function renderRegister(main, mode = 'text') {
       } }, t('file.register'));
       onAck.push(paint);
       const pages = x.pages ? t('file.summaryPages', { chars: sum.chars.toLocaleString(), blocks: sum.blocks, pages: sum.pages }) : t('file.summary', { chars: sum.chars.toLocaleString(), blocks: sum.blocks });
-      stage.replaceChildren(h('section', { class: 'card file-preview', 'aria-labelledby': 'fp-h' },
+      replaceChildren(stage, h('section', { class: 'card file-preview', 'aria-labelledby': 'fp-h' },
         h('h2', { id: 'fp-h', class: 'section-title', style: 'margin: 0' }, t('file.preview'), ' ', h('span', { class: 'muted' }, it.file.name)),
         h('p', { class: 'small muted', style: 'margin: 0' }, pages, x.encoding ? ` · ${t('file.encoding', { enc: x.encoding.toUpperCase() })}` : ''),
         x.emptyPages.length ? h('p', { class: 'note small' }, t('file.emptyPages', { pages: x.emptyPages.join(', ') })) : null,
@@ -314,7 +315,7 @@ export async function renderRegister(main, mode = 'text') {
     tabBtns[tabs.indexOf(next)].focus();
   });
 
-  main.replaceChildren(appBar({ title: t('register.title'), back: '#/' }), tablist, panes.text, panes.file);
+  replaceChildren(main, appBar({ title: t('register.title'), back: '#/' }), tablist, panes.text, panes.file);
   textPane.update();
   selectTab(mode === 'text' ? 'text' : 'file');
   if (mode === 'shared') await receiveShared();

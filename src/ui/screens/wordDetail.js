@@ -2,7 +2,7 @@
  * 단어 상세(SRS-WBK-003/004/010): 뜻·품사(수정), 예문, 메모(0~500자), 레이블, 문맥 원문 문장(문서 위치 이동),
  * 단어 학습 정답률. 뜻·메모 수정은 자동 저장(SRS-REL-008).
  */
-import { h } from '../../core/dom.js';
+import { h, replaceChildren } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { goBack } from '../../core/router.js';
 import { AutoSaver, getSetting } from '../../data/index.js';
@@ -41,7 +41,7 @@ function highlight(text, v) {
 export async function renderWordDetail(main, id) {
   const data = await getVocabDetail(id);
   if (!data) {
-    main.replaceChildren(appBar({ title: t('wbk.notFound'), back: '#/words' }));
+    replaceChildren(main, appBar({ title: t('wbk.notFound'), back: '#/words' }));
     return () => {};
   }
   const { vocab: v, contexts, stats } = data;
@@ -62,7 +62,7 @@ export async function renderWordDetail(main, id) {
   // ---------- 뜻 ----------
   const senseBox = h('ol', { class: 'sense-edit' });
   function paintSenses() {
-    senseBox.replaceChildren(...senses.map((s, i) => {
+    replaceChildren(senseBox, ...senses.map((s, i) => {
       const pos = posSelect(`ws-pos-${i}`, s.pos);
       pos.addEventListener('change', () => { s.pos = pos.value; changed(); });
       pos.setAttribute('aria-label', t('wbk.posN', { n: i + 1 }));
@@ -86,7 +86,7 @@ export async function renderWordDetail(main, id) {
 
   // ---------- 레이블 ----------
   const labelRow = h('div', { class: 'chip-row' });
-  const paintLabels = () => labelRow.replaceChildren(...(labels.length ? labels.map((l) => labelChip(l)) : [h('span', { class: 'small muted' }, t('wbk.noWordLabels'))]),
+  const paintLabels = () => replaceChildren(labelRow, ...(labels.length ? labels.map((l) => labelChip(l)) : [h('span', { class: 'small muted' }, t('wbk.noWordLabels'))]),
     h('button', { class: 'btn small-btn', onClick: async () => {
       await openLabelAssign([id], new Map([[id, labels.map((l) => l.id)]]));
       labels = (await getVocabDetail(id))?.labels || [];
@@ -96,7 +96,7 @@ export async function renderWordDetail(main, id) {
 
   // ---------- 문맥 ----------
   const ctxList = h('ul', { class: 'ctx-list' });
-  const paintContexts = () => ctxList.replaceChildren(...(contexts.length ? contexts.map((c) => h('li', null,
+  const paintContexts = () => replaceChildren(ctxList, ...(contexts.length ? contexts.map((c) => h('li', null,
     h('p', { lang: 'en' }, highlight(c.sentence_snapshot, v)),
     h('div', { class: 'row small' },
       h('span', { class: 'muted' }, fmtDate(c.created_at)), h('span', { class: 'spacer' }),
@@ -118,8 +118,7 @@ export async function renderWordDetail(main, id) {
     goBack('/words');
   }
 
-  main.replaceChildren(
-    appBar({ title: v.display, sub: statusEl, back: '#/words', actions: [
+  replaceChildren(main, appBar({ title: v.display, sub: statusEl, back: '#/words', actions: [
       h('button', { class: 'icon-btn', 'aria-label': t('dict.speak', { term: v.display }), onClick: speak }, icon('volume')),
       h('button', { class: 'icon-btn fav-btn on', 'aria-pressed': 'true', 'aria-label': t('wbk.saved'), onClick: unfavorite }, icon('starFill')),
     ] }),

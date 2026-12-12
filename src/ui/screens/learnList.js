@@ -3,7 +3,7 @@
  * 콘텐츠를 고르면 단계(또는 문항 구성) 목록과 "이어하기"(진행 기록이 있을 때)·"처음부터"를 표시한다(SRS-LRN-010).
  * 평가 탭(패키지 전체 쓰기·말하기 암송, 암송율·학습 시간·지난 평가)과 복습 탭(자주 틀리는 문장 연습)은 pkgEval.js.
  */
-import { h } from '../../core/dom.js';
+import { h, replaceChildren } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { renderTicket } from '../../core/router.js';
 import { loadPackageText } from '../../document/index.js';
@@ -37,7 +37,7 @@ export async function renderLearnList(main, packageId, initialTab) {
   // 여러 번 읽은 뒤 그리므로, 그 사이 다른 화면으로 갔으면 그리지 않는다(늦게 끝난 목록이 학습 화면을 덮지 않게).
   const alive = renderTicket();
   const ctx = await loadPackageText(packageId);
-  if (!ctx) { main.replaceChildren(appBar({ title: t('viewer.notFound'), back: '#/' })); return; }
+  if (!ctx) { replaceChildren(main, appBar({ title: t('viewer.notFound'), back: '#/' })); return; }
   const done = (await listContents(packageId)).filter((x) => x.content.status === 'done');
   const comps = new Map();
   for (const x of done) comps.set(x.content.id, await loadComposition(x.content.id));
@@ -94,22 +94,20 @@ export async function renderLearnList(main, packageId, initialTab) {
 
   function paint() {
     lastTab = tab;
-    tabs.replaceChildren(...TABS.map((type) => h('button', {
+    replaceChildren(tabs, ...TABS.map((type) => h('button', {
       role: 'tab', 'aria-selected': String(tab === type), 'aria-controls': 'll-panel',
       onClick: () => { tab = type; open = byType(type)[0]?.content.id ?? null; paint(); },
     }, type === 'eval' || type === 'review' ? t(`learn.tab.${type}`) : [t(`content.type.${type}`), ' ', byType(type).length])));
-    if (tab === 'eval') { body.replaceChildren(evalTab({ packageId, ...extra })); return; }
-    if (tab === 'review') { body.replaceChildren(reviewTab({ packageId, data: extra.data, sentences: ctx.sentences })); return; }
+    if (tab === 'eval') { replaceChildren(body, evalTab({ packageId, ...extra })); return; }
+    if (tab === 'review') { replaceChildren(body, reviewTab({ packageId, data: extra.data, sentences: ctx.sentences })); return; }
     const list = byType(tab);
-    body.replaceChildren(
-      tab === 'recitation' ? packageStatsCard(packageSummaryStats(extra.data, packageId, extra.sentenceIds)) : null,
+    replaceChildren(body, tab === 'recitation' ? packageStatsCard(packageSummaryStats(extra.data, packageId, extra.sentenceIds)) : null,
       ...(list.length ? list.map(card) : [h('div', { class: 'empty' },
         h('h2', null, t('learn.empty')),
         h('a', { class: 'btn', href: `#/pkg/${packageId}/edit` }, t('learn.goEdit')))]));
   }
 
-  main.replaceChildren(
-    appBar({ title: t('mode.learn'), sub: ctx.doc.title, back: `#/doc/${ctx.doc.id}`,
+  replaceChildren(main, appBar({ title: t('mode.learn'), sub: ctx.doc.title, back: `#/doc/${ctx.doc.id}`,
       actions: [h('a', { class: 'btn ghost small-btn', href: `#/pkg/${packageId}/edit` }, t('mode.edit'))] }),
     tabs, body);
   paint();

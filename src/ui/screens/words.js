@@ -2,7 +2,7 @@
  * 단어장 목록(SRS-WBK-002/008/009): 레이블 필터(단일·복수, 하나라도/모두), 검색, 정렬(등록일·알파벳·오답률),
  * 선택 모드에서 일괄 레이블 지정·즐겨찾기 해제. 필터·정렬은 화면을 다시 열어도 유지한다(메모리).
  */
-import { h } from '../../core/dom.js';
+import { h, replaceChildren } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { listVocabulary, listLabels, filterSortVocab, removeFavorites } from '../../words/index.js';
 import { appBar } from '../components/shell.js';
@@ -37,11 +37,11 @@ export async function renderWords(main) {
   const selectBtn = h('button', { class: 'btn ghost', style: 'min-height: 40px', onClick: () => { selecting = !selecting; picked = new Set(); paintList(); } });
 
   function paintFilters() {
-    filterRow.replaceChildren(...labels.map((l) => h('button', { class: 'toggle-chip label-filter', 'aria-pressed': String(view.labels.includes(l.id)), onClick: () => {
+    replaceChildren(filterRow, ...labels.map((l) => h('button', { class: 'toggle-chip label-filter', 'aria-pressed': String(view.labels.includes(l.id)), onClick: () => {
       view.labels = view.labels.includes(l.id) ? view.labels.filter((x) => x !== l.id) : [...view.labels, l.id];
       paintFilters(); paintList();
     } }, labelChip(l), h('span', { class: 'small muted' }, ` ${l.count}`))));
-    modeRow.replaceChildren(view.labels.length > 1 ? h('div', { class: 'segmented', role: 'radiogroup', 'aria-label': t('wbk.mode') },
+    replaceChildren(modeRow, view.labels.length > 1 ? h('div', { class: 'segmented', role: 'radiogroup', 'aria-label': t('wbk.mode') },
       ['or', 'and'].map((m) => h('button', { role: 'radio', 'aria-checked': String(view.mode === m), onClick: () => { view.mode = /** @type {any} */ (m); paintFilters(); paintList(); } }, t(`wbk.mode.${m}`)))) : '');
   }
 
@@ -49,7 +49,7 @@ export async function renderWords(main) {
     const shown = filterSortVocab(items, view);
     countEl.textContent = t('wbk.count', { n: shown.length, total: items.length });
     selectBtn.textContent = t(selecting ? 'common.cancel' : 'wbk.select');
-    listEl.replaceChildren(...shown.map(({ vocab: v, labelIds, stats }) => {
+    replaceChildren(listEl, ...shown.map(({ vocab: v, labelIds, stats }) => {
       const first = v.senses.find((s) => s.ko)?.ko || v.senses[0]?.en || '';
       const body = [
         h('span', { class: 'vocab-head' }, h('strong', { lang: 'en' }, v.display),
@@ -65,11 +65,10 @@ export async function renderWords(main) {
       return h('li', null, h('label', { class: 'vocab-item' + (checked ? ' on' : '') },
         h('input', { type: 'checkbox', checked, 'aria-label': v.display, onChange: (e) => { e.currentTarget.checked ? picked.add(v.id) : picked.delete(v.id); paintList(); } }), body));
     }));
-    if (!items.length) listEl.replaceChildren(h('li', { class: 'empty' }, h('h2', null, t('wbk.empty.title')), h('p', { class: 'muted', style: 'margin: 0' }, t('wbk.empty.body'))));
-    else if (!shown.length) listEl.replaceChildren(h('li', { class: 'muted small', style: 'padding: 16px 4px' }, t('wbk.noMatch')));
+    if (!items.length) replaceChildren(listEl, h('li', { class: 'empty' }, h('h2', null, t('wbk.empty.title')), h('p', { class: 'muted', style: 'margin: 0' }, t('wbk.empty.body'))));
+    else if (!shown.length) replaceChildren(listEl, h('li', { class: 'muted small', style: 'padding: 16px 4px' }, t('wbk.noMatch')));
     selBar.hidden = !selecting;
-    selBar.replaceChildren(
-      h('span', { style: 'flex: 1' }, t('wbk.picked', { n: picked.size })),
+    replaceChildren(selBar, h('span', { style: 'flex: 1' }, t('wbk.picked', { n: picked.size })),
       h('button', { class: 'btn small-btn', onClick: () => { picked = new Set(shown.map((x) => x.vocab.id)); paintList(); } }, t('wbk.pickAll')),
       h('button', { class: 'btn small-btn', disabled: !picked.size, onClick: assign }, icon('label', 18), t('wbk.assign')),
       h('button', { class: 'btn small-btn danger-text', disabled: !picked.size, onClick: removePicked }, t('wbk.remove')));
@@ -102,8 +101,7 @@ export async function renderWords(main) {
 
   paintFilters();
   paintList();
-  main.replaceChildren(
-    appBar({ title: t('wbk.title'), root: true, actions: [
+  replaceChildren(main, appBar({ title: t('wbk.title'), root: true, actions: [
       items.length ? h('a', { class: 'btn small-btn primary', href: '#/words/study', onClick: () => presetWordStudy(view.labels, view.mode) }, icon('play', 16), t('wqz.title')) : null,
       h('a', { class: 'icon-btn', href: '#/words/dict', 'aria-label': t('udict.title') }, icon('book')),
       h('a', { class: 'icon-btn', href: '#/words/labels', 'aria-label': t('wbk.labels') }, icon('label')),
@@ -111,7 +109,7 @@ export async function renderWords(main) {
     h('div', { class: 'page vocab-page' },
       search,
       labels.length ? h('div', { class: 'stack', style: 'gap: 8px' }, filterRow, modeRow)
-        : h('p', { class: 'small muted', style: 'margin: 0' }, t('wbk.noLabelsHint'), ' ', h('a', { class: 'link', href: '#/words/labels' }, t('wbk.labelsManage'))),
+        : h('p', { class: 'small muted', style: 'margin: 0' }, t('wbk.noLabelsHint'), ' ', h('a', { class: 'btn small-btn', href: '#/words/labels' }, t('wbk.labelsManage'))),
       h('div', { class: 'row' }, countEl, h('span', { class: 'spacer' }), sortSel, selectBtn),
       listEl),
     selBar,

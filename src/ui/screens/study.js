@@ -22,7 +22,7 @@ import {
   loadComposition, getStepType, StepRunner, ActivityClock, buildHistoryRecords, addHistory, saveProgress, stepBlanksFor, blankItemId,
 } from '../../learning/index.js';
 import { icon } from '../components/icons.js';
-import { toast } from '../components/feedback.js';
+import { toast, openSheet, celebrate } from '../components/feedback.js';
 import { stepName } from '../components/steps.js';
 import { mountEval } from './studyEval.js';
 
@@ -40,7 +40,7 @@ export async function renderStudy(main, contentId, from) {
   const comp = await loadComposition(contentId);
   const ctx = comp && comp.content.status === 'done' && await loadPackageText(comp.content.package_id);
   if (!comp || !ctx) {
-    main.replaceChildren(h('div', { class: 'empty page' }, h('h2', null, t('study.notFound')), h('a', { class: 'btn', href: '#/' }, t('nav.library'))));
+    replaceChildren(main, h('div', { class: 'empty page' }, h('h2', null, t('study.notFound')), h('a', { class: 'btn', href: '#/' }, t('nav.library'))));
     return () => {};
   }
   const { content, steps } = comp;
@@ -248,8 +248,24 @@ export async function renderStudy(main, contentId, from) {
   }
 
   // ---------- 그리기 ----------
+  /** 단계가 이보다 많으면 이름 줄 대신 얇은 진행 막대 + "단계 n/N" 버튼(목록 시트)으로 보인다. */
+  const STRIP_LABEL_MAX = 6;
   function paintStrip() {
-    stepStrip.replaceChildren(...steps.map((s, i) => h('li', { class: (i === stepIndex ? 'now' : '') + (doneIds.has(s.id) ? ' done' : '') },
+    if (steps.length > STRIP_LABEL_MAX) {
+      // 단계가 많으면(자동 생성은 수십 개) 잘린 이름을 늘어놓지 않고, 전체 진행은 막대로, 이동은 목록 시트로 한다.
+      stepStrip.classList.add('compact');
+      const done = steps.filter((x) => doneIds.has(x.id)).length;
+      replaceChildren(stepStrip,
+        h('li', { class: 'seg-row', 'aria-hidden': 'true' }, steps.map((x, i) => h('span', { class: 'seg' + (i === stepIndex ? ' now' : doneIds.has(x.id) ? ' done' : '') }))),
+        h('li', null, h('button', { class: 'step-pick', 'aria-haspopup': 'dialog', onClick: openStepList },
+          h('span', { class: 'step-pick-no' }, t('study.stepOf', { n: stepIndex + 1, total: steps.length })),
+          h('span', { class: 'step-pick-name' }, stepName(steps[stepIndex])),
+          h('span', { class: 'small muted' }, t('study.stepsDone', { done, total: steps.length })),
+          icon('chevron', 18))));
+      return;
+    }
+    stepStrip.classList.remove('compact');
+    replaceChildren(stepStrip, ...steps.map((s, i) => h('li', { class: (i === stepIndex ? 'now' : '') + (doneIds.has(s.id) ? ' done' : '') },
       h('button', { 'aria-current': i === stepIndex ? 'step' : null, onClick: () => goStep(i) },
         h('span', { class: 'bar', 'aria-hidden': 'true' }),
         h('span', null, `${i + 1} ${stepName(s)}`),
@@ -262,15 +278,40 @@ export async function renderStudy(main, contentId, from) {
     }
   }
 
+  /** 단계 목록 시트: 완료 표시와 함께 모든 단계를 보이고 골라 이동한다. */
+  function openStepList() {
+    userInput();
+    openSheet({
+      title: t('study.steps'),
+      sub: content.name,
+      items: steps.map((x, i) => ({
+        label: `${i + 1}. ${stepName(x)}`,
+        desc: i === stepIndex ? t('study.stepHere') : doneIds.has(x.id) ? t('learn.stepDone') : '',
+        icon: doneIds.has(x.id) ? icon('check', 18) : i === stepIndex ? icon('play', 18) : h('span', { class: 'sheet-icon-gap', 'aria-hidden': 'true' }),
+        primary: i === stepIndex,
+        onSelect: () => goStep(i),
+      })),
+    });
+  }
+
   /** 단계 완료 안내. */
+  let celebratedDone = false;
   function doneBox(last) {
     // 자동 생성 콘텐츠의 마지막 묶음을 다 마치면 전체 평가로 안내(SRS-CNT-020)
     const auto = content.auto;
     const finish = last && auto && auto.index === auto.total - 1 && steps.every((x) => doneIds.has(x.id));
+    // 콘텐츠의 모든 단계를 마친 순간 한 번 축하한다.
+    if (last && !celebratedDone) { celebratedDone = true; setTimeout(celebrate, 0); }
+    // 완료 카드는 하나만: 자동 생성 콘텐츠를 모두 마쳤으면 전체 평가 안내가 곧 완료 카드다(겹쳐 보이지 않게).
+    if (finish) {
+      return h('div', { class: 'done-box auto-finish' },
+        h('strong', null, t('auto.finishTitle')), h('span', { class: 'small muted' }, t('auto.finishBody')),
+        h('a', { class: 'btn primary', href: `#/pkg/${ctx.pkg.id}/learn/eval` }, t('auto.toEval')),
+        h('div', { class: 'row', style: 'gap: 8px; flex-wrap: wrap; justify-content: center' },
+          h('button', { class: 'btn', onClick: () => goStep(stepIndex) }, t('study.againStep')),
+          h('a', { class: 'btn', href: listHref, dataset: { back: '' } }, t('study.toList'))));
+    }
     return h('div', { class: 'done-box' },
-      finish ? h('div', { class: 'note auto-finish' },
-        h('strong', null, t('auto.finishTitle')), h('p', { style: 'margin: 4px 0 8px' }, t('auto.finishBody')),
-        h('a', { class: 'btn primary', href: `#/pkg/${ctx.pkg.id}/learn/eval` }, t('auto.toEval'))) : null,
       h('strong', null, last ? t('study.allDone') : t('study.stepDone')),
       h('span', { class: 'small muted' }, last ? t('study.allDoneBody') : getSetting('learning.autoNextStep') ? t('study.autoNext') : ''),
       h('div', { class: 'row', style: 'gap: 8px; flex-wrap: wrap; justify-content: center' },
@@ -362,7 +403,7 @@ export async function renderStudy(main, contentId, from) {
     const st = runner.state;
     if (peeking && st.sentence !== peekSentence) peeking = false; // 원문 보기는 해당 문장 동안만
 
-    titleEl.replaceChildren(t('study.title', { n: stepIndex + 1, name: stepName(s) }), h('span', { class: 'sub' }, t('study.sub', { name: content.name, total: steps.length })));
+    replaceChildren(titleEl, t('study.title', { n: stepIndex + 1, name: stepName(s) }), h('span', { class: 'sub' }, t('study.sub', { name: content.name, total: steps.length })));
     const evalMode = !!evalKind(s) && sents.length > 0;
     const runnable = type.runnable && sents.length > 0 && !evalMode;
     const last = stepIndex === steps.length - 1;
@@ -377,8 +418,8 @@ export async function renderStudy(main, contentId, from) {
       progressFill.style.width = `${Math.round((pr.pos / pr.total) * 100)}%`;
       progressText.textContent = t('study.sentencePos', { m: pr.pos, total: pr.total })
         + (es && es.repeats !== 1 ? ' · ' + (es.repeats === 0 ? t('study.repeatInf', { r: es.repeat + 1 }) : t('study.repeatPos', { r: es.repeat + 1, total: es.repeats })) : '');
-      statusBox.replaceChildren(evalDone ? doneBox(last) : '');
-      if (evalKind(s) !== type.evaluate && !evalDone) statusBox.replaceChildren(h('p', { class: 'note' }, t('eval.substituted')));
+      replaceChildren(statusBox, evalDone ? doneBox(last) : '');
+      if (evalKind(s) !== type.evaluate && !evalDone) replaceChildren(statusBox, h('p', { class: 'note' }, t('eval.substituted')));
       replaceChildren(extras);
       controls.hidden = true;
       prevStepBtn.disabled = stepIndex === 0;
@@ -397,7 +438,7 @@ export async function renderStudy(main, contentId, from) {
     // 원문(단위 반복의 숨김 회차는 숨김 단계처럼)
     const show = s.settings.showText && !st.hidden;
     if (!runnable) {
-      textBox.replaceChildren(h('div', { class: 'note' },
+      replaceChildren(textBox, h('div', { class: 'note' },
         h('strong', null, type.runnable ? t('study.noSentence') : t('study.soonTitle', { name: t(`step.${s.step_type}`) })),
         h('p', { style: 'margin: 6px 0 0' }, type.runnable ? t('study.noSentenceBody') : t('study.soonBody'))));
     } else if (show) {
@@ -407,7 +448,7 @@ export async function renderStudy(main, contentId, from) {
       const trOn = s.settings.translate && trShow && !trFailed;
       const reading = st.phase !== 'done' && st.phase !== 'idle';
       const shown = bundle ? sents.map((x, i) => [x, i]) : [[sents[Math.min(st.sentence, sents.length - 1)], st.sentence]];
-      textBox.replaceChildren(h('p', { class: 'study-sentences' + (bundle ? ' bundle' : ''), lang: 'en' }, shown.flatMap(([x, i]) => [
+      replaceChildren(textBox, h('p', { class: 'study-sentences' + (bundle ? ' bundle' : ''), lang: 'en' }, shown.flatMap(([x, i]) => [
         h('span', { class: 's' + (bundle && reading && i === st.sentence ? ' now' : '') }, x.text), ' ',
         trOn ? trNote(x) : null])),
         // 해석 켜고 끄기: 원문 카드 오른쪽 아래의 작은 버튼(화면 폭 버튼으로 늘어놓지 않는다)
@@ -423,8 +464,7 @@ export async function renderStudy(main, contentId, from) {
     } else {
       // 숨김: 현재 문장 외 텍스트는 DOM에 넣지 않는다.
       const cur = sents[st.sentence];
-      textBox.replaceChildren(
-        h('div', { class: 'hidden-text' },
+      replaceChildren(textBox, h('div', { class: 'hidden-text' },
           peeking && cur ? h('p', { class: 'study-sentences', lang: 'en' }, h('span', { class: 's now' }, cur.text))
             : h('p', { class: 'muted' }, t(st.hidden ? 'study.hiddenPass' : 'study.hidden', { n: st.sentence + 1 })),
           h('button', { class: 'btn', 'aria-pressed': String(peeking), onClick: () => {
@@ -442,19 +482,19 @@ export async function renderStudy(main, contentId, from) {
 
     // 상태(재생·대기·완료) — 지금 무엇을 하는지 회차와 함께 알린다
     const pl = passInfo(type, st);
-    if (!runnable) statusBox.replaceChildren();
+    if (!runnable) replaceChildren(statusBox);
     else if (st.phase === 'waiting') {
-      statusBox.replaceChildren(h('div', { class: 'wait' },
+      replaceChildren(statusBox, h('div', { class: 'wait' },
         h('div', { class: 'count' }, (st.remainingMs / 1000).toFixed(1), h('span', null, t('study.sec'))),
         h('div', { class: 'wait-text' },
           h('strong', null, t(show ? 'study.readNow' : 'study.speakNow')),
           pl.label ? h('span', { class: 'small muted' }, pl.label) : null),
         st.recording ? h('span', { class: 'rec' }, t('study.recording')) : null));
     } else if (st.phase === 'done') {
-      statusBox.replaceChildren(doneBox(last));
+      replaceChildren(statusBox, doneBox(last));
     } else {
       const msg = st.phase === 'playing' ? pl.playing : t({ ready: 'study.ready', paused: 'study.paused', idle: 'study.idle' }[st.phase]);
-      statusBox.replaceChildren(h('p', { class: 'study-now-msg' }, msg));
+      replaceChildren(statusBox, h('p', { class: 'study-now-msg' }, msg));
     }
 
     // 녹음 옵션·다시 듣기
@@ -467,7 +507,7 @@ export async function renderStudy(main, contentId, from) {
 
     // 버튼 상태
     const playing = st.phase === 'playing' || st.phase === 'waiting';
-    playIcon.replaceChildren(icon(playing ? 'pause' : 'play', 26));
+    replaceChildren(playIcon, icon(playing ? 'pause' : 'play', 26));
     playBtn.setAttribute('aria-label', t(playing ? 'player.pause' : 'player.play'));
     controls.hidden = !runnable;
     prevBtn.disabled = st.unit === 0 && st.phase !== 'done';
@@ -490,7 +530,7 @@ export async function renderStudy(main, contentId, from) {
   };
   document.addEventListener('keydown', onKey);
 
-  main.replaceChildren(h('div', { class: 'study' },
+  replaceChildren(main, h('div', { class: 'study' },
     h('header', { class: 'study-head' },
       h('div', { class: 'appbar' },
         h('a', { class: 'icon-btn', href: listHref, dataset: { back: '' }, 'aria-label': t('study.close') }, icon('close')),

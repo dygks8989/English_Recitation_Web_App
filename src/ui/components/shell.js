@@ -1,7 +1,7 @@
 /**
  * 앱 골격: 모바일 하단 탭 바 / 태블릿·데스크톱 좌측 내비게이션(SRS-SYS-006).
  */
-import { h } from '../../core/dom.js';
+import { h, replaceChildren } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { icon } from './icons.js';
 
@@ -22,7 +22,7 @@ export function createShell(root) {
   const links = TABS.map((tab) => h('a', { href: tab.href, dataset: { tab: tab.id } }, icon(tab.id), t(tab.label)));
   const nav = h('nav', { class: 'tabbar', 'aria-label': t('nav.main') }, h('div', { class: 'brand' }, t('app.name')), links);
   const main = h('main', { class: 'app-main', id: 'main' });
-  root.replaceChildren(main, nav);
+  replaceChildren(root, main, nav);
   return {
     main,
     /** 현재 탭 표시. null이면 탭 바를 숨긴다(학습·뷰어 등 전체 화면). 넓은 화면에서는 항상 보인다. */

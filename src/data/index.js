@@ -18,6 +18,6 @@ export {
 export { ZIP_LIMITS, checkZipEntries, safeEntryName, ZipWriter, openZipBlob, ZipError as ArchiveError, sha256Hex as bytesSha256 } from './zip.js';
 export { log, logCount, exportLogs, trimLogs, LOG_MAX, LOG_LEVELS, sanitizeMeta, scrubText, makeLogEntry, trimUpTo, registerRedaction } from './log.js';
 export { addApiUsage, getApiUsage, listApiUsage, usageLevel, checkQuota, yearMonth, nextMonthStart, USAGE_WARN } from './apiUsage.js';
-export { saveSecret, readSecret, secretInfo, deleteSecret, encryptWith, decryptWith, generateMasterKey, last4 } from './secrets.js';
+export { purgeRetiredSecrets, isRetiredSecret } from './secrets.js';
 export { listAllCategories, categoryMap, addCustomCategory, renameCategory, deleteCategory, categoryUsage, resolveCategoriesInTx,
   PRESET_CATEGORIES, CATEGORY_GROUPS, CATEGORY_LIMITS, categoryNameKey } from './categories.js';

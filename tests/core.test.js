@@ -32,3 +32,8 @@ test('SYS-007: 코드에서 쓰는 문자열 키가 ko.json에 모두 있다', (
   }
   assert.deepEqual(missing, []);
 });
+
+test('화면 코드는 네이티브 replaceChildren 대신 dom.js replaceChildren을 쓴다(null이 "null" 글자로 그려지지 않게)', () => {
+  const bad = files('src/ui').filter((f) => /\.replaceChildren\(/.test(readFileSync(f, 'utf8')));
+  assert.deepEqual(bad, []);
+});

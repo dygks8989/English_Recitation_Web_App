@@ -8,6 +8,7 @@ import { h, s, replaceChildren } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import {
   loadStatSummary, loadResults, aggregateDaily, completionRate, resultRows, toCsv, presetRange, dayRange, STAT_METHODS, STAT_PRESETS,
+  studyStreak,
 } from '../../learning/index.js';
 import { appBar } from '../components/shell.js';
 import { icon } from '../components/icons.js';
@@ -134,15 +135,16 @@ export async function renderStats(main) {
     const scope = new Set(data.contents.filter((c) => (!f.packageId || c.package_id === f.packageId) && (!f.contentId || c.id === f.contentId)).map((c) => c.id));
     const comp = completionRate(data.contentSentences.filter((x) => scope.has(x.content_id)).map((x) => x.sentence_id), data.mastery, data.doneAt);
     const T = agg.total;
+    const streak = studyStreak(data.daily); // 연속 학습일은 필터와 무관하게 전체 기준
     const tile = (key, value, sub) => h('div', { class: 'stat-tile', dataset: { metric: key } },
       h('span', { class: 'small muted' }, t(`stats.m.${key}`)), h('strong', null, value), sub ? h('span', { class: 'small muted' }, sub) : null);
     const tiles = h('section', { class: 'stat-tiles', 'aria-label': t('stats.summary') },
       tile('sessions', fmt(T.sessions)),
       tile('minutes', fmt(T.minutes, t('stats.minUnit'))),
       tile('completion', fmt(comp.rate, '%'), t('stats.completionSub', { done: comp.done, total: comp.total })),
-      tile('accuracy', fmt(T.accuracy, '%'), T.questions ? t('stats.questionsSub', { n: T.questions }) : null),
-      tile('avgMatch', fmt(T.avgMatch, '%')),
-      tile('avgPron', fmt(T.avgPron), T.avgPron == null ? t('stats.pronNone') : null));
+      tile('accuracy', fmt(T.accuracy, '%'), T.questions ? t('stats.questionsSub', { n: T.questions }) : t('stats.accuracySub')),
+      tile('avgMatch', fmt(T.avgMatch, '%'), t('stats.avgMatchSub')),
+      tile('streak', t('stats.streakValue', { n: streak.days }), t('stats.streakSub', { best: streak.best })));
 
     const metricUnit = { sessions: t('stats.countUnit'), minutes: t('stats.minUnit'), accuracy: '%', avgMatch: '%' }[filter.metric];
     const chartPoints = agg.rows.slice(-CHART_MAX).map((row) => ({ key: row.key, value: row[filter.metric] }));
@@ -156,10 +158,10 @@ export async function renderStats(main) {
       agg.rows.length > CHART_MAX ? h('p', { class: 'small muted' }, t('stats.chartMax', { n: CHART_MAX })) : null,
       agg.rows.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'stat-table' },
         h('caption', { class: 'visually-hidden' }, t('stats.tableCaption')),
-        h('thead', null, h('tr', null, [t(`stats.unit.${filter.unit}`), t('stats.m.sessions'), t('stats.m.minutes'), t('stats.m.accuracy'), t('stats.m.avgMatch'), t('stats.m.avgPron')].map((x) => h('th', { scope: 'col' }, x)))),
+        h('thead', null, h('tr', null, [t(`stats.unit.${filter.unit}`), t('stats.m.sessions'), t('stats.m.minutes'), t('stats.m.accuracy'), t('stats.m.avgMatch')].map((x) => h('th', { scope: 'col' }, x)))),
         h('tbody', null, [...agg.rows].reverse().map((row) => h('tr', null,
           h('th', { scope: 'row' }, row.key), h('td', null, row.sessions), h('td', null, row.minutes),
-          h('td', null, fmt(row.accuracy, '%')), h('td', null, fmt(row.avgMatch, '%')), h('td', null, fmt(row.avgPron)))))) ) : null);
+          h('td', null, fmt(row.accuracy, '%')), h('td', null, fmt(row.avgMatch, '%')))))) ) : null);
 
     const rows = resultRows(recent).slice(0, LIST_MAX);
     const csv = async () => {
@@ -187,9 +189,9 @@ export async function renderStats(main) {
         : h('p', { class: 'muted', style: 'margin: 0' }, t('stats.empty')),
       rows.length >= LIST_MAX ? h('p', { class: 'small muted' }, t('stats.listMax', { n: LIST_MAX })) : null);
 
-    body.replaceChildren(tiles, chartSec, listSec);
+    replaceChildren(body, tiles, chartSec, listSec);
   }
 
-  main.replaceChildren(appBar({ title: t('nav.stats'), root: true }), h('div', { class: 'page stack stats-page' }, filtersBox, body));
+  replaceChildren(main, appBar({ title: t('nav.stats'), root: true }), h('div', { class: 'page stack stats-page' }, filtersBox, body));
   await refresh();
 }

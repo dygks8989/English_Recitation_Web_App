@@ -40,3 +40,11 @@ test('TXT-002/003: 줄바꿈 병합, 하이픈 복원, 빈 줄 문단 경계', (
   assert.equal(joinBlockLines(['This is a sen-', 'tence that wraps', 'across lines.']), 'This is a sentence that wraps across lines.');
   assert.deepEqual(splitParagraphs('First line\ncontinues.\n\nSecond para.\n\n\n\nThird.'), ['First line continues.', 'Second para.', 'Third.']);
 });
+
+test('TXT-005: "Chapter 1. 제목"처럼 번호 뒤 마침표가 있는 장 제목도 장으로 인식한다', async () => {
+  const { structureText } = await import('../src/document/index.js');
+  const r = structureText('Chapter 1. The Little Prince\n\nOnce when I was six. I saw it.\n\nChapter 2. The Pilot\n\nSo I lived.');
+  const heads = r.paragraphs.filter((p) => p.block_type === 'heading').map((p) => [p.number, p.text]);
+  assert.deepEqual(heads, [['Chapter 1', 'The Little Prince'], ['Chapter 2', 'The Pilot']]);
+  assert.equal(r.sentenceCount, 3);
+});

@@ -20,7 +20,11 @@ import {
 } from '../../learning/index.js';
 import { speakTerm } from '../components/dictPopup.js';
 import { icon } from '../components/icons.js';
-import { toast } from '../components/feedback.js';
+import { toast, cheer, celebrate } from '../components/feedback.js';
+
+/** 같은 결과로 화면을 다시 그려도 축하는 한 번만. @type {WeakSet<object>} */
+const celebrated = new WeakSet();
+const celebrateOnce = (key) => { if (key && !celebrated.has(key)) { celebrated.add(key); setTimeout(celebrate, 0); } return null; };
 import { blankSentence } from '../components/blankSentence.js';
 import { renderDiff } from './studyEval.js';
 import { quizTypeLabel } from './quizEditor.js';
@@ -37,7 +41,7 @@ export async function renderQuizPlay(main, contentId, from) {
   const comp = await loadComposition(contentId);
   const ctx = comp && comp.content.status === 'done' && comp.content.content_type === 'quiz' && await loadPackageText(comp.content.package_id);
   if (!comp || !ctx) {
-    main.replaceChildren(h('div', { class: 'empty page' }, h('h2', null, t('study.notFound')), h('a', { class: 'btn', href: '#/' }, t('nav.library'))));
+    replaceChildren(main, h('div', { class: 'empty page' }, h('h2', null, t('study.notFound')), h('a', { class: 'btn', href: '#/' }, t('nav.library'))));
     return () => {};
   }
   const { content } = comp;
@@ -322,7 +326,8 @@ export async function renderQuizPlay(main, contentId, from) {
         h('div', { class: 'row', style: 'align-items: flex-end' },
           h('div', { class: 'rate' + (f.rate >= 80 ? ' ok' : ''), style: 'flex: 1' }, String(f.rate), h('span', null, '%')),
           h('div', { class: 'small muted', style: 'text-align: right' },
-            t('quiz.resultStat', { ok: f.correct, total: items.length }), h('br'), t('quiz.time', { time: mmss(f.record.active_seconds) })))),
+            t('quiz.resultStat', { ok: f.correct, total: items.length }), h('br'), t('quiz.time', { time: mmss(f.record.active_seconds) }))),
+        cheer(f.rate), f.rate >= 80 ? celebrateOnce(f.record) : null),
       wrong.length ? h('section', { class: 'card', 'aria-labelledby': 'qz-wrong' },
         h('h2', { id: 'qz-wrong', class: 'result-label' }, t('quiz.wrongList'), ' ', h('span', { class: 'muted' }, wrong.length)),
         h('ol', { class: 'wrong-list' }, wrong.map((q) => h('li', null,
@@ -337,7 +342,7 @@ export async function renderQuizPlay(main, contentId, from) {
   // ---------- 그리기 ----------
   function paint() {
     if (disposed) return;
-    titleEl.replaceChildren(content.name, h('span', { class: 'sub' }, finished ? t('quiz.resultTitle') : `${quizTypeLabel(items[idx].quiz_type)} · ${t('quiz.levelOf', { level: t(`cond.level.${items[idx].difficulty}`) })}`
+    replaceChildren(titleEl, content.name, h('span', { class: 'sub' }, finished ? t('quiz.resultTitle') : `${quizTypeLabel(items[idx].quiz_type)} · ${t('quiz.levelOf', { level: t(`cond.level.${items[idx].difficulty}`) })}`
       + (retryWrong ? ` · ${t('quiz.wrongMode')}` : '')));
     const answered = items.filter((q) => results.has(q.id)).length;
     progressFill.style.width = `${Math.round(((finished ? items.length : answered) / items.length) * 100)}%`;
@@ -358,15 +363,15 @@ export async function renderQuizPlay(main, contentId, from) {
     after.forEach((fn) => fn());
     prevBtn.disabled = idx === 0;
     nextBtn.disabled = false;
-    nextBtn.replaceChildren(idx + 1 < items.length ? t(res ? 'quiz.next' : 'quiz.skip') : t('quiz.finish'), ' ›');
+    replaceChildren(nextBtn, idx + 1 < items.length ? t(res ? 'quiz.next' : 'quiz.skip') : t('quiz.finish'), ' ›');
     nextBtn.onclick = () => (idx + 1 < items.length ? go(idx + 1) : finish());
   }
 
   if (!items.length) {
-    main.replaceChildren(h('div', { class: 'empty page' }, h('h2', null, t('quiz.noItems')), h('a', { class: 'btn', href: listHref, dataset: { back: '' } }, t('study.toList'))));
+    replaceChildren(main, h('div', { class: 'empty page' }, h('h2', null, t('quiz.noItems')), h('a', { class: 'btn', href: listHref, dataset: { back: '' } }, t('study.toList'))));
     return () => {};
   }
-  main.replaceChildren(h('div', { class: 'study' },
+  replaceChildren(main, h('div', { class: 'study' },
     h('header', { class: 'study-head' },
       h('div', { class: 'appbar' }, h('a', { class: 'icon-btn', href: listHref, dataset: { back: '' }, 'aria-label': t('study.close') }, icon('close')), titleEl),
       h('div', { class: 'progress' }, h('div', { class: 'track' }, progressFill), progressText)),

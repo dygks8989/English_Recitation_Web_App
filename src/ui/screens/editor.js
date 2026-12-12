@@ -6,7 +6,7 @@
  * - ⑨ 빈칸 채우기 단계는 문장별 빈칸 미리보기·직접 지정·재생성을 제공하고, 저장 전에 문제를 맞춘다(SRS-BLK-002/003/009).
  * - 퀴즈 콘텐츠는 문항 목록·자동 생성·직접 제작 화면(quizEditor.js)을 쓴다(SRS-CNT-016~018).
  */
-import { h } from '../../core/dom.js';
+import { h, replaceChildren } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { goBack, setLeaveGuard, trackOverlay } from '../../core/router.js';
 import { AutoSaver } from '../../data/index.js';
@@ -20,7 +20,7 @@ import { startDrag, altArrowMove } from '../components/sortable.js';
 import { mountQuizEditor } from './quizEditor.js';
 import { appBar } from '../components/shell.js';
 import { icon } from '../components/icons.js';
-import { openSheet, toast, confirmDialog, promptDialog } from '../components/feedback.js';
+import { openSheet, toast, confirmDialog, promptDialog, errMsg } from '../components/feedback.js';
 import { stepName, stepSummary, typeLabel, targetLabel } from '../components/steps.js';
 import { getViewerSelection } from '../selection.js';
 
@@ -34,7 +34,7 @@ const fmtTime = (d) => d.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: 
 export async function renderEditor(main, contentId) {
   const comp = await loadEditable(contentId);
   const ctx = comp && await loadPackageText(comp.content.package_id);
-  if (!comp || !ctx) { main.replaceChildren(appBar({ title: t('editor.notFound'), back: '#/' })); return () => {}; }
+  if (!comp || !ctx) { replaceChildren(main, appBar({ title: t('editor.notFound'), back: '#/' })); return () => {}; }
   const { order, sentences: docSentences } = ctx;
   const docIds = docSentences.map((s) => s.id);
   const packageId = ctx.pkg.id;
@@ -57,7 +57,8 @@ export async function renderEditor(main, contentId) {
   });
   /** @type {Set<string>} 검증 실패로 강조할 단계 */
   let invalid = new Set();
-  const changed = () => { saver.change(comp); };
+  // 고치기 시작하면 지난 저장 실패 요약은 내린다(단계별 표시는 그 단계를 고칠 때 지워진다).
+  const changed = () => { errorEl.hidden = true; saver.change(comp); };
 
   // ---------- 이름·설명 ----------
   const dupWarn = h('span', { class: 'small warn-text', role: 'status' });
@@ -80,7 +81,7 @@ export async function renderEditor(main, contentId) {
 
   function renderSteps(focusId) {
     countEl.textContent = String(comp.steps.length);
-    list.replaceChildren(...comp.steps.map((s, i) => {
+    replaceChildren(list, ...comp.steps.map((s, i) => {
       const li = h('li', {
         class: 'step' + (invalid.has(s.id) ? ' invalid' : ''), tabindex: 0, dataset: { id: s.id },
         'aria-label': t('editor.stepAria', { n: i + 1, name: stepName(s) }),
@@ -183,11 +184,10 @@ export async function renderEditor(main, contentId) {
         const to = h('select', { id: 'tg-to', class: 'select', onChange: apply }, opt(last));
         function apply() { s.sentence_ids = rangeIds(docIds, Number(from.value), Number(to.value)); changed(); renderSummary(); }
         if (!chosen.size) apply();
-        targetBox.replaceChildren(
-          h('div', { class: 'field' }, h('label', { for: 'tg-from' }, t('editor.rangeFrom')), from),
+        replaceChildren(targetBox, h('div', { class: 'field' }, h('label', { for: 'tg-from' }, t('editor.rangeFrom')), from),
           h('div', { class: 'field' }, h('label', { for: 'tg-to' }, t('editor.rangeTo')), to));
       } else {
-        targetBox.replaceChildren(h('ul', { class: 'pick-list', lang: 'en', 'aria-label': t('editor.target') }, docSentences.map((x, i) => h('li', null,
+        replaceChildren(targetBox, h('ul', { class: 'pick-list', lang: 'en', 'aria-label': t('editor.target') }, docSentences.map((x, i) => h('li', null,
           h('label', { class: 'pick' },
             h('input', { type: 'checkbox', checked: chosen.has(x.id), onChange: (e) => {
               const set = new Set(s.sentence_ids);
@@ -220,8 +220,7 @@ export async function renderEditor(main, contentId) {
     function blankConds() {
       const b = s.settings.blanks;
       const box = h('div', { class: 'wide cond-grid', style: 'padding: 0' });
-      const paintConds = () => box.replaceChildren(
-        h('div', { class: 'field wide' }, h('span', { class: 'label' }, t('cond.blankMode')),
+      const paintConds = () => replaceChildren(box, h('div', { class: 'field wide' }, h('span', { class: 'label' }, t('cond.blankMode')),
           segmented(t('cond.blankMode'), [{ value: 'count', label: t('cond.blankMode.count') }, { value: 'ratio', label: t('cond.blankMode.ratio') }], b.mode,
             (v) => { s.settings.blanks.mode = v; blanksChanged(); paintConds(); })),
         s.settings.blanks.mode === 'count'
@@ -244,7 +243,7 @@ export async function renderEditor(main, contentId) {
       syncStepBlanks(s, ctx.byId);
       const sents = s.sentence_ids.map((id) => ctx.byId.get(id)).filter(Boolean);
       const short = sents.filter((x) => { const g = stepBlanksFor(s, x); return !s.blank_items[x.id]?.manual && g.blanks.length < (s.settings.blanks.mode === 'count' ? s.settings.blanks.count : 1); });
-      blankPreview.replaceChildren(...[
+      replaceChildren(blankPreview, ...[
         h('div', { class: 'row', style: 'gap: 8px; align-items: baseline' },
           h('h2', { class: 'section-title', style: 'flex: 1' }, t('blank.preview')),
           h('button', { class: 'btn small-btn', onClick: () => {
@@ -326,7 +325,7 @@ export async function renderEditor(main, contentId) {
       if (err.key === 'error.cnt001') {
         const problems = err.params.problems;
         invalid = new Set(problems.filter((p) => p.stepId || p.quizId).map((p) => p.stepId || p.quizId));
-        errorEl.replaceChildren(h('strong', null, t('error.cnt001')),
+        replaceChildren(errorEl, h('strong', null, errMsg(t('error.cnt001'))),
           h('ul', null, [...new Map(problems.map((p) => [p.key, p])).values()].map((p) => h('li', null, t(p.key, p.params)))));
         errorEl.hidden = false;
         if (isQuiz) quizEd.render(); else renderSteps();
@@ -359,8 +358,7 @@ export async function renderEditor(main, contentId) {
       h('button', { class: 'btn add-step', onClick: addStepSheet }, icon('plus', 20), t('editor.addStep')),
     ];
 
-  main.replaceChildren(
-    appBar({ title: t('mode.edit'), sub: statusEl, back: `#/pkg/${packageId}/edit`,
+  replaceChildren(main, appBar({ title: t('mode.edit'), sub: statusEl, back: `#/pkg/${packageId}/edit`,
       actions: [h('a', { class: 'btn ghost small-btn', href: `#/pkg/${packageId}/learn` }, t('mode.learn'))] }),
     h('div', { class: 'page editor' },
       h('div', { class: 'field' },

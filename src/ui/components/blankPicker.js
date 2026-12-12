@@ -3,7 +3,7 @@
  * "구간" 방식에서는 시작 단어 → 끝 단어를 차례로 탭해 2~5단어 연속 구간을 지정한다(모바일·PC 같은 동작).
  * 한 문장에 떨어진 여러 단어·구간을 함께 지정할 수 있다(문장당 최대 10개).
  */
-import { h } from '../../core/dom.js';
+import { h, replaceChildren } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { blankTokens, toggleBlank, addSpan } from '../../learning/index.js';
 import { toast } from './feedback.js';
@@ -35,8 +35,7 @@ export function blankPicker(p) {
 
   function paint() {
     const inBlank = (i) => blanks.findIndex((b) => i >= b.s && i <= b.e);
-    box.replaceChildren(
-      h('div', { class: 'row', style: 'gap: 8px; flex-wrap: wrap' },
+    replaceChildren(box, h('div', { class: 'row', style: 'gap: 8px; flex-wrap: wrap' },
         h('div', { class: 'segmented', role: 'radiogroup', 'aria-label': t('blank.pickMode') },
           [false, true].map((v) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(spanMode === v), onClick: () => { spanMode = v; start = null; paint(); } },
             t(v ? 'blank.pickSpan' : 'blank.pickWord')))),

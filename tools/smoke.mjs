@@ -2,7 +2,7 @@
 // → 암송 콘텐츠 편집·학습(S2) → 쓰기·말하기 암송 평가(S3, 가짜 마이크·가짜 음성 인식)
 // → 빈칸 채우기 단계(⑨)·퀴즈 자동 생성 → 풀이 → 결과(S4)
 // → 파일 등록(S5: DOCX·PDF·HWPX·미지원 형식, 미리보기 선택, 중복 확인, 공유 수신)
-// → 사전·숙어 검색(S6: 더블클릭·끌기·문장 메뉴, 온라인 사전은 가짜 응답) → 즐겨찾는 단어·레이블(S6)
+// → 사전·숙어 검색(S6: 더블클릭·끌기·문장 메뉴, 온라인 사전은 가짜 응답) → 단어장·레이블(S6)
 // → 기기 내 TTS·STT(S7: 실제 Piper·Moonshine 모델. Hugging Face 요청은 .cache/piper의 파일로 응답, 없으면 한 번 내려받아 둔다)
 // → 통계·복습 → 백업·복원(S7 ④: 왕복 일치, 손상·위조 백업 거부, 백업 알림).
 // 사용: node tools/smoke.mjs [스크린샷 폴더]
@@ -177,7 +177,7 @@ try {
 
   // ---------- 반복 재생(SRS-AUD-009~011)·잠금 화면 정보(AUD-014) ----------
   // AUD-014 ③: 내장 TTS로 처음 재생하면 백그라운드 재생 비보장 안내(세션당 1회)
-  if (!(await page.evaluate(() => sessionStorage.getItem('recitation.bgNotice')))) fail('AUD-014 ③: 내장 TTS 안내 없음');
+  if (!(await page.evaluate(() => localStorage.getItem('recitation.bgNotice')))) fail('AUD-014 ③: 내장 TTS 안내 없음');
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => document.querySelector('.playbtn')?.getAttribute('aria-label') === '재생');
   const sents = await page.locator('.reader .s').allTextContents();
@@ -252,11 +252,11 @@ try {
   const kept = await page.evaluate(() => [document.documentElement.dataset.mode, getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()]);
   if (kept[0] !== 'dark' || kept[1] !== '#0F766E') fail('재시작 후 설정 유지 실패: ' + kept);
   await page.goto(base);
-  await page.getByText('The Gettysburg Address').waitFor();
+  await page.locator('.pkg-name', { hasText: 'The Gettysburg Address' }).waitFor();
   await page.screenshot({ path: `${OUT}/05-library-dark.png` });
 
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.getByText('The Gettysburg Address').click();
+  await page.locator('.pkg-name', { hasText: 'The Gettysburg Address' }).click();
   await page.locator('.reader .s').first().waitFor();
   await page.screenshot({ path: `${OUT}/06-desktop-viewer.png` });
 
@@ -350,7 +350,7 @@ try {
   const S1 = 'Four score and seven years ago our fathers brought forth on this continent, a new nation, conceived in Liberty, and dedicated to the proposition that all men are created equal.';
   const S2 = 'Now we are engaged in a great civil war, testing whether that nation, or any nation so conceived and so dedicated, can long endure.';
   await page.goto(base);
-  await page.getByText('The Gettysburg Address').click();
+  await page.locator('.pkg-name', { hasText: 'The Gettysburg Address' }).click();
   await page.locator('.reader .s').nth(0).click();
   await page.locator('.reader .s').nth(1).click();
   await page.locator('.selbar .sel-count', { hasText: /^2$/ }).waitFor();
@@ -408,7 +408,7 @@ try {
   await page.getByRole('button', { name: '녹음 종료 후 제출' }).click();
   await page.getByText(/통과\(기준 80%\)/).waitFor({ timeout: 6000 });
   if ((await page.locator('.rate').textContent()) !== '100%') fail('SPK-005: 동치 규칙 적용 후 100% 아님: ' + await page.locator('.rate').textContent());
-  await page.getByText('발음 평가 미사용', { exact: false }).waitFor();
+  if (await page.getByText('발음 평가', { exact: false }).count()) fail('DEC-002 v1.32: 말하기 결과에 발음 평가 영역이 남음');
   if (await page.getByRole('button', { name: '내 녹음' }).isDisabled()) fail('SPK-012: 녹음 재생 불가');
   // SPK-012: 내 녹음은 재생 중 다시 누르면 정지(토글)
   await page.getByRole('button', { name: '내 녹음' }).click();
@@ -841,7 +841,7 @@ try {
   await disp.getByRole('button', { name: '글자 크기 줄이기' }).click();
   await disp.getByRole('radio', { name: '세피아' }).click();
   await disp.getByRole('radio', { name: '페이지 넘김' }).click();
-  await disp.getByRole('checkbox', { name: '문장 번호 표시' }).check();
+  await disp.getByRole('checkbox', { name: '문장·문단 번호 표시' }).check();
   await page.screenshot({ path: `${OUT}/30-display.png` });
   await disp.getByRole('button', { name: '닫기' }).click();
   await afterOverlay();
@@ -1156,14 +1156,17 @@ try {
   dictDown = true;
   pt = await wordAt(0, 'qwzlt');
   await page.mouse.dblclick(pt.x, pt.y);
-  await dsheet.getByText('사전 검색에 실패했습니다 (E-DIC-002)').waitFor();
+  await dsheet.locator('.err-code', { hasText: 'E-DIC-002' }).first().waitFor();
+  await dsheet.getByText('사전 검색에 실패했습니다').first().waitFor();
   dictDown = false;
   await dsheet.getByRole('button', { name: '다시 시도' }).click();
-  await dsheet.getByText('검색 결과가 없습니다 (E-DIC-001)').waitFor();
+  await dsheet.locator('.err-code', { hasText: 'E-DIC-001' }).first().waitFor();
+  await dsheet.getByText('검색 결과가 없습니다').first().waitFor();
   await page.keyboard.press('Escape');
   pt = await wordAt(0, 'liberti');
   await page.mouse.dblclick(pt.x, pt.y);
-  await dsheet.getByText('검색 결과가 없습니다 (E-DIC-001)').waitFor();
+  await dsheet.locator('.err-code', { hasText: 'E-DIC-001' }).first().waitFor();
+  await dsheet.getByText('검색 결과가 없습니다').first().waitFor();
   await dsheet.locator('.dict-problem').getByRole('button', { name: 'liberty' }).waitFor();
   await page.screenshot({ path: `${OUT}/34-dict-notfound.png` });
   await dsheet.locator('.dict-problem').getByRole('button', { name: 'liberty' }).click();
@@ -1198,22 +1201,22 @@ try {
   await page.locator('#me-ko').fill('시험 단어');
   await page.locator('#me-memo').fill('직접 입력');
   await page.getByRole('alertdialog').getByRole('button', { name: '등록' }).click();
-  await page.getByText('"qwzlt"을(를) 즐겨찾는 단어에 추가했습니다.').waitFor();
+  await page.getByText('"qwzlt"을(를) 단어장에 추가했습니다.').waitFor();
 
-  // ---------- S6 ② 즐겨찾는 단어·레이블 ----------
+  // ---------- S6 ② 단어장·레이블 ----------
   await page.goto(base + `#/doc/${gid}`);
   await page.locator('.reader .s').first().waitFor();
   // ☆ 등록 → ★, 같은 원형을 다른 문장에서 → 문맥만 추가(레코드 1건)
   pt = await wordAt(0, 'nation');
   await page.mouse.dblclick(pt.x, pt.y);
-  await dsheet.getByRole('button', { name: '즐겨찾는 단어에 추가' }).click();
-  await page.getByText('"nation"을(를) 즐겨찾는 단어에 추가했습니다.').waitFor();
-  await dsheet.getByRole('button', { name: '즐겨찾는 단어에 있음' }).waitFor();
+  await dsheet.getByRole('button', { name: '단어장에 추가' }).click();
+  await page.getByText('"nation"을(를) 단어장에 추가했습니다.').waitFor();
+  await dsheet.getByRole('button', { name: '단어장에 있음' }).waitFor();
   await page.screenshot({ path: `${OUT}/35-dict-star.png` });
   await page.keyboard.press('Escape');
   pt = await wordAt(1, 'nation');
   await page.mouse.dblclick(pt.x, pt.y);
-  await dsheet.getByRole('button', { name: '즐겨찾는 단어에 있음' }).click();
+  await dsheet.getByRole('button', { name: '단어장에 있음' }).click();
   await page.getByRole('dialog', { name: 'nation' }).getByRole('button', { name: '이 문장을 문맥에 추가' }).click();
   await page.getByText('"nation"에 이 문장을 문맥으로 추가했습니다.').waitFor();
   await page.keyboard.press('Escape');
@@ -1224,13 +1227,13 @@ try {
   pt = await wordAt(0, 'brought');
   const pf = await wordAt(0, 'forth');
   await page.mouse.move(pt.x, pt.y); await page.mouse.down(); await page.mouse.move(pf.x, pf.y, { steps: 5 }); await page.mouse.up();
-  await dsheet.getByRole('button', { name: '즐겨찾는 단어에 추가' }).click();
-  await page.getByText('"bring forth"을(를) 즐겨찾는 단어에 추가했습니다.').waitFor();
+  await dsheet.getByRole('button', { name: '단어장에 추가' }).click();
+  await page.getByText('"bring forth"을(를) 단어장에 추가했습니다.').waitFor();
   await page.keyboard.press('Escape');
   pt = await wordAt(1, 'endure');
   await page.mouse.dblclick(pt.x, pt.y);
-  await dsheet.getByRole('button', { name: '즐겨찾는 단어에 추가' }).click();
-  await page.getByText('"endure"을(를) 즐겨찾는 단어에 추가했습니다.').waitFor();
+  await dsheet.getByRole('button', { name: '단어장에 추가' }).click();
+  await page.getByText('"endure"을(를) 단어장에 추가했습니다.').waitFor();
   await page.keyboard.press('Escape');
   // 레이블 만들기(색 선택) + 중복 이름 거부
   await afterOverlay();
@@ -1296,7 +1299,7 @@ try {
   await page.locator('.label-filter', { hasText: 'verbs' }).click();
   await page.getByText('단어 4개 / 전체 4개').waitFor();
   await page.locator('.vocab-item', { hasText: 'qwzlt' }).click();
-  await page.getByRole('button', { name: '즐겨찾는 단어에 있음' }).click();
+  await page.getByRole('button', { name: '단어장에 있음' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: '즐겨찾기 해제' }).click();
   await page.getByText('단어 3개 / 전체 3개').waitFor();
 
@@ -1734,7 +1737,7 @@ try {
   await page.screenshot({ path: `${OUT}/48-review-done.png`, fullPage: true });
   await reviewOnce();
   await page.goto(base + '#/review');
-  await page.getByRole('heading', { name: /^취약 문장/ }).waitFor();
+  await page.getByRole('heading', { name: /^자주 틀리는 문장/ }).waitFor();
   const weakCount = await page.locator('#rv-weak').locator('xpath=../..').locator('.review-item').count();
   if (weakCount < reviewed.length) fail(`STA-005: 취약 문장 분류 ${weakCount} < ${reviewed.length}`);
   await page.screenshot({ path: `${OUT}/49-review.png`, fullPage: true });
@@ -1835,7 +1838,7 @@ try {
   const setS = (k, v) => page.evaluate(([k2, v2]) => import('/src/data/index.js').then((m) => m.setSetting(k2, v2)), [k, v]);
   // API 키 대용 비밀 설정(백업에 들어가면 안 됨, DAT-011 ②)
   const SECRET = 'SMOKE-SECRET-KEY-7Q4Z';
-  await setS('api.azureKey', SECRET);
+  await setS('smoke.deviceKey', SECRET);
   await page.goto(base + '#/settings');
   await page.getByRole('heading', { name: '저장 · 백업' }).waitFor();
   await page.getByText('아직 백업한 적이 없습니다.').waitFor();
@@ -1911,7 +1914,7 @@ try {
     const a = JSON.parse(after); const b = JSON.parse(before);
     fail('REL-005 ①: 복원 결과 불일치 ' + Object.keys(b).filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])).join(','));
   }
-  if (await page.evaluate(() => import('/src/data/index.js').then((m) => m.getSetting('api.azureKey'))) !== SECRET) fail('SEC-001: 복원 후 기기 비밀 설정 유실');
+  if (await page.evaluate(() => import('/src/data/index.js').then((m) => m.getSetting('smoke.deviceKey'))) !== SECRET) fail('SEC-001: 복원 후 기기 비밀 설정 유실');
   if (!(await page.evaluate(() => document.documentElement.dataset.mode || getComputedStyle(document.documentElement).colorScheme))) fail('복원 후 테마');
   // 백업 알림(REL-004 ③): 마지막 백업이 10일 전이면 홈에 1탭 백업 카드
   await setS('notice.lastBackupAt', new Date(Date.now() - 10 * 86400000).toISOString());
@@ -1937,171 +1940,24 @@ try {
   await page.waitForFunction(async () => { const r = await navigator.storage.getDirectory(); try { for await (const [n] of (await r.getDirectoryHandle('tmp')).entries()) if (n.endsWith('.rbak')) return false; } catch { /* 없음 */ } return true; });
   console.log('백업:', (rbak.length / 1024 / 1024).toFixed(1) + 'MB', '항목', zipR.names.length, '파일', media.length, '이력', counts0.learning_history.length, '만들기 ms', backupMs, '복원 ms', restoreMs);
 
-  // ---------- S7 ⑤ 발음 평가(SPK-010/011, ITF-009/010/015, SEC-001/003, MNT-004) ----------
-  // Azure 단문 REST는 가짜 응답으로 대신한다: 참조 텍스트의 단어마다 점수를 주고 두 번째 단어는 45점 오발음.
-  const AZ_KEY = 'SMOKEAZUREKEY0123456789abcdefQ7Z9';
-  const azCalls = [];
-  await page.route(/stt\.speech\.microsoft\.com/, async (route) => {
-    const req = route.request();
-    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST' } });
-    const hd = await req.allHeaders();
-    const pa = JSON.parse(Buffer.from(hd['pronunciation-assessment'], 'base64').toString('utf8'));
-    azCalls.push({ url: req.url(), key: hd['ocp-apim-subscription-key'], ref: pa.ReferenceText, bytes: req.postDataBuffer()?.length || 0, type: hd['content-type'] });
-    const words = pa.ReferenceText.toLowerCase().replace(/[^a-z' ]/g, ' ').split(/\s+/).filter(Boolean)
-      .map((w, i) => ({ Word: w, AccuracyScore: i === 1 ? 45 : 92, ErrorType: i === 1 ? 'Mispronunciation' : 'None', Phonemes: [] }));
-    return route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' },
-      body: JSON.stringify({ RecognitionStatus: 'Success', DisplayText: pa.ReferenceText, Duration: 12000000,
-        NBest: [{ Display: pa.ReferenceText, AccuracyScore: 88, FluencyScore: 91, CompletenessScore: 97, ProsodyScore: 79.5, PronScore: 87.4, Words: words }] }) });
-  });
-  await setS('learning.sttProvider', 'webspeech');
+  // ---------- Azure 키 기능 제거(DEC-002 v1.32): 옛 키·발음 평가 설정은 시작 때 지워지고, 설정에 키 입력란이 없다. 로그(MNT-004) ----------
+  await setS('api.azureSpeech', { iv: [1], ct: [2], last4: 'Q7Z9' });
+  await setS('secret.masterKey', 'x');
+  await setS('pron.monthlyMinutes', 300);
+  await page.reload();
+  await page.locator('.pkg-card').first().waitFor();
+  await page.waitForFunction(() => new Promise((res) => { const r = indexedDB.open('recitation'); r.onsuccess = () => { r.result.transaction('settings').objectStore('settings').getAllKeys().onsuccess = (e) => { res(!e.target.result.some((k) => /^(api|secret|pron)\./.test(k))); r.result.close(); }; }; }), null, { timeout: 5000 })
+    .catch(() => fail('DEC-002 v1.32: 옛 API 키 설정이 남음'));
   await page.goto(base + '#/settings');
-  await page.locator('#pron-status').filter({ hasText: '발음 평가 미사용' }).waitFor();
-  await page.locator('#pron-region').fill('koreacentral');
-  await page.locator('#pron-key').fill(AZ_KEY);
-  await page.getByRole('button', { name: '키 저장' }).click();
-  await page.locator('#pron-key-masked').filter({ hasText: '••••Q7Z9' }).waitFor();
-  await page.locator('#pron-status').filter({ hasText: '발음 평가 사용 중' }).waitFor();
-  if ((await page.locator('#pron-key-masked').textContent()).includes(AZ_KEY.slice(0, -4))) fail('SEC-001 ④: 키 전체 표시');
-  await page.getByRole('heading', { name: '발음 평가' }).scrollIntoViewIfNeeded();
-  await page.screenshot({ path: `${OUT}/55-settings-pron.png` });
-  // SEC-001 ②: 저장 값은 암호화(평문 없음), 암호화 키는 추출 불가
-  const azKeyRec = await idb((db) => new Promise((res) => {
-    const tx = db.transaction('settings');
-    tx.objectStore('settings').getAll().onsuccess = (e) => {
-      const rows = e.target.result;
-      const rec = rows.find((r) => r.key === 'api.azureSpeech');
-      const mk = rows.find((r) => r.key === 'secret.masterKey');
-      const ctText = rec ? new TextDecoder('latin1').decode(rec.value.ct) : '';
-      res({ has: !!rec, plain: JSON.stringify(rows).includes('SMOKEAZURE') || ctText.includes('SMOKEAZURE'), extractable: mk?.value?.extractable, algo: mk?.value?.algorithm?.name });
-    };
-  }));
-  if (!azKeyRec.has || azKeyRec.plain || azKeyRec.extractable !== false || azKeyRec.algo !== 'AES-GCM') fail('SEC-001 ②: 키 저장 ' + JSON.stringify(azKeyRec));
-  // 말하기 → 결과 → 첫 전송 전 동의 대화상자(SEC-003): 동의 전 전송 0건
-  await page.goto(base + `#/study/${contentId}/5`);
-  await page.getByRole('heading', { name: /^5단계 · 범위 암송 말하기/ }).waitFor();
-  const S5TEXT = 'four score and seven years ago our fathers brought forth on this continent a new nation conceived in liberty and dedicated to the proposition that all men are created equal now we are engaged in a great civil war testing whether that nation or any nation so conceived and so dedicated can long endure';
-  await page.evaluate((txt) => { window.__sttText = txt; }, S5TEXT);
-  const speakOnce = async () => {
-    await page.getByRole('button', { name: '녹음 시작' }).click();
-    await page.locator('.rec-time').waitFor();
-    await page.waitForTimeout(1200);
-    await page.getByRole('button', { name: '녹음 종료 후 제출' }).click();
-    await page.locator('.rate').waitFor({ timeout: 8000 });
-  };
-  await speakOnce();
-  await page.getByRole('heading', { name: '발음 평가를 위해 외부로 전송할까요?' }).waitFor();
-  await page.screenshot({ path: `${OUT}/56-pron-consent.png` });
-  if (azCalls.length) fail('SEC-003 ①: 동의 전 전송');
-  await page.getByRole('button', { name: '동의하고 평가' }).click();
-  await page.locator('.pron-scores').waitFor({ timeout: 15000 });
-  for (const label of ['정확도', '유창성', '완전성', '운율']) await page.locator('.pron-scores').getByText(label).waitFor();
-  if ((await page.locator('.pron-total strong').textContent()) !== '87') fail('SPK-010 ①: 종합 점수 ' + await page.locator('.pron-total strong').textContent());
-  if (await page.locator('.pw.low').count() !== 1) fail('SPK-011 ③: 60점 미만 단어 강조 ' + await page.locator('.pw.low').count());
-  await page.locator('.pron-card').getByText('외부 처리 · Microsoft Azure').waitFor();
-  if (await page.locator('.pron-card').evaluate((el) => el.closest('.result-card') === document.querySelector('#res-rate').closest('.result-card'))) fail('SPK-011 ①: 영역 분리 안 됨');
-  if (!(await page.locator('#res-pron .help').getAttribute('title')).includes('암송 일치율')) fail('SPK-011 ②: 도움말');
-  await page.locator('.pron-card').scrollIntoViewIfNeeded();
-  await page.screenshot({ path: `${OUT}/57-pron-result.png`, fullPage: true });
-  // 요청 확인(ITF-009 ①, SEC-001 ③): 한 번, Azure 도메인, 16kHz WAV, 참조 텍스트 = 원문
-  const c0 = azCalls[0];
-  if (azCalls.length !== 1 || c0.key !== AZ_KEY || !c0.type.startsWith('audio/wav') || c0.bytes < 44 + 16000 || !/Four score/.test(c0.ref)) fail('ITF-009: 요청 ' + JSON.stringify({ n: azCalls.length, ...c0, key: !!c0?.key }));
-  // 키는 공급자 외 요청에 붙지 않는다: 지금까지의 다른 외부 요청 헤더에 키 없음(가로채지 않은 요청 포함)
-  // 단계 완료 → 시도 레코드에 발음 점수 저장(ITF-010), 사용량 집계(ITF-015 ①)
-  await page.getByRole('button', { name: /단계 완료|다음/ }).first().click();
-  await page.waitForFunction(() => new Promise((res) => { const r = indexedDB.open('recitation'); r.onsuccess = () => { const tx = r.result.transaction('speech_attempts'); tx.objectStore('speech_attempts').getAll().onsuccess = (e) => { res(e.target.result.some((a) => a.pron_scores_json?.overall === 87.4)); r.result.close(); }; }; }), null, { timeout: 15000 });
-  const usage = await page.evaluate(() => import('/src/data/index.js').then((m) => m.listApiUsage()));
-  const pronUse = usage.find((r) => r.provider === 'azure' && r.kind === 'pron');
-  if (!pronUse || !(pronUse.amount > 0.5 && pronUse.amount < 5) || pronUse.unit !== 'sec') fail('ITF-015 ①: 사용량 ' + JSON.stringify(usage));
-  // 한도 도달(ITF-015 ②, ERR-009): 사용량을 무료 한도로 채우면 요청하지 않고 사유를 표시
-  await page.evaluate(async (u) => { const m = await import('/src/data/index.js'); await m.addApiUsage('azure', 'pron', 18000 - u, 'sec'); }, pronUse.amount);
-  await page.goto(base + '#/settings');
-  await page.locator('#pron-status').filter({ hasText: '이번 달 사용 한도에 도달' }).waitFor();
-  await page.getByText(/사용 한도에 도달했습니다\. Microsoft Azure.*다시 사용할 수 있어요/).waitFor();
-  await page.goto(base + `#/study/${contentId}/5`);
-  await page.getByRole('heading', { name: /^5단계 · 범위 암송 말하기/ }).waitFor();
-  await page.evaluate((txt) => { window.__sttText = txt; }, S5TEXT);
-  await speakOnce();
-  await page.locator('.pron-card').getByText('이번 달 사용 한도에 도달했어요').waitFor();
-  if (azCalls.length !== 1) fail('ITF-015 ②: 한도 도달 후 요청 ' + azCalls.length);
-  // 로그(MNT-004): 내보내기(JSON Lines) — API 호출·주요 작업 기록, 키 문자열 0건
-  await page.goto(base + '#/settings');
+  await page.getByRole('heading', { name: '저장 · 백업' }).waitFor();
+  if (await page.getByRole('heading', { name: '발음 평가' }).count()) fail('DEC-002 v1.32: 발음 평가 설정이 남음');
+  if (await page.locator('input[type=password]').count()) fail('DEC-002 v1.32: 키 입력란이 남음');
   const [ldl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '로그 내보내기' }).click()]);
   const logText = readFileSync(await ldl.path(), 'utf8');
   const logLines = logText.trim().split('\n').map((l) => JSON.parse(l));
-  for (const m of ['pron request', 'backup created', 'backup restored', 'api key saved']) if (!logLines.some((l) => l.message === m)) fail('MNT-004 ①: 로그 없음 ' + m);
-  const apiLog = logLines.find((l) => l.message === 'pron request');
-  if (apiLog.meta.provider !== 'azure' || apiLog.meta.status !== 200 || typeof apiLog.meta.ms !== 'number') fail('MNT-004: API 로그 ' + JSON.stringify(apiLog));
-  if (logText.includes(AZ_KEY) || logText.includes(S5TEXT.slice(0, 60))) fail('MNT-004 ④: 로그에 키 또는 원문');
-  // 키 삭제(SEC-001 ⑤) → 미사용
-  await page.getByRole('button', { name: '키 삭제' }).click();
-  await page.getByRole('alertdialog').getByRole('button', { name: '키 삭제' }).click();
-  await page.locator('#pron-status').filter({ hasText: 'API 키가 등록되지 않았어요' }).waitFor();
-  if (await idb((db) => new Promise((res) => { db.transaction('settings').objectStore('settings').get('api.azureSpeech').onsuccess = (e) => res(!!e.target.result); }))) fail('SEC-001 ⑤: 키 삭제 안 됨');
-  console.log('발음 평가: 요청', azCalls.length, '음성 초', pronUse.amount, '로그', logLines.length);
-
-  // ---------- Azure 번역 키(ITF-012/015, SEC-001): 브라우저 번역기 없음 → Azure(본인 키) → MyMemory ----------
-  const TR_KEY = 'SMOKETRANSLATORKEY000000000000T4K9';
-  const trAz = [];
-  let trAzStatus = 200;
-  await page.route('https://api.cognitive.microsofttranslator.com/**', (route) => {
-    const req = route.request();
-    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST' } });
-    const hd = req.headers();
-    const body = JSON.parse(req.postData() || '[]');
-    trAz.push({ url: req.url(), key: hd['ocp-apim-subscription-key'], region: hd['ocp-apim-subscription-region'], texts: body.map((x) => x.Text) });
-    if (trAzStatus !== 200) return route.fulfill({ status: trAzStatus, headers: { 'access-control-allow-origin': '*' }, json: { error: { code: 401000, message: 'denied' } } });
-    return route.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: body.map((x) => ({ translations: [{ text: `[Azure] ${x.Text}`, to: 'ko' }] })) });
-  });
-  await setS('notice.translateConsent', true);
-  await setS('dictionary.translateOnline', true);
-  await page.goto(base + '#/settings');
-  const trSec = page.locator('section', { has: page.locator('#tr-key-status') });
-  await trSec.locator('#tr-key-status').filter({ hasText: '등록한 키가 없어요' }).waitFor();
-  await trSec.getByRole('button', { name: '키 등록' }).click();
-  await trSec.locator('#tr-region').fill('koreacentral');
-  await trSec.locator('#tr-key').fill(TR_KEY);
-  await trSec.getByRole('button', { name: '키 저장' }).click();
-  await trSec.locator('#tr-key-masked').filter({ hasText: '••••T4K9' }).waitFor();
-  await trSec.locator('#tr-key-status').filter({ hasText: '사용 중' }).waitFor();
-  await trSec.locator('#tr-key-title').scrollIntoViewIfNeeded();
-  await page.screenshot({ path: `${OUT}/55b-settings-translator-key.png` });
-  // 문장 번역 → Azure로(MyMemory 요청 없음), 출처 표시
-  const mmBefore = trCalls.length;
-  await page.goto(base + `#/doc/${gid}`);
-  await page.locator('.reader .s').nth(2).click();
-  await page.locator('.selbar').getByRole('button', { name: '번역' }).click();
-  const trEl = page.locator('.reader .s-tr').first();
-  await trEl.filter({ hasText: '[Azure]' }).waitFor();
-  await trEl.locator('.s-tr-src', { hasText: 'Microsoft Azure 번역' }).waitFor();
-  if (trCalls.length !== mmBefore) fail('ITF-012: Azure 키가 있는데 MyMemory 요청');
-  const az0 = trAz[0];
-  if (trAz.length !== 1 || az0.key !== TR_KEY || az0.region !== 'koreacentral' || !/api-version=3\.0&from=en&to=ko/.test(az0.url) || !az0.texts.length) fail('ITF-012: Azure 요청 ' + JSON.stringify({ ...az0, key: !!az0?.key }));
-  await page.locator('.selbar').getByRole('button', { name: '선택 해제' }).click();
-  const trUse = (await page.evaluate(() => import('/src/data/index.js').then((m) => m.listApiUsage()))).find((r) => r.provider === 'azure' && r.kind === 'translate');
-  if (!trUse || trUse.amount !== az0.texts.join('').length || trUse.unit !== 'char') fail('ITF-015: Azure 번역 사용량 ' + JSON.stringify(trUse));
-  // 키 오류(401) → MyMemory로 대체, 설정에 안내
-  trAzStatus = 401;
-  await page.locator('.reader .s').nth(3).click();
-  await page.locator('.selbar').getByRole('button', { name: '번역' }).click();
-  await page.locator('.reader .s-tr', { hasText: '[번역] We have come' }).waitFor();
-  if (trCalls.length === mmBefore) fail('ITF-012: Azure 실패 후 MyMemory 대체 없음');
-  await page.locator('.selbar').getByRole('button', { name: '선택 해제' }).click();
-  await page.evaluate(() => { location.hash = '#/settings'; }); // 새로 읽지 않고 이동(키 오류 상태는 메모리)
-  await trSec.locator('#tr-key-status').filter({ hasText: '키나 지역이 맞지 않아' }).waitFor();
-  // SEC-001: 키는 암호화 저장(평문 없음), 로그·백업 대상 설정에 없음
-  const trRec = await idb((db) => new Promise((res) => { db.transaction('settings').objectStore('settings').getAll().onsuccess = (e) => {
-    const rows = e.target.result; const rec = rows.find((r) => r.key === 'api.azureTranslator');
-    res({ has: !!rec, plain: JSON.stringify(rows).includes('SMOKETRANSLATOR') || (rec ? new TextDecoder('latin1').decode(rec.value.ct).includes('SMOKETRANSLATOR') : false) }); }; }));
-  if (!trRec.has || trRec.plain) fail('SEC-001: 번역 키 저장 ' + JSON.stringify(trRec));
-  const trLog = await page.evaluate(() => import('/src/data/index.js').then((m) => m.exportLogs()));
-  if (trLog.includes(TR_KEY)) fail('MNT-004 ④: 로그에 번역 키');
-  if (!trLog.includes('"provider":"azure"') || !/translate request/.test(trLog)) fail('MNT-004: 번역 호출 로그 없음');
-  if (!(await page.evaluate(() => import('/src/data/backup.js').then((m) => m.isSecretSetting('api.azureTranslator'))))) fail('DAT-011 ②: 번역 키가 백업 제외 대상 아님');
-  // 삭제 → 미등록
-  await trSec.getByRole('button', { name: '키 삭제' }).click();
-  await page.getByRole('alertdialog').getByRole('button', { name: '키 삭제' }).click();
-  await trSec.locator('#tr-key-status').filter({ hasText: '등록한 키가 없어요' }).waitFor();
-  console.log('Azure 번역: 요청', trAz.length, '사용량(자)', trUse.amount);
+  for (const m of ['backup created', 'backup restored']) if (!logLines.some((l) => l.message === m)) fail('MNT-004 ①: 로그 없음 ' + m);
+  if (logText.includes('Four score and seven years ago our fathers')) fail('MNT-004 ④: 로그에 원문');
+  console.log('로그:', logLines.length, '줄');
 
   // ---------- 저장소 보호(SRS-REL-007) ----------
   await page.goto(base + '#/settings');
@@ -2434,10 +2290,10 @@ try {
   if (!weakC.words.includes('banana')) fail('SPK-013: 오류 단어 ' + weakC.words);
   await page.goto(base + `#/pkg/${weakC.pkg}/learn`);
   await page.locator('.learn-head', { hasText: weakC.name }).first().click();
-  const weakLink = page.getByRole('link', { name: /^취약 부분 재학습 \(\d+\)$/ });
+  const weakLink = page.getByRole('link', { name: /^틀린 부분만 연습 \(\d+\)$/ });
   if (!(await weakLink.count())) await page.locator('.learn-head', { hasText: weakC.name }).first().click();
   await weakLink.first().click();
-  await page.getByRole('heading', { name: '취약 부분 재학습' }).waitFor();
+  await page.getByRole('heading', { name: '틀린 부분만 연습' }).waitFor();
   const missWord = weakC.words.find((w) => w !== 'banana');
   await page.getByRole('button', { name: new RegExp(`^${missWord} 반복 연습`) }).first().click();
   await page.getByRole('heading', { name: '단어 반복' }).waitFor();

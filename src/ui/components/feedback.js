@@ -6,6 +6,19 @@ import { t } from '../../core/i18n.js';
 import { trackOverlay } from '../../core/router.js';
 
 let toastTimer = null;
+let toastAt = 0;
+// 토스트는 띄운 직후의 화면 이동(저장 → 목록 복귀 등)까지만 따라가고, 그 뒤 다른 화면으로 가면 지운다.
+// 열린 시트·대화상자도 주소가 바뀌면 닫는다(다른 화면 위에 남지 않게).
+globalThis.addEventListener?.('hashchange', () => {
+  if (Date.now() - toastAt > 600) { document.querySelector('.toast')?.remove(); clearTimeout(toastTimer); }
+});
+/** 주소가 바뀌면 fn을 부르는 감시를 건다. 돌려받은 함수로 해제한다. */
+function onLeave(fn) {
+  const hash = location.hash;
+  const handler = () => { if (location.hash !== hash) fn(); };
+  addEventListener('hashchange', handler);
+  return () => removeEventListener('hashchange', handler);
+}
 
 /**
  * 짧은 알림을 띄운다.
@@ -16,8 +29,22 @@ export function toast(message, ms = 2600) {
   document.querySelector('.toast')?.remove();
   const el = h('div', { class: 'toast', role: 'status', 'aria-live': 'polite' }, message);
   document.body.append(el);
+  toastAt = Date.now();
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.remove(), ms);
+}
+
+/**
+ * 오류 문구에서 오류 코드(SRS-USA-005의 "(E-영역-번호)")를 떼어 본문 아래 작은 글씨로 보인다.
+ * 사용자는 무엇이 왜 안 되는지를 먼저 읽고, 코드는 문의·기록용으로만 남긴다.
+ * @param {string} text
+ * @returns {(string | Node)[]}
+ */
+export function errMsg(text) {
+  const m = /\s*\(?(E-[A-Z]{3}-\d{3})\)?\.?/.exec(text);
+  if (!m) return [text];
+  const body = (text.slice(0, m.index) + (text.slice(m.index + m[0].length).startsWith('.') ? '' : ' ') + text.slice(m.index + m[0].length)).trim();
+  return [body, h('span', { class: 'err-code' }, t('common.errCode', { code: m[1] }))];
 }
 
 /**
@@ -49,7 +76,7 @@ export async function copyText(text) {
 export function openSheet(opt) {
   const prevFocus = document.activeElement;
   let open = true;
-  const close = () => { if (!open) return; open = false; untrack(); scrim.remove(); document.removeEventListener('keydown', onKey); prevFocus?.focus?.(); };
+  const close = () => { if (!open) return; open = false; untrack(); unwatch(); scrim.remove(); document.removeEventListener('keydown', onKey); prevFocus?.focus?.(); };
   const dismiss = () => { if (!open) return; close(); opt.onDismiss?.(); };
   const onKey = (e) => { if (e.key === 'Escape') dismiss(); };
   const sheet = h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': opt.title || '' },
@@ -69,6 +96,7 @@ export function openSheet(opt) {
   document.body.append(scrim);
   document.addEventListener('keydown', onKey);
   const untrack = trackOverlay(dismiss);
+  const unwatch = onLeave(dismiss);
   sheet.querySelector('button')?.focus();
   return close;
 }
@@ -83,7 +111,7 @@ export function confirmDialog(opt) {
   return new Promise((resolve) => {
     const prevFocus = document.activeElement;
     let open = true;
-    const done = (v) => { if (!open) return; open = false; untrack(); scrim.remove(); document.removeEventListener('keydown', onKey); prevFocus?.focus?.(); resolve(v); };
+    const done = (v) => { if (!open) return; open = false; untrack(); unwatch(); scrim.remove(); document.removeEventListener('keydown', onKey); prevFocus?.focus?.(); resolve(v); };
     const onKey = (e) => { if (e.key === 'Escape') done(false); };
     const ok = h('button', { class: 'btn ' + (opt.danger ? 'danger' : 'primary'), onClick: () => { if (opt.onConfirm?.() !== false) done(true); } }, opt.confirmLabel || t('common.ok'));
     const box = h('div', { class: 'dialog', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'dlg-t' },
@@ -95,6 +123,7 @@ export function confirmDialog(opt) {
     document.body.append(scrim);
     document.addEventListener('keydown', onKey);
     const untrack = trackOverlay(() => done(false));
+    const unwatch = onLeave(() => done(false));
     (box.querySelector('input, select') || ok).focus();
   });
 }
@@ -110,4 +139,27 @@ export async function promptDialog(opt) {
   const content = h('div', { class: 'field' }, h('label', { for: 'dlg-in' }, opt.label), input);
   const ok = await confirmDialog({ title: opt.title, content, confirmLabel: opt.confirmLabel, onConfirm: () => input.reportValidity() });
   return ok ? input.value : null;
+}
+
+/**
+ * 결과 점수에 맞춘 한 줄 격려(성장 관점: 낮은 점수도 다음 행동을 알려 준다).
+ * @param {number} rate 0~100
+ * @returns {HTMLElement}
+ */
+export function cheer(rate) {
+  const band = rate >= 90 ? 'top' : rate >= 80 ? 'good' : rate >= 50 ? 'mid' : 'low';
+  return h('p', { class: 'cheer' }, t(`cheer.${band}`));
+}
+
+/**
+ * 완료 축하: 화면 위에서 색종이가 잠깐 떨어진다(1.6초, 클릭을 막지 않음). 동작 줄이기 설정이면 생략한다.
+ */
+export function celebrate() {
+  if (globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  document.querySelector('.confetti')?.remove();
+  const colors = ['var(--accent)', '#F2B705', '#2BB673', '#EF5D60', '#7C5CFF'];
+  const box = h('div', { class: 'confetti', 'aria-hidden': 'true' },
+    Array.from({ length: 28 }, (_, i) => h('i', { style: `left: ${(i * 37) % 100}%; background: ${colors[i % colors.length]}; animation-delay: ${(i % 7) * 60}ms; --dx: ${((i * 53) % 60) - 30}px; --rot: ${(i * 97) % 360}deg` })));
+  document.body.append(box);
+  setTimeout(() => box.remove(), 1800);
 }
