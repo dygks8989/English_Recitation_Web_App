@@ -12,7 +12,9 @@
  *    약한 단서(끝 한 단어)는 cursor부터 WEAK_AHEAD자 안(몇 단어 건너뜀)에서만 쓰고 위치는 옮기지 않는다.
  *    — 긴 원문(장 전체)에서 "be"·"god's" 같은 흔한 단어 하나로 뒤쪽 절로 건너뛰어 그곳 원문을 밀어 넣던 문제를 막는다.
  *    앞 구간 결과(prefix)는 단어마다 같은 규칙으로 넣어 위치를 잡는다. 아무것도 없으면 원문 맨 앞.
- * 3. 찾은 위치에서 원문의 남은 부분이 그 토큰 조각으로 시작하면 가산점을 준다. 원문을 다 읽었으면 가산점 없음
+ * 3. 찾은 위치에서 원문의 남은 부분이 그 토큰 조각으로 시작하면 가산점을 준다. 원문 단어를 끝까지 채우는 조각은
+ *    전부, 단어 일부만 채우는 조각은 PARTIAL_RATIO만 준다: 같은 가산점이면 모델이 단어 앞 조각("ke", "sha")만 고른 뒤
+ *    소리대로 나머지를 붙여 없는 단어("kenthe", "Shaul")를 만들었으므로, 단어를 통째로 고르는 쪽을 앞세운다. 원문을 다 읽었으면 가산점 없음
  *    (다 읽은 뒤 첫 단어가 다시 나와도 약한 단서는 앞쪽만 보므로 되돌아가 반복시키지 않는다).
  */
 
@@ -20,6 +22,9 @@
 export const STRONG_NEAR = 150;
 /** 끝 한 단어(약한 단서)로 가산점을 줄 수 있는 거리(자, 지금 위치부터 앞쪽만). 몇 단어 건너뛴 경우까지. */
 export const WEAK_AHEAD = 40;
+
+/** 원문 단어의 일부만 채우는 조각의 가산점 비율(단어를 끝까지 채우는 조각은 1). */
+export const PARTIAL_RATIO = 0.5;
 
 /** 토큰 조각 → 비교형. 바이트 폴백(<0xNN>)·특수 토큰(<s> 등)은 빈 문자열. @param {string} piece */
 export function normPiece(piece) {
@@ -56,7 +61,7 @@ export function indexPieces(pieces) {
 /**
  * @param {ReturnType<typeof indexPieces>} index
  * @param {{ text: string, prefix?: string, weight: number }} opt text = 원문, prefix = 이 녹음 앞 구간들의 인식 결과
- * @returns {{ weight: number, push: (id: number) => void, boosted: () => Set<number> }}
+ * @returns {{ weight: number, push: (id: number) => void, boosted: () => Map<number, number> }} boosted = 토큰 ID → 가산점
  */
 export function createReferenceBias(index, opt) {
   const ref = normText(opt.text).replace(/ ?$/, ' ');
@@ -91,14 +96,19 @@ export function createReferenceBias(index, opt) {
     weight: opt.weight,
     push(id) { text += index.norm[id] || ''; update(); },
     boosted() {
-      const set = new Set();
+      const map = new Map();
       const r = locate();
-      if (!r) return set;
+      if (!r) return map;
       const rest = ref.slice(r.pos);
-      if (!rest.trim()) return set;
-      for (const id of index.one.get(rest[0]) || []) set.add(id);
-      for (const id of index.two.get(rest.slice(0, 2)) || []) if (rest.startsWith(index.norm[id])) set.add(id);
-      return set;
+      if (!rest.trim()) return map;
+      const add = (id) => {
+        const q = index.norm[id];
+        // 단어를 끝까지 채우면(다음 글자가 공백) 전부, 아니면 일부
+        map.set(id, rest[q.length] === ' ' || q.length >= rest.length ? opt.weight : opt.weight * PARTIAL_RATIO);
+      };
+      for (const id of index.one.get(rest[0]) || []) add(id);
+      for (const id of index.two.get(rest.slice(0, 2)) || []) if (rest.startsWith(index.norm[id])) add(id);
+      return map;
     },
   };
 }

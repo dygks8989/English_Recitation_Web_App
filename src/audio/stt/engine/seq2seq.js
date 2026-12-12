@@ -12,7 +12,7 @@
  * @param {{ encoder: any, decoder: any }} sessions
  * @param {{ encoderInput: string, input: Float32Array, dims: number[], start: number[], eos: number, maxTokens: number,
  *           suppress?: number[], beginSuppress?: number[],
- *           bias?: { weight: number, push: (id: number) => void, boosted: () => Set<number> } }} o 원문 참고 가산점(bias.js)
+ *           bias?: { weight: number, push: (id: number) => void, boosted: () => Map<number, number> } }} o 원문 참고 가산점(bias.js, 토큰 ID → 가산점)
  * @returns {Promise<number[]>} 생성 토큰(시작 토큰 제외)
  */
 export async function greedyDecode(ort, { encoder, decoder }, o) {
@@ -48,7 +48,7 @@ export async function greedyDecode(ort, { encoder, decoder }, o) {
       if (suppress.has(i) || (step === 0 && o.beginSuppress?.includes(i))) continue;
       const l = logits.data[off + i];
       if (l > rawV) { rawV = l; raw = i; }
-      const v = l + (boost?.has(i) ? o.bias.weight : 0);
+      const v = l + (boost?.get(i) || 0);
       if (v > bestV) { bestV = v; best = i; }
     }
     if (raw === o.eos) best = o.eos;

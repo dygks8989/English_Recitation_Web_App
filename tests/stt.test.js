@@ -144,6 +144,8 @@ test('ITF-006: 원문 참고 인식 — 원문을 잇는 토큰만 가산점, �
   assert.ok(has('▁score') && !has('▁and'), '문장부호는 건너뛰고 다음 단어');
   b.push(id('▁score')); b.push(id('▁and'));
   assert.ok(has('▁seven') && has('▁sev'), '단어 전체·앞 조각 모두');
+  assert.equal(b.boosted().get(id('▁seven')), 4, '단어를 끝까지 채우는 조각은 가산점 전부');
+  assert.equal(b.boosted().get(id('▁sev')), 2, '단어 앞 조각은 절반(앞 조각만 고르고 다른 소리를 붙여 없는 단어가 되지 않게)');
   b.push(id('▁sev'));
   assert.ok(has('en') && !has('▁years'), '단어 중간이면 나머지 조각');
   b.push(id('en'));
@@ -201,7 +203,7 @@ test('ITF-006: 원문 참고 인식 — 가산점이 있어도 모델이 끝(종
     encoder: { run: async () => ({ last_hidden_state: new Tensor('float32', new Float32Array(1), [1, 1, 1]) }) },
     decoder: { inputNames: ['input_ids', 'encoder_hidden_states'], run: async () => ({ logits: new Tensor('float32', Float32Array.from(steps[Math.min(step++, 1)]), [1, 1, 3]) }) },
   };
-  const bias = { weight: 7, push() {}, boosted: () => new Set([1]) };
+  const bias = { weight: 7, push() {}, boosted: () => new Map([[1, 7]]) };
   const out = await greedyDecode({ Tensor }, sessions, { encoderInput: 'x', input: new Float32Array(1), dims: [1, 1], start: [9], eos: 0, maxTokens: 10, bias });
   assert.deepEqual(out, [1], '음성이 끝났으면 원문의 다음 단어를 지어내지 않음');
 });
