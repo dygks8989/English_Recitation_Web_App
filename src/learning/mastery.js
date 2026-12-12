@@ -9,7 +9,8 @@
  * 3. 취약 문장: 최근 5회 중 80 미만이 3회 이상이거나 최근 2회 연속 80 미만이면 취약, 취약 상태에서는
  *    최근 3회 연속 90 이상이 되어야 해제한다.
  * 4. 평가 1회 = 이력 저장 1번(단계 완료 또는 퀴즈 풀이 1회)에서 문장마다 점수 1개:
- *    평가형 단계는 그 문장의 마지막 본 시도(연습 제외) 일치율("다시"는 재평가이므로 다시 한 결과가 반영된다),
+ *    평가형 단계는 그 문장의 첫 본 시도(연습 제외) 일치율(미달이라 통과하려고 다시 한 결과가 아니라 처음 떠올린 결과).
+ *    다만 재평가 시도(retake: 통과한 뒤 "다시", 또는 패키지 평가의 "다시")는 그 결과로 바꾼다,
  *    퀴즈는 그 문장을 쓴 문항 점수의 평균(일치율형은 일치율, 나머지는 정답 100·오답 0).
  */
 
@@ -134,7 +135,7 @@ export function sessionScores(attempts) {
         quiz.set(id, q);
       }
     } else if (!a.practice && a.match_rate != null) {
-      for (const id of a.sentence_ids || []) last.set(id, Number(a.match_rate));
+      for (const id of a.sentence_ids || []) if (!last.has(id) || a.retake) last.set(id, Number(a.match_rate));
     }
   }
   const out = new Map(last);

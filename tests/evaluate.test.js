@@ -42,9 +42,16 @@ test('WRT-007: 다시 = 재평가 — 통과 후에도 다시 하면 새 시도�
   assert.equal(s.state.passed, false, '재평가 결과로 판정');
   assert.equal(s.next(), false);
   s.retry();
-  assert.equal(s.submit('four score and seven years ago').passed, true);
+  const a3 = s.submit('four score and seven years ago');
+  assert.equal(a3.passed, true);
+  assert.deepEqual(s.attempts.map((x) => x.retake), [false, true, false], '통과 뒤 다시 = 재평가, 미달이라 다시 = 학습(첫 결과 유지)');
   assert.equal(s.next(), false);
   assert.equal(s.state.unit, 1);
+  assert.equal(s.submit('We are met').retake, false, '다음 단위 첫 시도는 재평가 아님');
+  // 패키지 평가(reevaluate): 미달 뒤 다시도 재평가
+  const p = new EvalSession({ kind: 'write', step: { id: 'st', content_id: null, settings: { ...normalizeSettings('write_recite', { unit: 'sentence', passRate: 80 }), reevaluate: true } }, sentences: SENTS });
+  p.submit('four'); p.retry();
+  assert.equal(p.submit('four score and seven years ago').retake, true);
 });
 
 test('LRN-007/CNT-009: 미달 시 넘어가기 허용 — 미통과로 기록하고 다음 단위·완료', () => {

@@ -77,6 +77,8 @@ export class EvalSession {
     this.unitResult = null;
     const unit = Math.max(0, Math.min(p.unitIndex || 0, this.unitList.length - 1));
     /** @type {EvalState} */
+    /** 다음 시도가 재평가인지(retry 참고). */
+    this.retake = false;
     this.state = { phase: 'input', unit, units: this.unitList.length, repeat: 0, repeats: this.settings.repeat, practice: null, last: null, passed: false };
   }
 
@@ -109,7 +111,7 @@ export class EvalSession {
       sentence_id: targets[0]?.id, sentence_ids: targets.map((s) => s.id),
       [this.kind === 'write' ? 'input_text' : 'stt_text']: text,
       diff_json: diffJson(res), match_rate: res.rate, passed, practice, round_repeat: this.state.repeat,
-      created_at: now(), ...extra,
+      retake: !practice && !!this.retake, created_at: now(), ...extra,
     };
     if (this.kind === 'speak' && !('pron_scores_json' in attempt)) attempt.pron_scores_json = null;
     this.attempts.push(attempt);
@@ -135,7 +137,7 @@ export class EvalSession {
       id: newId(), kind: 'blank', quiz_id: this.blanks[idxs[0]]?.quizId ?? null, content_id: this.step.content_id, step_id: this.step.id, history_id: null,
       sentence_id: this.sentences[idxs[0]]?.id, sentence_ids: idxs.map((i) => this.sentences[i].id),
       response: inputs, is_correct: rate === 100, match_rate: rate, passed, practice: false, round_repeat: this.state.repeat,
-      created_at: now(), ...extra,
+      retake: !!this.retake, created_at: now(), ...extra,
     };
     this.attempts.push(attempt);
     this.unitResult = /** @type {any} */ (res);
@@ -143,9 +145,14 @@ export class EvalSession {
     return attempt;
   }
 
-  /** 같은 문제를 다시(재입력·재녹음). */
+  /**
+   * 같은 문제를 다시(재입력·재녹음). 통과한 뒤 다시 하거나 재평가 설정(settings.reevaluate, 패키지 평가)이면
+   * 다음 시도는 재평가(retake: true)라서 숙련도 점수를 그 결과로 바꾼다. 미달이라 통과하려고 다시 하는 것은
+   * 학습 과정이므로 처음 결과가 점수로 남는다(mastery.sessionScores).
+   */
   retry() {
     if (this.state.phase === 'done') return;
+    this.retake = !!(this.state.passed || this.settings.reevaluate);
     this.set({ phase: 'input' });
   }
 
@@ -214,6 +221,7 @@ export class EvalSession {
   /** 단위 이동(이전·다음 단위 버튼, 통과 여부와 무관). */
   goUnit(i) {
     const unit = Math.max(0, Math.min(i, this.state.units - 1));
+    this.retake = false;
     this.set({ unit, phase: 'input', practice: null, last: null, passed: false });
   }
 

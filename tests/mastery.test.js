@@ -73,17 +73,21 @@ test('TC-STA-005 ① 취약 분류·해제 시나리오 10건', () => {
   assert.deepEqual(run([1, 2, 3, 4, 5, 6, 7]).recent_scores_json, [3, 4, 5, 6, 7]);
 });
 
-test('평가 1회의 문장별 점수: 마지막 본 시도(연습 제외, 다시 = 재평가), 퀴즈는 문항 평균', () => {
+test('평가 1회의 문장별 점수: 첫 본 시도(연습 제외), 재평가(retake)는 그 결과로, 퀴즈는 문항 평균', () => {
   const m = sessionScores([
     { kind: 'write', sentence_ids: ['a'], match_rate: 60, practice: false },
     { kind: 'write', sentence_ids: ['a'], match_rate: 100, practice: true },
     { kind: 'write', sentence_ids: ['a'], match_rate: 90, practice: false },
     { kind: 'speak', sentence_ids: ['b', 'c'], match_rate: 97, practice: false },
+    { kind: 'write', sentence_ids: ['e'], match_rate: 95, practice: false },
+    { kind: 'write', sentence_ids: ['e'], match_rate: 70, practice: false, retake: true },
+    { kind: 'write', sentence_ids: ['f'], match_rate: 50, practice: false },
+    { kind: 'write', sentence_ids: ['f'], match_rate: 92, practice: false, retake: true },
     { kind: 'quiz', sentence_ids: ['d'], match_rate: null, is_correct: true },
     { kind: 'quiz', sentence_ids: ['d'], match_rate: 70, is_correct: false },
     { kind: 'quiz', sentence_ids: [], vocabulary_id: 'v1', is_correct: true },
   ]);
-  assert.deepEqual(Object.fromEntries(m), { a: 90, b: 97, c: 97, d: 85 });
+  assert.deepEqual(Object.fromEntries(m), { a: 60, b: 97, c: 97, d: 85, e: 70, f: 92 });
   const w = sessionWordResults([
     { kind: 'quiz', vocabulary_id: 'v1', is_correct: true }, { kind: 'quiz', vocabulary_id: 'v2', is_correct: true }, { kind: 'quiz', vocabulary_id: 'v2', is_correct: false },
   ]);

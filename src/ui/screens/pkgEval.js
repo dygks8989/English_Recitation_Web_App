@@ -165,7 +165,7 @@ function studyFrame(title, sub, closeHref) {
 
 /** 평가·연습용 가상 단계(콘텐츠 없음). 평가는 통과 기준 0: 한 번 답하면 그 일치율이 점수가 된다. groups가 있으면 묶음 하나가 한 단위. */
 function virtualStep(kind, sentenceIds, passRate, groups) {
-  const settings = { ...defaultSettings(EVAL_METHOD[kind]), unit: groups ? 'bundle' : 'sentence', repeat: 1, showText: false, passRate, hints: { firstWord: false, listenOnce: false } };
+  const settings = { ...defaultSettings(EVAL_METHOD[kind]), unit: groups ? 'bundle' : 'sentence', repeat: 1, showText: false, passRate, reevaluate: true, hints: { firstWord: false, listenOnce: false } };
   return { id: null, content_id: null, step_type: EVAL_METHOD[kind], settings, sentence_ids: sentenceIds, groups };
 }
 
