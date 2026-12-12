@@ -8,7 +8,8 @@
  * 새 단어를 시작하는 자리(최댓값 토큰이 ▁로 시작)마다
  *  ① 모델이 들은 단어: 그 자리부터 다음 단어 시작·문장부호·종료 전까지 탐욕으로 이어 만든 단어와 로그 확률 합
  *  ② 원문 단어(다음 단어, 한 단어 건너뛴 경우 그다음 단어): 그 단어의 토큰을 차례로 넣어 본 로그 확률 합
- * 을 구해 원문 단어에 가산점(bias.weight)을 더한 뒤 가장 큰 쪽을 고른다. 들은 단어가 원문 단어와 같으면 비교하지 않는다(추가 계산 없음).
+ * 을 구해 원문 단어에 가산점(bias.weight)을 더한 뒤 가장 큰 쪽을 고른다. 들은 단어가 원문 단어 후보 중 하나면 들은 단어도 가산점을 받는다
+ * (다음 단어를 맞게 들었는데 그다음 단어가 가산점으로 이겨 단어가 빠지지 않게). 들은 단어와 같은 후보는 다시 계산하지 않는다.
  * 결과는 언제나 단어 전체라서 조각이 섞인 없는 단어("ke"+"nthe")가 생기지 않고, 소리가 원문 단어를 충분히 뒷받침할 때만 원문 단어가 된다.
  * 종료 토큰이 최댓값이면 비교 없이 멈춘다(음성이 끝났는데 원문의 다음 단어를 지어내지 않게).
  */
@@ -101,13 +102,15 @@ export async function greedyDecode(ort, { encoder, decoder }, o) {
       heard.ids.push(nx);
       heard.st = await run(heard.st, [nx]);
     }
-    let best = heard;
-    let bestScore = heard.score;
-    // ② 원문 단어(다음·그다음): 들은 단어와 같으면 비교하지 않는다
+    // ② 원문 단어(다음·그다음). 들은 단어가 그중 하나면 들은 단어도 원문 단어이므로 같은 가산점을 받는다
+    //    (그래야 바로 다음 단어를 맞게 들었을 때 그다음 단어가 가산점으로 이겨 단어를 빠뜨리지 않는다).
     const heardKey = key(heard.ids);
-    for (const w of o.bias.nextWords()) {
-      const ids = o.encodeWord(w);
-      if (!ids?.length || key(ids) === heardKey || out.length + ids.length > o.maxTokens) continue;
+    const cands = o.bias.nextWords().map((w) => o.encodeWord(w)).filter((ids) => ids?.length);
+    const heardIsRef = cands.some((ids) => key(ids) === heardKey);
+    let best = heard;
+    let bestScore = heard.score + (heardIsRef ? o.bias.weight : 0);
+    for (const ids of cands) {
+      if (key(ids) === heardKey || out.length + ids.length > o.maxTokens) continue;
       let cur = st;
       let score = 0;
       for (const id of ids) { score += logp(cur, id); cur = await run(cur, [id]); }

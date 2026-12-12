@@ -204,6 +204,9 @@ test('ITF-006: 원문 참고 인식 — 단어 단위 비교: 들은 단어와 �
   assert.deepEqual(await run(undefined), [1, 2, 5], '원문 참고 없음: 들은 대로 "kenthe"');
   assert.deepEqual(await run(mk(4)), [3, 4], '원문 단어 "keep"이 가산점으로 이기면 단어 전체로 바뀐다(조각이 섞인 없는 단어 없음)');
   assert.deepEqual(await run(mk(0.5)), [1, 2, 5], '소리가 원문 단어를 충분히 뒷받침하지 않으면 들은 단어 그대로');
+  // 다음 단어(keep)를 맞게 들었으면 그다음 단어(your)가 가산점으로 이겨 keep을 빠뜨리지 않는다(벤치에서 찾은 단어 누락)
+  table[9] = [0, 0, 0, 3, 1.5, 0];
+  assert.deepEqual(await run(mk(8)), [3, 4], '맞게 들은 원문 단어도 가산점을 받아 건너뛰기 후보에 지지 않음');
 });
 
 test('ITF-006: 원문 참고 인식 — 가산점이 있어도 모델이 끝(종료 토큰)을 가장 높게 보면 멈춘다', async () => {
