@@ -46,6 +46,7 @@ export const DEFAULTS = Object.freeze({
   'dictionary.translateOnline': true, // 온라인 번역(Azure 번역 키·MyMemory, VWR-011·DIC-008). 끄면 브라우저 내장 번역기만, 없으면 단어별 직역.
   'document.maxFileMB': 20, // 단일 파일 최대 크기 5~50MB(SRS-DOC-005)
   'backup.remindDays': 7, // 백업 알림 주기 1~30일(SRS-REL-004, P-23)
+  'backup.saveFolder': null, // 다운로드할 저장 폴더(FileSystemDirectoryHandle, 기기별: 백업 제외)
   'backup.includeAudioCache': false, // 백업에 음성 캐시 포함(기본 제외: 다시 합성 가능)
   'library.sort': 'studied', // 패키지 목록 정렬(SRS-PKG-005): studied | name | created | progress
   'library.view': 'card', // card | list
