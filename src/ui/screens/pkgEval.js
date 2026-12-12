@@ -192,8 +192,8 @@ export async function renderEvalRun(main, packageId, kind, resumeId) {
   const evalId = prev ? prev.id : newId();
   let curKind = kind;
   const unit = EVAL_UNITS.includes(opt.unit) ? opt.unit : 'sentence';
-  const groups = evalGroups(docData.items, sentences.map((s) => s.id), unit);
-  const byIdx = new Map(sentences.map((s, i) => [s.id, i]));
+  // 한 문장씩도 문장 하나짜리 묶음 목록으로 다룬다(단위별 저장·이어 하기가 같은 방식으로 단위를 센다).
+  const groups = evalGroups(docData.items, sentences.map((s) => s.id), unit) || sentences.map((s) => [s.id]);
   // 이어 하기: 이미 저장된 문장이 시작하는 단위는 건너뛴다(저장된 첫 연속 구간 다음부터).
   const savedIds = new Set(prev ? prev.sentenceIds : []);
   let savedUnits = prev ? Math.max(0, groups.findIndex((g) => !savedIds.has(g[0]))) : 0;
