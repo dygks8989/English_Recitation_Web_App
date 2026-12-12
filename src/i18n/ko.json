@@ -489,6 +489,8 @@
   "eval.resumeTitle": "하던 평가가 있어요",
   "eval.resumeMeta": "{kind} · {scope} · {unit} · {done}/{total} 단위 저장됨 · {date}",
   "eval.resume": "이어서 하기",
+  "eval.restart": "처음부터",
+  "eval.detailHint": "원문 기준으로 틀린 곳을 표시해요. 줄 위 = 원문, 줄 아래 = 입력(인식) — 취소선은 빠뜨린 단어, +는 더 말한(쓴) 단어, 물결은 다르게 말한(쓴) 단어, ⇄는 순서가 바뀐 단어예요.",
   "eval.resumed": "저장된 {done}/{total} 단위 다음부터 이어서 해요",
   "eval.unfinished": "진행 중 {done}/{total}",
   "eval.next": "다음",

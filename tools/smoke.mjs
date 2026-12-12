@@ -2475,6 +2475,7 @@ try {
   await page.getByRole('link', { name: '문장별 결과 보기' }).click();
   await page.getByRole('heading', { name: '쓰기 평가 결과' }).waitFor();
   await page.locator('.review-item .chip', { hasText: `${evScore}%` }).first().waitFor();
+  if (!(await page.locator('.eval-detail .diff').count())) fail('STA-009: 지난 평가 결과에 틀린 곳 표시 없음');
   await page.screenshot({ path: `${OUT}/78-eval-result.png`, fullPage: true });
   await page.goto(base + `#/pkg/${pkgId}/learn/eval`);
   await page.locator('.eval-hist li').first().getByText(`${evPct}%`).waitFor();
@@ -2503,6 +2504,7 @@ try {
     await page.getByRole('link', { name: '학습 종료' }).click();
     await page.getByRole('heading', { name: '하던 평가가 있어요' }).waitFor();
     await page.locator('.eval-resume').getByText(`1/${pkgSents.length} 단위 저장됨`).waitFor();
+    if (!(await page.locator('.eval-resume').getByRole('link', { name: '처음부터' }).count())) fail('STA-009: 처음부터 버튼 없음');
     await page.locator('.eval-hist li').first().getByText(`진행 중 1/${pkgSents.length}`).waitFor();
     await page.screenshot({ path: `${OUT}/78c-eval-resume.png`, fullPage: true });
     await page.getByRole('link', { name: '이어서 하기' }).click();

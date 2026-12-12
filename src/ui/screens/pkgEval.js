@@ -14,13 +14,13 @@ import { now, newId, getSetting, applyRecordingRetention } from '../../data/inde
 import { loadPackageText, loadDocument, structure } from '../../document/index.js';
 import {
   defaultSettings, ActivityClock, buildHistoryRecords, addHistory, listAttempts,
-  EVAL_METHOD, EVAL_UNITS, evalGroups, evalSessions, wrongSentences, evalScopes, loadPackageData, packageSummaryStats,
+  EVAL_METHOD, EVAL_UNITS, evalGroups, compareTexts, evalSessions, wrongSentences, evalScopes, loadPackageData, packageSummaryStats,
 } from '../../learning/index.js';
 import { getTTSProvider } from '../../audio/index.js';
 import { appBar } from '../components/shell.js';
 import { icon } from '../components/icons.js';
 import { toast } from '../components/feedback.js';
-import { mountEval } from './studyEval.js';
+import { mountEval, renderDiff } from './studyEval.js';
 import { fmtDate } from './contentList.js';
 
 /** 연습에 한 번에 넣는 최대 문장 수. */
@@ -70,8 +70,8 @@ export function evalTab(p) {
   if (!p.scopes.some((s) => s.id === opt.scope)) opt.scope = 'all';
   const sessions = evalSessions(p.data.history, p.packageId);
   const st = packageSummaryStats(p.data, p.packageId, p.sentenceIds);
-  // 가장 최근의 미완료 평가(중간 저장) → 이어서 하기
-  const open = sessions.find((s) => s.unfinished);
+  // 가장 최근 평가가 미완료(중간 저장)면 → 이어서 하기 / 처음부터(같은 범위·단위로 새 평가, 끝내면 이 카드는 사라진다)
+  const open = sessions[0]?.unfinished ? sessions[0] : null;
   const scopeSel = h('select', { id: 'ev-scope', class: 'select', onChange: (e) => { opt.scope = e.target.value; } },
     p.scopes.map((sc) => h('option', { value: sc.id, selected: sc.id === opt.scope },
       `${'  '.repeat(Math.max(0, sc.level - 1))}${scopeName(sc)} (${t('eval.sentences', { n: sc.sentenceIds.length })})`)));
@@ -85,7 +85,10 @@ export function evalTab(p) {
       h('h2', { style: 'margin: 0; font-size: 16px' }, t('eval.resumeTitle')),
       h('p', { class: 'small muted', style: 'margin: 0' }, t('eval.resumeMeta', { kind: t(`eval.kind.${open.kind}`), scope: open.scope || t('eval.scopeAll'),
         unit: t(`eval.unit.${open.unit}`), done: open.unitsDone, total: open.units, date: fmtDate(open.at) })),
-      h('a', { class: 'btn primary', href: `#/pkg/${p.packageId}/eval/${open.kind}/c/${open.id}` }, t('eval.resume'))) : null,
+      h('div', { class: 'row', style: 'gap: 8px' },
+        h('a', { class: 'btn', style: 'flex: 1', href: `#/pkg/${p.packageId}/eval/${open.kind}`,
+          onClick: () => { state.evalOpt[p.packageId] = { scope: open.scopeId, unit: /** @type {any} */ (open.unit) }; } }, t('eval.restart')),
+        h('a', { class: 'btn primary', style: 'flex: 1', href: `#/pkg/${p.packageId}/eval/${open.kind}/c/${open.id}` }, t('eval.resume')))) : null,
     h('section', { class: 'card', style: 'display: flex; flex-direction: column; gap: 12px' },
       h('h2', { style: 'margin: 0; font-size: 16px' }, t('eval.start')),
       h('p', { class: 'small muted', style: 'margin: 0' }, t('eval.intro')),
@@ -309,6 +312,8 @@ export async function renderEvalDetail(main, packageId, evalId) {
   const back = `#/pkg/${packageId}/learn`;
   if (!session) { main.replaceChildren(appBar({ title: t('viewer.notFound'), back })); return; }
   const real = attempts.filter((a) => !a.practice).sort((a, b) => a.created_at.localeCompare(b.created_at));
+  const order = new Map((ctx?.sentences || []).map((s, i) => [s.id, i]));
+  const ctxIndex = (id) => order.get(id);
   main.replaceChildren(
     appBar({ title: t('eval.resultTitle', { kind: t(`eval.kind.${session.kind}`) }), sub: `${fmtDate(session.at)} · ${session.scope || t('eval.scopeAll')}`, back }),
     h('div', { class: 'page' },
@@ -316,14 +321,21 @@ export async function renderEvalDetail(main, packageId, evalId) {
         h('div', { class: 'pkg-stat' }, h('span', { class: 'small muted' }, t('eval.score')), h('strong', null, `${session.score}%`)),
         h('div', { class: 'pkg-stat' }, h('span', { class: 'small muted' }, t('eval.time')), h('strong', null, fmtDuration(session.seconds))),
         h('div', { class: 'pkg-stat' }, h('span', { class: 'small muted' }, t('eval.sentenceCount')), h('strong', null, String(session.sentenceIds.length)))),
-      h('ul', { class: 'review-list' }, real.map((a) => {
-        const ref = a.sentence_ids.map((id) => ctx?.byId.get(id)?.text ?? '').join(' ') || session.records.find((r) => r.id === a.history_id)?.target_snapshot;
+      h('p', { class: 'small muted', style: 'margin: 0' }, t('eval.detailHint')),
+      h('ul', { class: 'review-list eval-detail' }, real.map((a) => {
+        const texts = a.sentence_ids.map((id) => ctx?.byId.get(id)?.text).filter(Boolean);
+        const ref = texts.join(' ') || session.records.find((r) => r.id === a.history_id)?.target_snapshot || '';
         const said = a.input_text ?? a.stt_text ?? '';
+        // 틀린 곳 표시: 원문과 입력(인식)을 평가 때와 같은 규칙으로 다시 비교해 평가 결과와 같은 차이 표시를 그린다.
+        const res = said ? compareTexts(texts.length ? texts : [ref], said, { speech: session.kind === 'speak',
+          strict: session.kind === 'write' && !!getSetting('learning.strictWriting'), ignoreFillers: getSetting('learning.ignoreFillers') !== false }) : null;
         return h('li', { class: 'review-item' },
           h('div', { class: 'review-text' },
-            h('p', { lang: 'en', class: 'review-sentence' }, ref),
-            h('p', { lang: 'en', class: 'small', style: 'margin: 4px 0 0' }, h('span', { class: 'muted' }, t(`eval.said.${session.kind}`)), ' ', said || '—')),
-          h('span', { class: 'chip' + (a.match_rate >= 80 ? '' : ' weak') }, `${a.match_rate}%`));
+            h('div', { class: 'row', style: 'justify-content: space-between; gap: 8px' },
+              h('span', { class: 'small muted' }, t('eval.sentRange', { a: (ctxIndex(a.sentence_ids[0]) ?? 0) + 1, b: (ctxIndex(a.sentence_ids.at(-1)) ?? 0) + 1 })),
+              h('span', { class: 'chip' + (a.match_rate >= 80 ? '' : ' weak') }, `${a.match_rate}%`)),
+            res ? renderDiff(res, session.kind) : h('p', { lang: 'en', class: 'review-sentence' }, ref),
+            res ? null : h('p', { class: 'small muted', style: 'margin: 4px 0 0' }, t(`eval.said.${session.kind}`), ' —')));
       }))));
 }
 
