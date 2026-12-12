@@ -2637,7 +2637,9 @@ try {
     await page.screenshot({ path: `${OUT}/82b-auto-pick.png` });
     await page.getByRole('button', { name: '만들기' }).click();
     await page.getByText('암송 콘텐츠 1개를 만들었습니다.').waitFor();
-    if ((await page.locator('.content-card .content-name', { hasText: 'Chapter 1 Grace' }).count()) !== 2) fail('CNT-020: 고른 장만 생성');
+    await page.waitForFunction(() => document.querySelectorAll('.content-card').length === 4, null, { timeout: 5000 }).catch(() => {});
+    const pickedNames = await page.locator('.content-card .content-name').allInnerTexts();
+    if (pickedNames.length !== 4 || pickedNames.filter((x) => x === 'Chapter 1 Grace').length !== 2) fail('CNT-020: 고른 장만 생성 ' + pickedNames.join('|'));
     await page.evaluate(([p, n]) => import('/src/data/index.js').then(async (d) => { await d.setSetting('voice.provider', p); await d.setSetting('voice.voiceName', n); }), prevVoice);
   }
 
