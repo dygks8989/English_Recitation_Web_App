@@ -126,6 +126,7 @@ async function main() {
     { pattern: '/pkg/:id/learn', render: (p) => { shell.setTab(null); return renderLearnList(el, p.id); } },
     { pattern: '/pkg/:id/learn/:tab', render: (p) => { shell.setTab(null); return renderLearnList(el, p.id, p.tab); } },
     { pattern: '/pkg/:id/eval/r/:evalId', render: (p) => { shell.setTab(null); return renderEvalDetail(el, p.id, p.evalId); } },
+    { pattern: '/pkg/:id/eval/:kind/c/:evalId', render: (p) => { shell.setTab(null); return renderEvalRun(el, p.id, /** @type {any} */ (p.kind), p.evalId); } },
     { pattern: '/pkg/:id/eval/:kind', render: (p) => { shell.setTab(null); return renderEvalRun(el, p.id, /** @type {any} */ (p.kind)); } },
     { pattern: '/pkg/:id/practice', render: (p) => { shell.setTab(null); return renderPractice(el, p.id); } },
     { pattern: '/weak/:id', render: (p) => { shell.setTab(null); return renderWeakStudy(el, p.id); } },

@@ -2491,6 +2491,35 @@ try {
     await page.locator(`[data-stat-for="${pkgId}"]`).getByText(/학습 /).waitFor();
     await rateEl.locator('xpath=ancestor::article').screenshot({ path: `${OUT}/78b-library-rates.png` });
   }
+  // 평가 중간 저장·이어 하기: 한 문장씩 → 1문장 끝내고 나감 → 이어서 하기 → 2번째 문장부터 → 끝나면 같은 평가로 전체 저장
+  {
+    await page.goto(base + `#/pkg/${pkgId}/learn/eval`);
+    await page.getByRole('radio', { name: '한 문장씩' }).click();
+    await page.getByRole('link', { name: '쓰기 평가', exact: true }).click();
+    await page.locator('#eval-write').fill(pkgSents[0].text);
+    await page.getByRole('button', { name: '제출' }).click();
+    await page.getByRole('button', { name: '다음 ›', exact: true }).click();
+    await page.getByText(`문장 2 / ${pkgSents.length}`).waitFor();
+    await page.getByRole('link', { name: '닫기' }).click();
+    await page.getByRole('heading', { name: '하던 평가가 있어요' }).waitFor();
+    await page.locator('.eval-resume').getByText(`1/${pkgSents.length} 단위 저장됨`).waitFor();
+    await page.locator('.eval-hist li').first().getByText(`진행 중 1/${pkgSents.length}`).waitFor();
+    await page.screenshot({ path: `${OUT}/78c-eval-resume.png`, fullPage: true });
+    await page.getByRole('link', { name: '이어서 하기' }).click();
+    await page.getByText(`문장 2 / ${pkgSents.length}`).waitFor();
+    for (let i = 1; i < pkgSents.length; i++) {
+      await page.locator('#eval-write').fill(pkgSents[i].text);
+      await page.getByRole('button', { name: '제출' }).click();
+      await page.getByRole('button', { name: i < pkgSents.length - 1 ? '다음 ›' : '단계 완료 ›', exact: true }).click();
+    }
+    await page.getByText('평가 완료 · 이번 점수 100%').waitFor();
+    const ev2 = await idb((db) => new Promise((res) => { db.transaction('learning_history').objectStore('learning_history').getAll().onsuccess = (e) => res(e.target.result.filter((r) => r.eval_id && r.eval_id !== evRecs[0].eval_id)); }));
+    if (new Set(ev2.map((r) => r.eval_id)).size !== 1 || ev2.length !== pkgSents.length || ev2.some((r) => r.result_json.eval_units !== pkgSents.length))
+      fail('평가 이어 하기 이력 ' + JSON.stringify(ev2.map((r) => [r.eval_id, r.target_ids.length, r.result_json.eval_units])));
+    await page.goto(base + `#/pkg/${pkgId}/learn/eval`);
+    await page.locator('.eval-hist li').first().waitFor();
+    if (await page.getByRole('heading', { name: '하던 평가가 있어요' }).count()) fail('평가 이어 하기: 끝난 평가가 미완료로 남음');
+  }
   // 복습 탭: 자주 틀리는 문장(위 평가에서 미달) → 보기 → 듣기 → 말하기 → 쓰기
   await page.goto(base + `#/pkg/${pkgId}/learn/review`);
   await page.locator('.review-item').first().waitFor();

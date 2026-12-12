@@ -70,6 +70,8 @@ export function evalTab(p) {
   if (!p.scopes.some((s) => s.id === opt.scope)) opt.scope = 'all';
   const sessions = evalSessions(p.data.history, p.packageId);
   const st = packageSummaryStats(p.data, p.packageId, p.sentenceIds);
+  // 가장 최근의 미완료 평가(중간 저장) → 이어서 하기
+  const open = sessions.find((s) => s.unfinished);
   const scopeSel = h('select', { id: 'ev-scope', class: 'select', onChange: (e) => { opt.scope = e.target.value; } },
     p.scopes.map((sc) => h('option', { value: sc.id, selected: sc.id === opt.scope },
       `${'  '.repeat(Math.max(0, sc.level - 1))}${scopeName(sc)} (${t('eval.sentences', { n: sc.sentenceIds.length })})`)));
@@ -79,6 +81,11 @@ export function evalTab(p) {
     t(`eval.unit.${u}`))));
   return h('div', { class: 'eval-tab' },
     packageStatsCard(st),
+    open ? h('section', { class: 'card eval-resume', style: 'display: flex; flex-direction: column; gap: 8px' },
+      h('h2', { style: 'margin: 0; font-size: 16px' }, t('eval.resumeTitle')),
+      h('p', { class: 'small muted', style: 'margin: 0' }, t('eval.resumeMeta', { kind: t(`eval.kind.${open.kind}`), scope: open.scope || t('eval.scopeAll'),
+        unit: t(`eval.unit.${open.unit}`), done: open.unitsDone, total: open.units, date: fmtDate(open.at) })),
+      h('a', { class: 'btn primary', href: `#/pkg/${p.packageId}/eval/${open.kind}/c/${open.id}` }, t('eval.resume'))) : null,
     h('section', { class: 'card', style: 'display: flex; flex-direction: column; gap: 12px' },
       h('h2', { style: 'margin: 0; font-size: 16px' }, t('eval.start')),
       h('p', { class: 'small muted', style: 'margin: 0' }, t('eval.intro')),
@@ -96,6 +103,7 @@ export function evalTab(p) {
             h('span', { class: 'eval-hist-main' },
               h('strong', null, t(`eval.kind.${s.kind}`)),
               h('span', { class: 'small muted' }, `${fmtDate(s.at)} · ${s.scope || t('eval.scopeAll')} · ${t('eval.sentences', { n: s.sentenceIds.length })} · ${fmtDuration(s.seconds)}`)),
+            s.unfinished ? h('span', { class: 'chip weak' }, t('eval.unfinished', { done: s.unitsDone, total: s.units })) : null,
             h('span', { class: 'chip' }, `${s.score}%`)))))
         : h('p', { class: 'small muted', style: 'margin: 0' }, t('eval.noHistory'))));
 }
@@ -159,51 +167,92 @@ function virtualStep(kind, sentenceIds, passRate, groups) {
 }
 
 /**
- * 평가 진행(#/pkg/:id/eval/:kind).
+ * 평가 진행(#/pkg/:id/eval/:kind, 이어 하기 #/pkg/:id/eval/:kind/c/:evalId).
+ * 중간 저장: 단위를 마칠 때마다 그 단위의 이력·시도를 바로 저장한다(같은 eval_id, result_json에 전체 단위 수·범위·단위).
+ * 결과를 본 채 나가면 그 단위까지 저장한다. 이어 하기는 저장된 이력에서 범위·단위를 되살려 아직 저장되지 않은 첫 단위부터 시작한다.
  * @param {HTMLElement} main
  * @param {string} packageId
  * @param {'write'|'speak'} kind
+ * @param {string} [resumeId] 이어 할 평가 ID
  */
-export async function renderEvalRun(main, packageId, kind) {
+export async function renderEvalRun(main, packageId, kind, resumeId) {
   const current = renderTicket();
   const ctx = await loadPackageText(packageId);
   const docData = ctx && await loadDocument(ctx.doc.id);
+  const prev = resumeId && ctx ? evalSessions((await loadPackageData(packageId, [])).history, packageId).find((x) => x.id === resumeId) : null;
   if (!current()) return () => {};
   const back = `#/pkg/${packageId}/learn`;
   if (!ctx || !docData || !EVAL_METHOD[kind]) { main.replaceChildren(appBar({ title: t('viewer.notFound'), back })); return () => {}; }
-  const opt = state.evalOpt[packageId] || { scope: 'all', unit: 'sentence' };
+  const opt = prev ? { scope: prev.scopeId, unit: prev.unit } : state.evalOpt[packageId] || { scope: 'all', unit: 'sentence' };
   const scopes = evalScopes(docData.items, structure.chapterLabel);
   const scope = scopes.find((s) => s.id === opt.scope) || scopes[0];
   const sentences = scope.sentenceIds.map((id) => ctx.byId.get(id)).filter(Boolean).map((s) => ({ id: s.id, text: s.text }));
   if (!sentences.length) { main.replaceChildren(appBar({ title: t(`eval.kind.${kind}`), back }), h('div', { class: 'empty' }, h('h2', null, t('eval.noSentences')))); return () => {}; }
 
-  const evalId = newId();
+  const evalId = prev ? prev.id : newId();
   let curKind = kind;
   const unit = EVAL_UNITS.includes(opt.unit) ? opt.unit : 'sentence';
   const groups = evalGroups(docData.items, sentences.map((s) => s.id), unit);
+  const byIdx = new Map(sentences.map((s, i) => [s.id, i]));
+  // 이어 하기: 이미 저장된 문장이 시작하는 단위는 건너뛴다(저장된 첫 연속 구간 다음부터).
+  const savedIds = new Set(prev ? prev.sentenceIds : []);
+  let savedUnits = prev ? Math.max(0, groups.findIndex((g) => !savedIds.has(g[0]))) : 0;
+  if (prev && savedUnits === 0 && groups.every((g) => savedIds.has(g[0]))) savedUnits = groups.length;
   let step = virtualStep(curKind, sentences.map((s) => s.id), 0, groups);
   const content = { id: null, name: t('eval.historyName', { kind: t(`eval.kind.${kind}`) }) };
   const clock = new ActivityClock();
-  const startedAt = now();
+  let savedSeconds = 0;
+  let startedAt = now();
   let peekCount = 0;
+  const savedAttempts = new Set();
   const f = studyFrame(t(`eval.kind.${kind}`), `${ctx.doc.title} · ${scopeName(scope)}`, back);
 
-  async function complete(attempts, recordings) {
+  let writing = Promise.resolve();
+  /**
+   * 단위 [savedUnits, end)를 저장한다(차례대로, 한 번씩).
+   * @param {number} end 저장할 마지막 단위 + 1
+   * @param {any[]} attempts 세션의 시도 전체
+   * @param {{ fileId: string, sentenceIds: string[] }[]} recordings
+   * @param {Promise<any>} [settled] 발음 평가가 끝날 때까지 기다릴 약속
+   */
+  function saveUnits(end, attempts, recordings, settled = Promise.resolve()) {
     clock.mark();
-    f.host.hidden = true;
-    let records = [];
-    try {
-      records = buildHistoryRecords({ content, step, sentences, startedAt, endedAt: now(), activeSeconds: clock.activeSeconds, round: 1, peekCount, recordings, attempts });
+    const from = savedUnits;
+    if (end <= from) return writing;
+    savedUnits = end;
+    const unitGroups = groups.slice(from, end);
+    const secs = clock.activeSeconds - savedSeconds;
+    savedSeconds = clock.activeSeconds;
+    const started = startedAt;
+    startedAt = now();
+    const kindNow = curKind;
+    const stepNow = step;
+    writing = writing.then(async () => {
+      await settled;
+      const ids = new Set(unitGroups.flat());
+      const subset = sentences.filter((s) => ids.has(s.id));
+      const mine = attempts.filter((a) => !savedAttempts.has(a) && ids.has(a.sentence_ids[0]));
+      mine.forEach((a) => savedAttempts.add(a));
+      const records = buildHistoryRecords({ content, step: { ...stepNow, groups: unitGroups }, sentences: subset, startedAt: started, endedAt: now(),
+        activeSeconds: Math.max(0, secs), round: 1, peekCount, recordings: recordings.filter((r) => r.sentenceIds.some((x) => ids.has(x))), attempts: mine });
       for (const r of records) {
-        r.package_id = packageId; r.eval_id = evalId; r.eval_kind = curKind;
+        r.package_id = packageId; r.eval_id = evalId; r.eval_kind = kindNow;
         r.result_json.scope = scope.id === 'all' ? '' : scopeName(scope);
+        Object.assign(r.result_json, { eval_units: groups.length, eval_scope_id: scope.id, eval_unit: unit });
       }
-      await addHistory(records, attempts);
-      if (getSetting('learning.recordingRetention') === 'result') await applyRecordingRetention('result', 0);
-    } catch { toast(t('error.save')); }
-    const score = records.length ? Math.round(records.reduce((a, r) => a + (r.score ?? 0), 0) / records.length) : 0;
+      await addHistory(records, mine);
+    }).catch(() => toast(t('error.save')));
+    return writing;
+  }
+
+  async function complete(attempts, recordings) {
+    f.host.hidden = true;
+    await saveUnits(groups.length, attempts, recordings);
+    if (getSetting('learning.recordingRetention') === 'result') await applyRecordingRetention('result', 0).catch(() => {});
     const allIds = ctx.sentences.map((s) => s.id);
-    const st = packageSummaryStats(await loadPackageData(packageId, allIds), packageId, allIds);
+    const data = await loadPackageData(packageId, allIds);
+    const score = evalSessions(data.history, packageId).find((x) => x.id === evalId)?.score ?? 0;
+    const st = packageSummaryStats(data, packageId, allIds);
     f.status.replaceChildren(h('div', { class: 'done-box' },
       h('strong', null, t('eval.doneTitle', { score })),
       h('p', { class: 'small muted', style: 'margin: 0' }, t('eval.doneRate', { kind: t(`eval.rate.${curKind}`), rate: st.rates[curKind].rate })),
@@ -213,22 +262,35 @@ export async function renderEvalRun(main, packageId, kind) {
   }
 
   let ctl = null;
+  let finished = false;
   const mount = () => {
     ctl = mountEval({
-      host: f.host, kind: curKind, step, sentences, unitIndex: 0,
+      host: f.host, kind: curKind, step, sentences, unitIndex: Math.min(savedUnits, groups.length - 1),
       onActivity: () => clock.mark(),
       onPeek: () => ++peekCount,
       onUnit: () => {},
+      onUnitDone: (next, settled) => { saveUnits(next, ctl.session.attempts, recordingsOf(), settled); },
       onState: () => { const pr = ctl?.progress(); if (pr) f.progress(pr.pos, pr.total); },
-      onComplete: (attempts, recs) => { complete(attempts, recs); },
+      onComplete: (attempts, recs) => { finished = true; complete(attempts, recs); },
       onFallbackWrite: () => { ctl?.dispose(); curKind = 'write'; step = virtualStep('write', sentences.map((s) => s.id), 0, groups); mount(); },
     });
   };
+  /** 지금까지의 녹음(시도의 recording_path로 모은다). */
+  const recordingsOf = () => (ctl?.session.attempts || []).filter((a) => a.recording_path).map((a) => ({ fileId: a.recording_path, sentenceIds: a.sentence_ids }));
+  if (savedUnits >= groups.length) { finished = true; main.replaceChildren(f.el); complete([], []); return () => {}; }
+  if (prev) toast(t('eval.resumed', { done: savedUnits, total: groups.length }));
   mount();
   main.replaceChildren(f.el);
   const pr = ctl?.progress();
   if (pr) f.progress(pr.pos, pr.total);
-  return () => ctl?.dispose();
+  return () => {
+    // 결과를 본 채 나가면 그 단위까지 저장한다(다음에 이어 하기는 그다음 단위부터).
+    if (!finished && ctl) {
+      const st = ctl.session.state;
+      if (st.phase === 'result' && !st.practice) saveUnits(st.unit + 1, ctl.session.attempts, recordingsOf());
+    }
+    ctl?.dispose();
+  };
 }
 
 /**

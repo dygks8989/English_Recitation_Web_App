@@ -21,8 +21,10 @@ export const DEVICE_STT_ID = 'device';
  * 잘 발음해도 다른 단어로 잡히는 일이 더 문제라는 사용자 판단으로 7(무관한 단어 0건 유지, 비슷한 단어 ≤ 11%).
  * 0.23.3: 구간 끝에서 원문의 다음 문장을 지어내던 문제(base, 끝에 0.8초 쉼 + 다음 문장까지 원문: 39건 중 1건, WER 3.3%)를
  * 종료 토큰 우선(seq2seq.js)·가장 가까운 위치만(bias.js)으로 막음 → 0건, 73문장 WER tiny 2.1%·base 1.7%.
+ * 0.24.0(보호 장치 적용 후 재측정, tiny / base): 8 → WER 1.8/1.7%, 비슷한 단어 7/4건, 무관한 단어 0/0, 끼워 넣기 3/3건.
+ * 9 → WER 1.6/1.5%, 무관한 단어 tiny 1건 → 무관한 단어 0건을 지키는 가장 큰 값 8(사용자 요청: 인식률 조금 더).
  */
-export const STT_BIAS_WEIGHT = 7;
+export const STT_BIAS_WEIGHT = 8;
 
 /** 인식 엔진 파일(같은 출처). 모델 설치 직후 미리 받아 서비스 워커에 캐시한다(오프라인 대비). */
 export const STT_ENGINE_FILES = ['src/audio/stt/sttWorker.js', 'src/audio/stt/engine/seq2seq.js', 'src/audio/stt/engine/tokenizer.js',

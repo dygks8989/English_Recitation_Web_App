@@ -16,6 +16,18 @@ test('평가 기록: eval_id로 묶고 최근 순, 점수 = 문장 점수 평균
   assert.deepEqual(s.map((x) => [x.id, x.kind, x.score, x.sentenceIds.length, x.seconds]), [['e2', 'speak', 70, 1, 10], ['e1', 'write', 76, 2, 20]]);
 });
 
+test('평가 기록: 단위별 중간 저장 — 저장된 단위가 전체보다 적으면 미완료(이어 하기)', () => {
+  const m = { eval_units: 3, eval_scope_id: 'c1', eval_unit: 'small' };
+  const rs = [
+    rec({ package_id: 'p', eval_id: 'e1', eval_kind: 'speak', ended_at: '2026-01-01', target_ids: ['a'], score: 80, result_json: m }),
+    rec({ package_id: 'p', eval_id: 'e1', eval_kind: 'speak', ended_at: '2026-01-02', target_ids: ['b'], score: 60, result_json: m }),
+    rec({ package_id: 'p', eval_id: 'e0', eval_kind: 'write', ended_at: '2025-12-01', target_ids: ['a'], score: 50 }), // 이전 형식(전체 단위 수 없음) = 완료
+  ];
+  const [e1, e0] = evalSessions(rs, 'p');
+  assert.deepEqual([e1.unfinished, e1.unitsDone, e1.units, e1.scopeId, e1.unit, e1.score], [true, 2, 3, 'c1', 'small', 70]);
+  assert.deepEqual([e0.unfinished, e0.units, e0.scopeId, e0.unit], [false, 1, 'all', 'sentence']);
+});
+
 test('패키지 암송율: 문장별 최근 평가 점수 평균(평가 안 한 문장 0), 쓰기·말하기 따로', () => {
   const rs = [
     rec({ package_id: 'p', eval_id: 'e1', eval_kind: 'write', ended_at: '2026-01-01', target_ids: ['a', 'b'], score: 50 }),

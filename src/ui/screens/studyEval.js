@@ -104,8 +104,11 @@ const mmss = (ms) => { const s = Math.floor(ms / 1000); return `${Math.floor(s /
  * @param {{ host: HTMLElement, kind: 'write'|'speak'|'blank', step: any, sentences: { id: string, text: string }[], unitIndex: number,
  *           blanks?: { quizId: string, blanks: any[], tokens: any[], answers: string[] }[],
  *           onActivity: () => void, onPeek: () => number, onUnit: (unit: number) => void,
+ *           onUnitDone?: (nextUnit: number, settled: Promise<any>) => void,
  *           onComplete: (attempts: any[], recordings: { fileId: string, sentenceIds: string[] }[]) => void,
  *           onFallbackWrite: () => void, onState: () => void }} p
+ *   onUnitDone: 단위를 마치고 다음 단위로 갔을 때(마지막 단위는 onComplete). settled = 그 단위의 발음 평가가 끝나면(최대 35초) 풀리는 약속
+ *   — 단위별로 바로 저장하는 패키지 평가(중간 저장·이어 하기)가 쓴다.
  * @returns {{ session: EvalSession, progress: () => { pos: number, total: number }, dispose: () => void }}
  */
 export function mountEval(p) {
@@ -362,6 +365,10 @@ export function mountEval(p) {
     pronView = null;
     const done = skip === true ? session.skip() : session.next();
     p.onUnit(session.state.unit);
+    if (!done && p.onUnitDone) {
+      const settled = pronPending.length ? Promise.race([Promise.allSettled([...pronPending]), new Promise((r) => setTimeout(r, 35000))]) : Promise.resolve();
+      p.onUnitDone(session.state.unit, settled);
+    }
     if (done) {
       // 진행 중인 발음 평가 결과가 시도와 함께 저장되도록 기다린다(최대 35초).
       if (pronPending.length) await Promise.race([Promise.allSettled(pronPending), new Promise((r) => setTimeout(r, 35000))]);

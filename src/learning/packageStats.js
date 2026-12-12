@@ -18,7 +18,8 @@ export const EVAL_METHOD = Object.freeze({ write: 'write_recite', speak: 'range_
  * 패키지 평가 기록(최근 순).
  * @param {any[]} records 학습 이력
  * @param {string} packageId
- * @returns {{ id: string, kind: 'write'|'speak', at: string, scope: string, sentenceIds: string[], score: number, seconds: number, records: any[] }[]}
+ * @returns {{ id: string, kind: 'write'|'speak', at: string, scope: string, sentenceIds: string[], score: number, seconds: number, records: any[],
+ *   units: number, unitsDone: number, unfinished: boolean, scopeId: string, unit: string }[]}
  */
 export function evalSessions(records, packageId) {
   const by = new Map();
@@ -29,7 +30,12 @@ export function evalSessions(records, packageId) {
   }
   return [...by.entries()].map(([id, rs]) => {
     const scores = rs.map((r) => r.score ?? 0);
+    // 중간 저장(단위별 저장) 평가: result_json.eval_units = 전체 단위 수. 저장된 단위(레코드)가 그보다 적으면 미완료(이어 하기 가능).
+    const meta = rs[0].result_json || {};
+    const total = Number(meta.eval_units) || 0;
     return {
+      units: total || rs.length, unitsDone: rs.length, unfinished: total > rs.length,
+      scopeId: meta.eval_scope_id || 'all', unit: meta.eval_unit || 'sentence',
       id, kind: rs[0].eval_kind, at: rs.reduce((m, r) => (r.ended_at > m ? r.ended_at : m), rs[0].ended_at), scope: rs[0].result_json?.scope || '',
       sentenceIds: rs.flatMap((r) => r.target_ids), score: Math.round(scores.reduce((a, b) => a + b, 0) / (scores.length || 1)),
       seconds: rs.reduce((a, r) => a + (r.active_seconds || 0), 0), records: rs,
