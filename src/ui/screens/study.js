@@ -163,6 +163,7 @@ export async function renderStudy(main, contentId, from) {
   const progressText = h('span');
   const stepStrip = h('ol', { class: 'step-strip', 'aria-label': t('study.steps') });
   const textBox = h('section', { class: 'study-text', 'aria-label': t('study.text') });
+  const guideBox = h('p', { class: 'step-guide' });
   const statusBox = h('section', { class: 'study-status', 'aria-live': 'polite' });
   const extras = h('div', { class: 'study-extras' });
   const playIcon = h('span');
@@ -194,8 +195,8 @@ export async function renderStudy(main, contentId, from) {
     stepStartedAt = now();
     clock.reset();
     const s = steps[i];
-    recordOn = !!s.settings.record && recorder.supported;
     const type = getStepType(s.step_type);
+    recordOn = type.fields.includes('record') && !!s.settings.record && recorder.supported;
     const ev = evalKind(s);
     if (ev && stepSentences(s).length) {
       runner.load({ ...s, step_type: 'see_listen' }, [], 0);
@@ -280,6 +281,66 @@ export async function renderStudy(main, contentId, from) {
   }
 
   let peekSentence = -1;
+  /**
+   * 단계 안내 문장: 이 단계에서 무엇을 하는지(몇 번 듣고, 언제 따라 말하는지)를 시작 전에 알린다.
+   * @param {any} s 단계
+   * @param {any} type 단계 유형
+   * @param {number} count 대상 문장 수
+   */
+  function stepGuide(s, type, count) {
+    const st = s.settings;
+    const n = Math.max(1, st.unitRepeat || 1);
+    const scope = t(st.unit === 'bundle' && count > 1 ? 'study.guide.scopeBundle' : 'study.guide.scopeSentence');
+    const times = n > 1 ? t('study.guide.times', { n }) : t('study.guide.once');
+    let text;
+    if (type.wait) {
+      text = t('study.guide.follow', { scope, first: st.listenFirst ? t('study.guide.first') : '', times })
+        + (st.showText ? '' : ' ' + t('study.guide.noText'))
+        + (st.showText && st.hideLast && n > 1 ? ' ' + t('study.guide.lastHidden') : '')
+        + ' ' + t(type.autoAdvance ? 'study.guide.auto' : 'study.guide.manual');
+    } else {
+      text = t(st.showText ? 'study.guide.listen' : 'study.guide.listenHidden', { scope, times })
+        + (st.showText && st.hideLast && n > 1 ? ' ' + t('study.guide.lastHidden') : '');
+    }
+    if (st.repeat === 0) text += ' ' + t('study.guide.repeatInf');
+    else if (st.repeat > 1) text += ' ' + t('study.guide.repeat', { n: st.repeat });
+    return text;
+  }
+
+  /**
+   * 평가형 단계 안내: 무엇을 하고 어떻게 판정하는지.
+   * @param {any} s 단계
+   * @param {'write'|'speak'|'blank'} kind
+   * @param {number} count
+   */
+  function evalGuide(s, kind, count) {
+    const st = s.settings;
+    const scope = t(st.unit === 'bundle' && count > 1 ? 'study.guide.scopeBundle' : 'study.guide.scopeSentence');
+    let text = t(`study.guide.eval.${kind}`, { scope });
+    if (kind !== 'blank' && st.hints?.autoPlay) text += ' ' + t('study.guide.autoPlay');
+    text += ' ' + t('study.guide.pass', { rate: st.passRate });
+    if (st.allowSkip) text += ' ' + t('study.guide.skip');
+    return text;
+  }
+
+  /**
+   * 지금 회차 안내: 먼저 듣기 / 따라 말하기 k/n / 듣기 k/n.
+   * @returns {{ playing: string, label: string }}
+   */
+  function passInfo(type, st) {
+    const passes = runner.passList || [];
+    const cur = passes[st.pass];
+    if (type.wait) {
+      const total = passes.filter(Boolean).length;
+      const k = passes.slice(0, st.pass + 1).filter(Boolean).length;
+      if (!cur) return { playing: t('study.now.listenFirst'), label: '' };
+      const label = total > 1 ? t('study.now.followNo', { k, n: total }) : '';
+      return { playing: t('study.now.listenThenFollow') + (label ? ` · ${label}` : ''), label };
+    }
+    const label = passes.length > 1 ? t('study.now.listenNo', { k: st.pass + 1, n: passes.length }) : '';
+    return { playing: t('study.listening') + (label ? ` · ${label}` : ''), label };
+  }
+
   /** 묶음 단위에서 읽는 문장이 바뀌면 그 문장이 화면(아래 조작 막대 위)에 들어오게 스크롤한다. */
   let followAt = -1;
   function followReading(i) {
@@ -308,6 +369,8 @@ export async function renderStudy(main, contentId, from) {
     evalHost.hidden = !evalCtl || evalDone;
     textBox.hidden = evalMode;
     if (evalMode) {
+      guideBox.hidden = evalDone;
+      guideBox.textContent = evalGuide(s, evalKind(s), sents.length);
       // 평가형 단계: 진행 표시만 여기서, 본문은 evalHost(studyEval.js)가 그린다.
       const pr = evalCtl ? evalCtl.progress() : { pos: sents.length, total: sents.length };
       const es = evalCtl?.session.state;
@@ -373,20 +436,25 @@ export async function renderStudy(main, contentId, from) {
           peekCount ? h('span', { class: 'small muted' }, t('study.peekCount', { count: peekCount })) : null));
     }
 
-    // 상태(재생·대기·완료)
+    // 단계 안내(무엇을 할지 미리): 원문 카드 위 한 줄
+    guideBox.hidden = !runnable;
+    guideBox.textContent = runnable ? stepGuide(s, type, sents.length) : '';
+
+    // 상태(재생·대기·완료) — 지금 무엇을 하는지 회차와 함께 알린다
+    const pl = passInfo(type, st);
     if (!runnable) statusBox.replaceChildren();
     else if (st.phase === 'waiting') {
       statusBox.replaceChildren(h('div', { class: 'wait' },
         h('div', { class: 'count' }, (st.remainingMs / 1000).toFixed(1), h('span', null, t('study.sec'))),
         h('div', { class: 'wait-text' },
           h('strong', null, t(show ? 'study.readNow' : 'study.speakNow')),
-          h('span', { class: 'small muted' }, t('study.waitFormula', { voice: (st.voiceMs / 1000).toFixed(1), factor: s.settings.waitFactor.toFixed(1) }))),
+          pl.label ? h('span', { class: 'small muted' }, pl.label) : null),
         st.recording ? h('span', { class: 'rec' }, t('study.recording')) : null));
     } else if (st.phase === 'done') {
       statusBox.replaceChildren(doneBox(last));
     } else {
-      const msg = { playing: 'study.listening', ready: 'study.ready', paused: 'study.paused', idle: 'study.idle' }[st.phase];
-      statusBox.replaceChildren(h('p', { class: 'muted', style: 'margin: 0; text-align: center' }, t(msg)));
+      const msg = st.phase === 'playing' ? pl.playing : t({ ready: 'study.ready', paused: 'study.paused', idle: 'study.idle' }[st.phase]);
+      statusBox.replaceChildren(h('p', { class: 'study-now-msg' }, msg));
     }
 
     // 녹음 옵션·다시 듣기
@@ -429,7 +497,7 @@ export async function renderStudy(main, contentId, from) {
         titleEl),
       h('div', { class: 'progress' }, h('div', { class: 'track' }, progressFill), progressText)),
     stepStrip,
-    h('main', { class: 'study-main' }, textBox, evalHost, statusBox, extras),
+    h('main', { class: 'study-main' }, guideBox, textBox, evalHost, statusBox, extras),
     h('div', { class: 'study-foot' }, controls, h('div', { class: 'study-stepnav' }, prevStepBtn, nextStepBtn))));
   goStep(stepIndex, startUnit, true);
 

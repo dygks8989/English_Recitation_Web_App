@@ -220,7 +220,7 @@ export function autoSteps(big, opt) {
   return [
     mk('listen_only', all, opt.label('auto.step.listenAll'), { unit: 'bundle', showText: false }),
     ...perGroup((ids, n) => [
-      mk('see_repeat', ids, L('follow', n), { unit: 'sentence', listenFirst: true, unitRepeat: 2, hideLast: true, translate: true }),
+      mk('see_repeat', ids, L('follow', n), { unit: 'sentence', listenFirst: true, unitRepeat: 2, translate: true }),
       mk('see_listen', ids, L('listen', n), listenTwice),
     ]),
     ...(multi ? [mk('see_listen', all, opt.label('auto.step.listenAllTwice'), listenTwice)] : []),

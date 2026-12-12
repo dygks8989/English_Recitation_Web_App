@@ -94,7 +94,7 @@ test('CNT-020 ②: 단계 = 4 + 6 × 작은 묶음 수, 유형·대상·조건 �
   assert.deepEqual(steps[5].sentence_ids, all);
   // ② 문장별 듣기·해석 → 따라 읽기 2회(2회차 숨김)
   const f = steps[1].settings;
-  assert.deepEqual([f.unit, f.listenFirst, f.unitRepeat, f.hideLast, f.translate, f.rate], ['sentence', true, 2, true, true, 0.9]);
+  assert.deepEqual([f.unit, f.listenFirst, f.unitRepeat, f.hideLast, f.translate, f.rate], ['sentence', true, 2, false, true, 0.9]);
   // ③ 묶음 보며 듣기 → 숨기고 듣기
   assert.deepEqual([steps[2].settings.unit, steps[2].settings.unitRepeat, steps[2].settings.hideLast], ['bundle', 2, true]);
   // 쓰기·말하기: 원문 숨김, 자동 1회 재생, 80%, 넘어가기 허용

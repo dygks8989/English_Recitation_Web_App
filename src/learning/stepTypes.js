@@ -44,7 +44,8 @@ export const SETTING_FIELDS = Object.freeze(['repeat', 'rate', 'gapMs', 'unit', 
   'unitRepeat', 'hideLast', 'translate', 'listenFirst', 'allowSkip']);
 
 const LISTEN = ['repeat', 'rate', 'gapMs', 'unit', 'showText', 'unitRepeat', 'hideLast', 'translate'];
-const FOLLOW = ['repeat', 'rate', 'gapMs', 'unit', 'showText', 'waitFactor', 'record', 'unitRepeat', 'hideLast', 'translate', 'listenFirst'];
+// 녹음은 암송(말하기 평가) 유형에만 둔다. 그냥 따라 읽는 단계에는 녹음이 없다.
+const FOLLOW = ['repeat', 'rate', 'gapMs', 'unit', 'showText', 'waitFactor', 'unitRepeat', 'hideLast', 'translate', 'listenFirst'];
 const SPEAK = ['repeat', 'rate', 'unit', 'passRate', 'showText', 'record', 'hints', 'allowSkip'];
 
 /**

@@ -2564,9 +2564,13 @@ try {
     await page.locator('.study-text .s-tr .s-tr-text', { hasText: '[번역] Line 1 of this part' }).waitFor({ timeout: 8000 });
     await page.screenshot({ path: `${OUT}/80-auto-follow.png` });
     if ((await page.locator('.study-text .s').count()) !== 1) fail('LRN-001: 문장별 단위는 지금 문장 하나만 보여야 함');
-    await page.getByText('이번에는 원문 없이 들어요').waitFor({ timeout: 8000 });
-    if (await page.locator('.study-text').getByText('Line 1 of this part').count()) fail('CNT-009: 숨김 회차에 원문 노출');
-    await page.screenshot({ path: `${OUT}/81-auto-hidden.png` });
+    // 단계 안내(무엇을 할지 미리)와 회차 안내, 따라 말하기에는 녹음 없음
+    await page.locator('.step-guide', { hasText: '먼저 한 번 듣고' }).waitFor();
+    if (await page.getByText('따라 읽은 음성 녹음').count()) fail('따라 말하기 단계에 녹음 토글이 있으면 안 됨');
+    await page.getByText('따라 말하기 2/2번째').first().waitFor({ timeout: 10000 });
+    if ((await page.locator('.study-text .s').count()) !== 1 || !(await page.locator('.study-text .s').textContent()).startsWith('Line 1 of')) fail('CNT-020: 따라 말하기 2회차도 원문을 보여야 함');
+    await page.screenshot({ path: `${OUT}/81-auto-follow2.png` });
+    await page.waitForFunction(() => window.__spoken.filter((x) => x.startsWith('Line 1 of')).length >= 3, null, { timeout: 8000 }).catch(() => {});
     const first = await page.evaluate(() => window.__spoken.filter((x) => x.startsWith('Line 1 of')).length);
     if (first !== 3) fail('CNT-009: 먼저 듣기 + 따라 읽기 2회 = 3회 재생이어야 함: ' + first);
     // 3단계: 묶음 보며 듣기 — 모든 문장을 작은 글씨로, 읽는 문장은 파란 글자로 따라간다
@@ -2579,6 +2583,9 @@ try {
     });
     if (bund.n < 2 || bund.size !== '18px' || bund.nowColor === bund.otherColor) fail('LRN-001: 묶음 표시 ' + JSON.stringify(bund));
     await page.screenshot({ path: `${OUT}/81b-auto-bundle.png` });
+    await page.getByText('이번에는 원문 없이 들어요').waitFor({ timeout: 10000 });
+    if (await page.locator('.study-text').getByText('Line 1 of this part').count()) fail('CNT-009: 숨김 회차에 원문 노출');
+    await page.screenshot({ path: `${OUT}/81c-auto-hidden.png` });
     await page.evaluate(() => { window.__ttsDelay = 30; window.__spoken = []; });
     // 7단계: 묶음 1 문장 듣고 쓰기 — 자동 1회 재생, 미달이면 넘어가기
     await page.goto(base + `#/study/${autoC[0].id}/7`);
