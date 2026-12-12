@@ -158,9 +158,28 @@ test('ITF-006: 원문 참고 인식 — 원문을 잇는 토큰만 가산점, �
   const r2 = createReferenceBias(idx, { text: 'four score and seven, and four score', weight: 4 });
   for (const p of ['▁four', '▁score', '▁and', '▁seven', '▁and', '▁four', '▁score']) r2.push(id(p));
   assert.equal(r2.boosted().size, 0, '두 번째 구절 뒤 = 원문 끝(첫 구절 뒤의 and로 돌아가지 않음)');
+  // 같은 단어가 앞으로 여러 번 있으면 가장 가까운 곳만 잇는다(뒤쪽 문장으로 건너뛰지 않음)
+  const r3 = createReferenceBias(idx, { text: 'and seven. and years', weight: 4 });
+  r3.push(id('▁and'));
+  assert.ok(r3.boosted().has(id('▁seven')) && !r3.boosted().has(id('▁years')));
   // 앞 구간의 결과(prefix) 뒤에서 이어 간다
   const c = createReferenceBias(idx, { text: 'four score and seven years ago', prefix: 'Four score and', weight: 4 });
   assert.ok(c.boosted().has(id('▁seven')) && !c.boosted().has(id('▁four')));
+});
+
+test('ITF-006: 원문 참고 인식 — 가산점이 있어도 모델이 끝(종료 토큰)을 가장 높게 보면 멈춘다', async () => {
+  const { greedyDecode } = await import('../src/audio/stt/engine/seq2seq.js');
+  class Tensor { constructor(type, data, dims) { Object.assign(this, { type, data, dims }); } }
+  // 토큰 0 = 종료, 1 = 원문 단어. 첫 단계는 1이 최고, 다음 단계는 종료가 1보다 3 높다(가산점 7이면 뒤집힐 차이).
+  let step = 0;
+  const steps = [[0, 5, 0], [3, 0, -9]];
+  const sessions = {
+    encoder: { run: async () => ({ last_hidden_state: new Tensor('float32', new Float32Array(1), [1, 1, 1]) }) },
+    decoder: { inputNames: ['input_ids', 'encoder_hidden_states'], run: async () => ({ logits: new Tensor('float32', Float32Array.from(steps[Math.min(step++, 1)]), [1, 1, 3]) }) },
+  };
+  const bias = { weight: 7, push() {}, boosted: () => new Set([1]) };
+  const out = await greedyDecode({ Tensor }, sessions, { encoderInput: 'x', input: new Float32Array(1), dims: [1, 1], start: [9], eos: 0, maxTokens: 10, bias });
+  assert.deepEqual(out, [1], '음성이 끝났으면 원문의 다음 단어를 지어내지 않음');
 });
 
 test('ITF-006: 원문 참고 인식 — 공급자가 구간마다 원문·앞 구간 결과를 워커에 넘긴다', async () => {
