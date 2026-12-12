@@ -26,6 +26,39 @@ export const DEVICE_STT_ID = 'device';
  */
 export const STT_BIAS_WEIGHT = 8;
 
+/** 구간 이음에서 겹침으로 볼 최소 연속 단어 수(3이면 "we can not dedicate / we can not consecrate" 같은 실제 반복을 자른다). */
+export const SEGMENT_OVERLAP_MIN = 4;
+/** 겹침을 찾는 범위: 앞 결과의 끝·다음 구간의 앞 단어 수. */
+const SEGMENT_OVERLAP_WINDOW = 30;
+
+/**
+ * 구간 인식 결과를 잇는다. 구간 끝의 쉼에서 모델이 녹음에 없는 말을 지어내고(원문 참고 시 원문의 다음 부분),
+ * 다음 구간이 실제 음성을 다시 인식하면 같은 구절이 두 번 들어간다. 앞 결과의 끝 범위와 다음 구간의 앞 범위에
+ * 같은 단어가 SEGMENT_OVERLAP_MIN개 이상 이어지면 앞 결과를 그 구절 시작에서 자르고 다음 구간을 그대로 붙인다
+ * (여러 곳이면 가장 긴 것, 같으면 앞 결과에서 가장 앞).
+ * @param {string} prev 지금까지 이은 글
+ * @param {string} next 다음 구간 결과
+ * @returns {string}
+ */
+export function joinSegments(prev, next) {
+  const a = prev.trim() ? prev.trim().split(/\s+/) : [];
+  const b = next.trim() ? next.trim().split(/\s+/) : [];
+  if (!a.length) return b.join(' ');
+  if (!b.length) return a.join(' ');
+  const key = (w) => w.toLowerCase().replace(/[‘’ʼ]/g, "'").replace(/[^a-z0-9']/g, '');
+  const ka = a.map(key);
+  const kb = b.map(key);
+  let best = null;
+  for (let i = Math.max(0, a.length - SEGMENT_OVERLAP_WINDOW); i < a.length; i++) {
+    for (let j = 0; j < Math.min(b.length, SEGMENT_OVERLAP_WINDOW); j++) {
+      let k = 0;
+      while (i + k < a.length && j + k < b.length && ka[i + k] && ka[i + k] === kb[j + k]) k++;
+      if (k >= SEGMENT_OVERLAP_MIN && (!best || k > best.k)) best = { i, k };
+    }
+  }
+  return [...(best ? a.slice(0, best.i) : a), ...b].join(' ');
+}
+
 /** 인식 엔진 파일(같은 출처). 모델 설치 직후 미리 받아 서비스 워커에 캐시한다(오프라인 대비). */
 export const STT_ENGINE_FILES = ['src/audio/stt/sttWorker.js', 'src/audio/stt/engine/seq2seq.js', 'src/audio/stt/engine/tokenizer.js',
   'src/audio/stt/engine/whisperMel.js', 'src/audio/stt/engine/bias.js', 'vendor/onnxruntime-web/ort.wasm.min.mjs', 'vendor/onnxruntime-web/ort-wasm-simd-threaded.mjs',
@@ -178,16 +211,15 @@ export function createDeviceSTT(deps = {}) {
           const segs = speechSegments(pcm);
           if (!segs.length) return { text: '', confidence: null, note: `device: no speech (${(pcm.length / STT_RATE).toFixed(1)}s)` };
           await ensureModel(model.id);
-          const texts = [];
+          let text = '';
           let ms = 0;
           for (const seg of segs) {
-            const bias = opt.reference ? { text: opt.reference, prefix: texts.join(' '), weight: STT_BIAS_WEIGHT } : undefined;
+            const bias = opt.reference ? { text: opt.reference, prefix: text, weight: STT_BIAS_WEIGHT } : undefined;
             const r = await call({ type: 'recognize', pcm: seg, bias });
             ms += r.ms;
-            if (r.text.trim()) texts.push(r.text.trim());
+            if (r.text.trim()) text = joinSegments(text, r.text);
           }
           stats.count++; stats.lastMs = ms;
-          const text = texts.join(' ');
           return { text, confidence: null, note: text ? '' : `device: empty (${segs.length} seg)` };
         })()]);
       } catch (err) {

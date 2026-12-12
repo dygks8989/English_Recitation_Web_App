@@ -182,6 +182,18 @@ test('ITF-006: 원문 참고 인식 — 가산점이 있어도 모델이 끝(종
   assert.deepEqual(out, [1], '음성이 끝났으면 원문의 다음 단어를 지어내지 않음');
 });
 
+test('ITF-006: 구간 이음 — 구간 끝에서 지어낸 말이 다음 구간과 겹치면 잘라 낸다(실기기 보고 사례)', async () => {
+  const { joinSegments } = await import('../src/audio/stt/device.js');
+  assert.equal(joinSegments('works for the good of those who have been called a God forept.', 'Who love him? Who have been called according to his purpose.'),
+    'works for the good of those Who love him? Who have been called according to his purpose.');
+  assert.equal(joinSegments('are the children of God the Spirit you received does not make you slaves so that you receive the Spirit that we are God\'s children',
+    'the Spirit you received does not make you slaves So that you live in fear again'),
+  'are the children of God the Spirit you received does not make you slaves So that you live in fear again');
+  assert.equal(joinSegments('we can not dedicate', 'we can not consecrate'), 'we can not dedicate we can not consecrate', '3단어 반복은 실제 반복으로 둔다');
+  assert.equal(joinSegments('', 'four score'), 'four score');
+  assert.equal(joinSegments('four score', ''), 'four score');
+});
+
 test('ITF-006: 원문 참고 인식 — 공급자가 구간마다 원문·앞 구간 결과를 워커에 넘긴다', async () => {
   const sent = [];
   const createWorker = () => {
