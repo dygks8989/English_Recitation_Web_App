@@ -152,6 +152,12 @@ test('ITF-006: 원문 참고 인식 — 원문을 잇는 토큰만 가산점, �
   assert.equal(b.boosted().size, 0, '원문에서 벗어나면 가산점 없음');
   b.push(id('▁ago'));
   assert.equal(b.boosted().size, 0, '원문 끝');
+  b.push(id('▁four'));
+  assert.equal(b.boosted().size, 0, '다 읽은 뒤 첫 단어가 다시 나와도 앞으로 되돌아가 반복시키지 않음');
+  // 원문에 같은 구절이 두 번 있으면 지나온 쪽으로는 돌아가지 않는다
+  const r2 = createReferenceBias(idx, { text: 'four score and seven, and four score', weight: 4 });
+  for (const p of ['▁four', '▁score', '▁and', '▁seven', '▁and', '▁four', '▁score']) r2.push(id(p));
+  assert.equal(r2.boosted().size, 0, '두 번째 구절 뒤 = 원문 끝(첫 구절 뒤의 and로 돌아가지 않음)');
   // 앞 구간의 결과(prefix) 뒤에서 이어 간다
   const c = createReferenceBias(idx, { text: 'four score and seven years ago', prefix: 'Four score and', weight: 4 });
   assert.ok(c.boosted().has(id('▁seven')) && !c.boosted().has(id('▁four')));

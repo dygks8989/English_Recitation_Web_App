@@ -9,6 +9,8 @@
  * 2. 지금까지 인식한 글의 끝 두 단어(쓰는 중인 단어 포함)가 원문 어디에 있는지 찾는다(없으면 한 단어, 그래도 없으면 가산점 없음).
  *    아직 아무것도 없으면 원문 맨 앞(이전 구간의 결과가 있으면 그 뒤)에서 시작한다.
  * 3. 찾은 위치마다 원문의 남은 부분이 그 토큰 조각으로 시작하면 가산점을 준다.
+ * 4. 원문에서는 앞으로만 간다: 지금까지 맞춘 위치(cursor)보다 앞의 위치는 버린다. 원문을 다 읽은 뒤 첫 단어를 다시
+ *    말한 것처럼 인식되거나 원문에 같은 구절이 두 번 있을 때, 가산점이 앞으로 되돌아가 같은 문장을 반복시키지 않게 한다.
  */
 
 /** 토큰 조각 → 비교형. 바이트 폴백(<0xNN>)·특수 토큰(<s> 등)은 빈 문자열. @param {string} piece */
@@ -52,6 +54,8 @@ export function createReferenceBias(index, opt) {
   const ref = normText(opt.text).replace(/ ?$/, ' ');
   const prefix = normText(opt.prefix || '').trimEnd();
   let hyp = '';
+  /** 원문에서 지금까지 맞춘 위치. 이보다 앞의 위치로는 돌아가지 않는다. */
+  let cursor = 0;
 
   /** 원문에서 지금 이어 쓸 위치(남은 원문의 시작 인덱스)들. */
   function positions() {
@@ -62,15 +66,21 @@ export function createReferenceBias(index, opt) {
     for (let i = all.length - 1; i >= 0 && starts.length < 2; i--) if (all[i] === ' ') starts.push(i);
     for (const s of starts.map((i) => all.slice(i))) {
       const out = [];
-      for (let at = ref.indexOf(s); at >= 0; at = ref.indexOf(s, at + 1)) out.push(at + s.length);
+      for (let at = ref.indexOf(s); at >= 0; at = ref.indexOf(s, at + 1)) if (at + s.length >= cursor) out.push(at + s.length);
       if (out.length) return out;
     }
     return [];
   }
 
+  if (prefix.trim()) { const at = positions(); if (at.length) cursor = Math.min(...at); }
+
   return {
     weight: opt.weight,
-    push(id) { hyp += index.norm[id] || ''; },
+    push(id) {
+      hyp += index.norm[id] || '';
+      const at = positions();
+      if (at.length) cursor = Math.min(...at);
+    },
     boosted() {
       const set = new Set();
       for (const k of positions()) {

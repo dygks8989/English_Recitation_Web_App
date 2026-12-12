@@ -38,8 +38,10 @@ function fakeEnv() {
     start() { this.starts++; }
     stop() { setTimeout(() => this.onend?.(), 0); }
     abort() { this.aborted = true; }
-    emit(text, confidence = 0.8) {
-      this.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: text, confidence }], { isFinal: true })] });
+    emit(text, confidence = 0.8, index = 0) {
+      const results = [];
+      results[index] = Object.assign([{ transcript: text, confidence }], { isFinal: true });
+      this.onresult?.({ resultIndex: index, results });
     }
   };
   return env;
@@ -60,6 +62,24 @@ test('ITF-006/008: 내장 인식 — 확정 결과 연결, 신뢰도, 브라우�
   const res = await ses.stop();
   assert.equal(res.text, 'four score and seven years ago');
   assert.equal(res.confidence, 0.8);
+});
+
+test('ITF-006: 내장 인식 — Android 누적·재전송 확정 결과는 한 번만 잇는다', async () => {
+  const { mergeFinals } = await import('../src/audio/stt/webspeech.js');
+  const m = (...a) => mergeFinals(a.map((text) => ({ text }))).map((f) => f.text).join(' ');
+  assert.equal(m('four score', 'Four score and seven years ago.'), 'Four score and seven years ago.', '누적 결과는 대체');
+  assert.equal(m('four score and', 'seven years ago', 'four score and seven years ago'), 'four score and seven years ago');
+  assert.equal(m('four score and', 'seven years ago', 'seven years ago'), 'four score and seven years ago', '같은 결과 재전송은 버림');
+  assert.equal(m('a new nation', 'conceived in liberty'), 'a new nation conceived in liberty');
+  const env = fakeEnv();
+  const ses = createWebSpeechSTT(env).listen({ locale: 'en-US' });
+  const r = env.last;
+  r.emit('four score', 0.9, 0);
+  r.emit('four score and seven', 0.9, 0); // 같은 위치 다시 보냄 → 덮어씀
+  r.emit('four score and seven years ago', 0.9, 1); // 다음 위치에 누적 문장
+  r.onend();
+  r.emit('four score and seven years ago', 0.9, 0); // 재시작 뒤 같은 문장
+  assert.equal((await ses.stop()).text, 'four score and seven years ago');
 });
 
 test('ITF-008/ERR-007: 인식 오류 구분', async () => {
