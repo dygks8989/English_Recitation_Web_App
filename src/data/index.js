@@ -15,7 +15,7 @@ export {
   createBackup, inspectBackup, restoreBackup, checkBackupFile, cleanupBackupTemp, backupOverdueDays, backupFileName,
   BACKUP_REMIND_DAYS, BACKUP_STORES, APP_VERSION, isSecretSetting,
 } from './backup.js';
-export { ZIP_LIMITS, checkZipEntries, safeEntryName, ZipWriter, openZipBlob, ZipError as ArchiveError, sha256Hex as bytesSha256 } from './zip.js';
+export { ZIP_LIMITS, APP_FILE_TYPE, hasAppExtension, checkZipEntries, safeEntryName, ZipWriter, openZipBlob, ZipError as ArchiveError, sha256Hex as bytesSha256 } from './zip.js';
 export { log, logCount, exportLogs, trimLogs, LOG_MAX, LOG_LEVELS, sanitizeMeta, scrubText, makeLogEntry, trimUpTo, registerRedaction } from './log.js';
 export { addApiUsage, getApiUsage, listApiUsage, usageLevel, checkQuota, yearMonth, nextMonthStart, USAGE_WARN } from './apiUsage.js';
 export { purgeRetiredSecrets, isRetiredSecret } from './secrets.js';

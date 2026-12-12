@@ -17,6 +17,15 @@ export function download(file) {
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
+/**
+ * 앱 파일(.rbak·.rpkg)을 고르는 파일 입력의 accept 값.
+ * Android Chrome은 모르는 확장자(.rbak)만 적으면 파일을 흐리게 보여 고를 수 없으므로 거르지 않고, 고른 뒤 검증한다.
+ * @param {string} ext 'rbak' | 'rpkg'
+ */
+export function appFileAccept(ext, ua = globalThis.navigator?.userAgent || '') {
+  return /Android/i.test(ua) ? '' : `.${ext},.zip`;
+}
+
 /** 확장자 → 저장 위치 선택 대화상자의 형식 목록. */
 const PICK_TYPES = {
   rbak: { 'application/zip': ['.rbak'] },

@@ -9,7 +9,7 @@ const {
 } = require('docx');
 
 const SRC = __dirname;
-const OUT = path.join(SRC, '..', 'SRS_영어발음암송학습웹앱_v1.32.docx');
+const OUT = path.join(SRC, '..', 'SRS_영어발음암송학습웹앱_v1.33.docx');
 const FONT = '맑은 고딕';
 const DOC_TITLE = '영어 발음·암송 학습 웹 애플리케이션';
 
@@ -120,7 +120,7 @@ const LANDSCAPE_W = 16838 - 2 * 1134; // 14570
 
 function headerFooter() {
   return {
-    headers: { default: new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [run(`${DOC_TITLE} 소프트웨어 요구사항 명세서(SRS) v1.32`, { size: 16, color: '7F7F7F' })] })] }) },
+    headers: { default: new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [run(`${DOC_TITLE} 소프트웨어 요구사항 명세서(SRS) v1.33`, { size: 16, color: '7F7F7F' })] })] }) },
     footers: { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ children: ['- ', PageNumber.CURRENT, ' -'], font: FONT, size: 18 })] })] }) },
   };
 }
@@ -132,7 +132,7 @@ front.push(para(DOC_TITLE, { size: 40, bold: true, align: AlignmentType.CENTER, 
 front.push(para('소프트웨어 요구사항 명세서', { size: 48, bold: true, align: AlignmentType.CENTER, after: 120 }));
 front.push(para('(Software Requirements Specification, SRS)', { size: 24, align: AlignmentType.CENTER, after: 1600 }));
 front.push(table(['항목', '내용'], [
-  ['문서 버전', '1.32'],
+  ['문서 버전', '1.33'],
   ['작성일', '2026-12-07'],
   ['상위 문서', '시스템 요구사항 명세서(SSRS) v1.1'],
   ['문서 목적', 'SSRS 요구사항의 소프트웨어 수준 구체화, 정량적 합격 기준 정의 및 시험평가 기준 수립'],
@@ -166,6 +166,7 @@ front.push(table(['버전', '일자', '변경 내용', '작성'], [
   ['1.29', '2026-12-11', '사전 대소문자 구분(DIC-002 ③), 페이지 모드 고정 종이 틀·1단계 장·절만 새 쪽·단어 끌기 중 쪽 유지(VWR-001)', '개발팀'],
   ['1.30', '2026-12-11', '스크롤 모드 1단계 장·절 단위 넘김(VWR-001)', '개발팀'],
   ['1.31', '2026-12-11', '암송 콘텐츠 자동 생성(SRS-CNT-020) 추가. 단계 조건에 단위 반복·마지막 회차 원문 숨김·해석 보기(버튼으로 켤 때만 표시)·먼저 듣기·자동 1회 재생·미달 시 넘어가기 추가(CNT-009, LRN-007), 콘텐츠당 단계 100개(CNT-006, P-12), 묶음 암송 녹음 시간 연장(SPK-002), 자동 생성 한도(P-34), 패키지 평가 단위를 한 문장씩·작은 묶음씩·큰 묶음씩으로(STA-009), 학습 화면 원문 표시(문장별 = 한 문장, 묶음 = 작은 글씨·읽는 문장 강조·따라 스크롤, LRN-001), 단계 안내·회차 표시, 따라 읽기 녹음 제외(LRN-002, CNT-009), 자동 생성 따라 읽기 2회 모두 원문 표시·큰 묶음 골라 만들기(CNT-020), 문장 번역에 내 사전 뜻 우선 적용(DIC-009), 원문 참고 인식 가산점 상향·합격 기준 조정·앞으로만 이어 가기·음성 끝 이후 원문 생성 금지, 내장 인식 누적 결과 중복 제거(ITF-006), 평가 결과 "다시" = 재평가·틀린 부분 연습 제거(WRT-007), 원문 참고 가산점 8·구간 이음 겹침 제거·위치 추적(확실한 단서로만 이동), 패키지 평가 단위별 중간 저장·이어 하기·처음부터·지난 결과 틀린 곳 표시(STA-009), 원문 참고 인식을 단어 단위 비교로(들은 단어 전체와 원문 단어 전체, 없는 단어 생성 방지, ITF-006), 재평가(통과 후·패키지 평가의 "다시") 결과로 숙련도 판정(STA-003)', '개발팀'],
+  ['1.33', '2026-12-12', 'Android 백업·패키지 파일 저장·가져오기 보완(SEC-005): 내려받기 형식 application/octet-stream(Android가 .zip을 붙이던 문제), 확장자 꼬리 .zip·중복 번호 허용, Android 파일 선택 필터 제거', '개발팀'],
   ['1.32', '2026-12-12', '외부 발음 평가(Azure AI Speech)와 본인 키 번역(Azure AI Translator) 제거(DEC-002/005/012 개정, 사용자 결정: 무료 키 발급 부담). SSRS FR-113·IF-009/010은 기기 내 인식 기반 발음 점검(SPK-010, 원문 참고 인식 끔 = 엄격 판정)으로 대체 충족, 이전 버전 키·설정은 시작 시 삭제(ITF-009, SEC-001). 설정 그룹 API → 사전·번역(SYS-010), 통계 평균 발음 점수 → 연속 학습일·홈 오늘 목표(STA-007), 번역 공급자 순서 내장 → 키 없는 무료 → 직역(ITF-012/015), 파라미터 P-24·P-25·P-32 정리, 오류 코드 E-API-401 삭제', '개발팀'],
   ['1.27', '2026-12-11', '홈 패키지 목록의 쓰기·말하기 암송율을 가로 막대로 표시(STA-010 ④)', '개발팀'],
   ['1.26', '2026-12-11', '구조 편집에서 문단 삭제(문장은 휴지통, 빈 문단은 확인 없이, 실행 취소) 추가(TXT-012 ④)', '개발팀'],

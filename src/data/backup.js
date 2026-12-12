@@ -24,7 +24,7 @@
 import { DB_VERSION, STORES, openDbAt, promisify } from './db.js';
 import { transaction, KeyedError, now } from './repository.js';
 import { log } from './log.js';
-import { ZipWriter, ZipError, openZipBlob, encodeEntry, decodeEntry, sha256Hex, safeEntryName, ZIP_LIMITS } from './zip.js';
+import { ZipWriter, ZipError, openZipBlob, encodeEntry, decodeEntry, sha256Hex, safeEntryName, ZIP_LIMITS, APP_FILE_TYPE, hasAppExtension } from './zip.js';
 
 import { APP_VERSION } from './version.js';
 
@@ -306,7 +306,7 @@ export async function createBackup(opt = {}) {
     await writable.close();
     const file = await handle.getFile();
     log('INFO', 'op', 'backup created', { bytes: file.size, files: manifest.files.length, audio: includeAudioCache });
-    return { file: new File([file], name, { type: 'application/zip' }), manifest };
+    return { file: new File([file], name, { type: APP_FILE_TYPE }), manifest };
   } catch (err) {
     await writable.abort?.().catch(() => {});
     await opfsRemove(path);
@@ -334,7 +334,7 @@ function zipErrorKey(e) {
  * @param {File} file
  */
 export async function checkBackupFile(file) {
-  if (!/\.rbak$/i.test(file.name || '')) throw new KeyedError('backup.err.ext');
+  if (!hasAppExtension(file.name, 'rbak')) throw new KeyedError('backup.err.ext');
   if (!file.size || file.size > ZIP_LIMITS.maxArchive) throw new KeyedError('backup.err.size', { mb: ZIP_LIMITS.maxArchive / 1024 / 1024 });
   const head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
   if (!(head[0] === 0x50 && head[1] === 0x4b && head[2] === 0x03 && head[3] === 0x04)) throw new KeyedError('backup.err.signature');

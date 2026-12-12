@@ -13,6 +13,22 @@
  * 3. 항목을 읽을 때 로컬 헤더 뒤 데이터를 slice로 읽어 풀고, 선언 크기 초과(폭탄)와 CRC 불일치를 거부한다.
  */
 
+/**
+ * 앱 파일(.rbak·.rpkg)을 내려받을 때 쓰는 MIME 형식. application/zip으로 내려받으면 Android(MediaStore)가
+ * 확장자와 형식이 맞지 않는다며 이름 끝에 .zip을 붙여(…rbak.zip) 저장하므로 일반 이진 형식으로 둔다.
+ */
+export const APP_FILE_TYPE = 'application/octet-stream';
+
+/**
+ * 가져올 앱 파일 이름의 확장자 검사(SEC-005). 기기·앱이 붙이는 꼬리는 허용한다:
+ * 확장자 뒤 중복 번호(`….rbak (1)`)와 Android가 붙인 `.zip`(`….rbak.zip`). 내용은 시그니처·manifest로 다시 검증한다.
+ * @param {string} name
+ * @param {string} ext 'rbak' | 'rpkg'
+ */
+export function hasAppExtension(name, ext) {
+  return new RegExp(`\\.${ext}(\\s*\\(\\d+\\))?(\\.zip)?$`, 'i').test(String(name || '').trim());
+}
+
 /** ZIP 보안 한도(SRS-SEC-005/006). */
 export const ZIP_LIMITS = Object.freeze({
   maxEntries: 10000,

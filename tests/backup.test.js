@@ -161,3 +161,15 @@ test('TC-REL-004 ③: 백업 알림 주기', () => {
 test('TC-REL-005: SHA-256 16진', async () => {
   assert.equal(await sha256Hex(new TextEncoder().encode('abc')), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
 });
+
+test('SEC-005: 앱 파일 확장자 — Android가 붙인 .zip·중복 번호 허용, 다른 확장자 거부', async () => {
+  const { hasAppExtension, APP_FILE_TYPE } = await import('../src/data/zip.js');
+  for (const n of ['recitation-backup-20261212-0900.rbak', 'a.RBAK', 'a.rbak.zip', 'a (1).rbak', 'a.rbak (2)', 'a.rbak (1).zip']) assert.ok(hasAppExtension(n, 'rbak'), n);
+  for (const n of ['a.zip', 'a.rpkg', 'a.rbak.txt', 'rbak', '', 'a.rbakx']) assert.ok(!hasAppExtension(n, 'rbak'), n);
+  assert.ok(hasAppExtension('pkg.rpkg.zip', 'rpkg'));
+  // application/zip이면 Android MediaStore가 이름 끝에 .zip을 붙인다.
+  assert.equal(APP_FILE_TYPE, 'application/octet-stream');
+  const { appFileAccept } = await import('../src/ui/components/saveFile.js');
+  assert.equal(appFileAccept('rbak', 'Mozilla/5.0 (Linux; Android 13; SM-S911N) Chrome/131'), '');
+  assert.equal(appFileAccept('rbak', 'Mozilla/5.0 (Windows NT 10.0) Chrome/131'), '.rbak,.zip');
+});

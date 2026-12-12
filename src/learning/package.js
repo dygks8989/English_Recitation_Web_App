@@ -22,7 +22,7 @@
  */
 import {
   transaction, promisify, newId, now, KeyedError, STORES, log, deleteFile, DB_VERSION,
-  ZipWriter, openZipBlob, ZIP_LIMITS, safeEntryName, bytesSha256, opfsRead, opfsWrite, opfsRemove, APP_VERSION,
+  ZipWriter, openZipBlob, ZIP_LIMITS, APP_FILE_TYPE, hasAppExtension, safeEntryName, bytesSha256, opfsRead, opfsWrite, opfsRemove, APP_VERSION,
   listAllCategories, categoryMap, resolveCategoriesInTx,
 } from '../data/index.js';
 import { selectHistory, readRawInTx, writeDerivedInTx, RAW_DERIVED_STORES } from './erase.js';
@@ -307,7 +307,7 @@ export async function exportPackage(packageId, opt = {}) {
   await zip.finish();
   const name = packageFileName(pkg.name);
   log('INFO', 'op', 'package exported', { package_id: pkg.id, audio: audioFiles.length, history: includeHistory });
-  return { file: new File(chunks, name, { type: 'application/zip' }), manifest };
+  return { file: new File(chunks, name, { type: APP_FILE_TYPE }), manifest };
 }
 
 // ---------------------------------------------------------------------------
@@ -508,7 +508,7 @@ export function idMap(groups, make = newId) {
 
 /** .rpkg 1차 검증: 확장자·크기·ZIP 시그니처. */
 export async function checkPackageFile(file) {
-  if (!/\.rpkg$/i.test(file.name || '')) throw new KeyedError('pkg.err.ext');
+  if (!hasAppExtension(file.name, 'rpkg')) throw new KeyedError('pkg.err.ext');
   if (!file.size || file.size > ZIP_LIMITS.maxArchive) throw new KeyedError('pkg.err.size', { mb: ZIP_LIMITS.maxArchive / 1024 / 1024 });
   const head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
   if (!(head[0] === 0x50 && head[1] === 0x4b && head[2] === 0x03 && head[3] === 0x04)) throw new KeyedError('pkg.err.signature');

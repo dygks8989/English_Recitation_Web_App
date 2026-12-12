@@ -9,7 +9,7 @@ import {
   createBackup, inspectBackup, restoreBackup, getSetting, setSetting, now, backupOverdueDays,
 } from '../../data/index.js';
 import { confirmDialog, toast } from './feedback.js';
-import { saveFileDialog } from './saveFile.js';
+import { saveFileDialog, appFileAccept } from './saveFile.js';
 
 /** 바이트 → MB 문자열. */
 const mb = (n) => (n / 1024 / 1024).toFixed(n < 10 * 1024 * 1024 ? 1 : 0);
@@ -76,7 +76,7 @@ export async function runBackup() {
 
 /** 백업 파일을 골라 복원한다. 성공하면 앱을 다시 불러온다. */
 export function pickAndRestore() {
-  const input = h('input', { type: 'file', accept: '.rbak', style: 'display: none', onChange: () => {
+  const input = h('input', { type: 'file', accept: appFileAccept('rbak') || null, style: 'display: none', onChange: () => {
     const f = input.files?.[0];
     input.remove();
     if (f) runRestore(f);

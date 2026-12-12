@@ -8,7 +8,7 @@ import { h } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { packageSummary, deletePackage, exportPackage, inspectPackage, importPackage, discardImport, PKG_CHECKS } from '../../learning/index.js';
 import { confirmDialog, openSheet, toast } from './feedback.js';
-import { saveFileDialog } from './saveFile.js';
+import { saveFileDialog, appFileAccept } from './saveFile.js';
 import { progressDialog } from './backupUi.js';
 
 const mb = (n) => (n / 1024 / 1024).toFixed(n < 10 * 1024 * 1024 ? 1 : 0);
@@ -98,7 +98,7 @@ function reportView(report) {
  * @param {(r: { packageId: string, documentId: string }) => void} onDone
  */
 export function pickAndImport(onDone) {
-  const input = h('input', { type: 'file', accept: '.rpkg', style: 'display: none', onChange: () => {
+  const input = h('input', { type: 'file', accept: appFileAccept('rpkg') || null, style: 'display: none', onChange: () => {
     const f = input.files?.[0];
     input.remove();
     if (f) runImport(f).then((r) => { if (r) onDone(r); });
