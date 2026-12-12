@@ -2513,7 +2513,7 @@ try {
       await page.getByRole('button', { name: i < pkgSents.length - 1 ? '다음 ›' : '단계 완료 ›', exact: true }).click();
     }
     await page.getByText('평가 완료 · 이번 점수 100%').waitFor();
-    const ev2 = await idb((db) => new Promise((res) => { db.transaction('learning_history').objectStore('learning_history').getAll().onsuccess = (e) => res(e.target.result.filter((r) => r.eval_id && r.eval_id !== evRecs[0].eval_id)); }));
+    const ev2 = await idb((db) => new Promise((res) => { db.transaction('learning_history').objectStore('learning_history').getAll().onsuccess = (e) => res(e.target.result.filter((r) => r.eval_id)); })).then((rs) => rs.filter((r) => r.eval_id !== evRecs[0].eval_id));
     if (new Set(ev2.map((r) => r.eval_id)).size !== 1 || ev2.length !== pkgSents.length || ev2.some((r) => r.result_json.eval_units !== pkgSents.length))
       fail('평가 이어 하기 이력 ' + JSON.stringify(ev2.map((r) => [r.eval_id, r.target_ids.length, r.result_json.eval_units])));
     await page.goto(base + `#/pkg/${pkgId}/learn/eval`);
