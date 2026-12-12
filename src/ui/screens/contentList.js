@@ -47,15 +47,28 @@ export async function renderContentList(main, packageId) {
     if (!data) return;
     const opt = { bigMax: AUTO_LIMITS.bigMax, smallMax: AUTO_LIMITS.smallMax, rate: AUTO_LIMITS.rate };
     let plan = [];
+    // 큰 묶음마다 만들지 고른다(기본: 같은 이름의 콘텐츠가 아직 없는 것만). 키 = 이름(한도를 바꿔 다시 나눠도 고른 것 유지).
+    const existing = new Set(items.map((x) => x.content.name));
+    /** @type {Map<string, boolean>} */
+    const picked = new Map();
     const preview = h('div', { class: 'auto-preview', 'aria-live': 'polite' });
+    const nameOf = (i, comps) => comps[i].content.name;
     const paintPreview = () => {
       plan = planAuto(data.items, opt);
       const comps = autoCompositions(plan, { packageId, fallbackName: ctx.pkg.name || ctx.doc.title, batch: '', rate: opt.rate, label: () => '' });
+      comps.forEach((c) => { if (!picked.has(c.content.name)) picked.set(c.content.name, !existing.has(c.content.name)); });
+      const on = comps.filter((c) => picked.get(c.content.name));
+      const allOn = on.length === comps.length;
       preview.replaceChildren(
-        h('p', { class: 'small muted', style: 'margin: 0 0 6px' }, t('auto.summary', { count: plan.length, words: plan.reduce((n, p) => n + p.words, 0) })),
-        h('ol', { class: 'auto-list' }, comps.map((c, i) => h('li', null,
-          h('strong', null, c.content.name),
-          h('span', { class: 'small muted' }, t('auto.item', { words: plan[i].words, groups: plan[i].groups.length, steps: autoStepCount(plan[i].groups.length) }))))));
+        h('div', { class: 'auto-head' },
+          h('p', { class: 'small muted', style: 'margin: 0' }, t('auto.summaryPick', { picked: on.length, count: plan.length, words: plan.filter((_, i) => picked.get(nameOf(i, comps))).reduce((n, p) => n + p.words, 0) })),
+          comps.length > 1 ? h('button', { type: 'button', class: 'btn ghost small-btn', onClick: () => { comps.forEach((c) => picked.set(c.content.name, !allOn)); paintPreview(); } }, t(allOn ? 'auto.pickNone' : 'auto.pickAll')) : null),
+        h('ul', { class: 'auto-list' }, comps.map((c, i) => h('li', null,
+          h('label', { class: 'auto-pick' },
+            h('input', { type: 'checkbox', checked: !!picked.get(c.content.name), onChange: (e) => { picked.set(c.content.name, e.target.checked); paintPreview(); } }),
+            h('span', null,
+              h('strong', null, c.content.name, existing.has(c.content.name) ? h('span', { class: 'chip plain', style: 'margin-left: 6px' }, t('auto.exists')) : null),
+              h('span', { class: 'small muted' }, t('auto.item', { words: plan[i].words, groups: plan[i].groups.length, steps: autoStepCount(plan[i].groups.length) }))))))));
     };
     const num = (key, label, min, max, step) => h('label', { class: 'field' }, h('span', { class: 'label' }, label),
       h('input', { class: 'input', type: 'number', min, max, step, value: opt[key], onChange: (e) => {
@@ -72,9 +85,13 @@ export async function renderContentList(main, packageId) {
       preview);
     paintPreview();
     const ok = await confirmDialog({ title: t('auto.title'), body: t('auto.body'), content: form, confirmLabel: t('auto.make') });
-    if (!ok || !plan.length) { if (ok) toast(t('auto.empty')); return; }
+    if (!ok) return;
+    const names = autoCompositions(plan, { packageId, fallbackName: ctx.pkg.name || ctx.doc.title, batch: '', rate: opt.rate, label: () => '' }).map((c) => c.content.name);
+    const chosen = plan.filter((_, i) => picked.get(names[i]));
+    if (!chosen.length) { toast(t(plan.length ? 'auto.noneChosen' : 'auto.empty')); return; }
     try {
-      const comps = autoCompositions(plan, { packageId, fallbackName: ctx.pkg.name || ctx.doc.title, batch: newId(), rate: opt.rate, label: t });
+      // 고른 큰 묶음만 만든다. 이름의 (j/k)는 큰 묶음 계획 기준이므로 그대로 유지된다.
+      const comps = autoCompositions(chosen, { packageId, fallbackName: ctx.pkg.name || ctx.doc.title, batch: newId(), rate: opt.rate, label: t });
       await createAutoContents(comps, ctx.order);
       toast(t('auto.done', { count: comps.length }));
       rerender();

@@ -2530,14 +2530,14 @@ try {
     await page.getByRole('button', { name: '새 콘텐츠' }).click();
     await page.getByRole('button', { name: /자동 생성/ }).click();
     const prev = page.locator('.auto-preview');
-    await prev.getByText(/^콘텐츠 3개/).waitFor();
+    await prev.getByText(/^3개 중 3개 선택/).waitFor();
     const prevItems = await prev.locator('li').allInnerTexts();
     if (!/^Chapter 1 Grace[\s\S]*묶음 2개 · 16단계/.test(prevItems[0]) || !/^Chapter 2 Faith \(1\/2\)[\s\S]*묶음 6개 · 40단계/.test(prevItems[1]) || !/^Chapter 2 Faith \(2\/2\)/.test(prevItems[2])) fail('CNT-020: 미리 보기 ' + JSON.stringify(prevItems));
     const bigIn = page.locator('.auto-fields input').first();
     await bigIn.fill('1500'); await bigIn.press('Tab');
-    await prev.getByText(/^콘텐츠 2개/).waitFor();
+    await prev.getByText(/^2개 중 2개 선택/).waitFor();
     await bigIn.fill('1000'); await bigIn.press('Tab');
-    await prev.getByText(/^콘텐츠 3개/).waitFor();
+    await prev.getByText(/^3개 중 3개 선택/).waitFor();
     await page.screenshot({ path: `${OUT}/79-auto-build.png` });
     await page.getByRole('button', { name: '만들기' }).click();
     await page.getByText('암송 콘텐츠 3개를 만들었습니다.').waitFor();
@@ -2626,6 +2626,18 @@ try {
     const wide = await page.evaluate(() => document.scrollingElement.scrollWidth - innerWidth);
     if (wide > 1) fail(`학습 화면 가로 넘침 ${wide}px(단계 줄 완료 표시)`);
     await page.screenshot({ path: `${OUT}/82-auto-finish.png` });
+    // 큰 묶음 골라 만들기: 이미 만든 장은 "이미 있음"으로 선택 해제, 하나만 골라 만든다
+    await page.goto(base + `#/pkg/${autoPkg}/edit`);
+    await page.getByRole('button', { name: '새 콘텐츠' }).click();
+    await page.getByRole('button', { name: /자동 생성/ }).click();
+    await prev.getByText(/^3개 중 0개 선택/).waitFor();
+    if ((await prev.getByText('이미 있음').count()) !== 3) fail('CNT-020: 이미 만든 장 표시');
+    await prev.locator('li').nth(0).getByRole('checkbox').check();
+    await prev.getByText(/^3개 중 1개 선택/).waitFor();
+    await page.screenshot({ path: `${OUT}/82b-auto-pick.png` });
+    await page.getByRole('button', { name: '만들기' }).click();
+    await page.getByText('암송 콘텐츠 1개를 만들었습니다.').waitFor();
+    if ((await page.locator('.content-card .content-name', { hasText: 'Chapter 1 Grace' }).count()) !== 2) fail('CNT-020: 고른 장만 생성');
     await page.evaluate(([p, n]) => import('/src/data/index.js').then(async (d) => { await d.setSetting('voice.provider', p); await d.setSetting('voice.voiceName', n); }), prevVoice);
   }
 
