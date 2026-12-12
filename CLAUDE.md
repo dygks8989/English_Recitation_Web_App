@@ -16,7 +16,7 @@
 - **음성**: TTS·STT는 브라우저 Web Speech 기본 + 무료 라이선스 기기 내 모델(선택 다운로드 → OPFS, 오프라인, SRS-ITF-016). 사용자 키가 필요한 외부 API는 쓰지 않는다(v0.26.0에서 Azure 발음 평가·번역 키 제거, 사용자 결정). 발음은 일치율·단어별 오류 표시로 점검(SRS-SPK-010). 공급자 어댑터(TTSProvider 등)로 추상화.
 - **API 키**: 저장하지 않는다. 이전 버전이 남긴 키·설정(`api.`/`secret.`/`pron.`)은 시작 때 `data/secrets.js` `purgeRetiredSecrets`가 지운다. 소스·백업·로그에 키 포함 금지.
 - **사전·번역**: 내장 영한 사전(`vendor/dict/`, CC BY-SA 4.0, 오프라인 기본) + 외부 사전 API(Free Dictionary, 무료·키 없음, 설정에서 끔 가능). 번역은 브라우저 내장 번역기(Chrome Translator API) → MyMemory(무료·키 없음, 하루 5,000자) → 숙어 반영 단어별 직역. 외부 번역은 첫 전송 전 동의, 설정에서 끔. 출처 표시 필수.
-- **기타**: HWPX만 지원, OCR 미적용(이미지 PDF는 안내만), 자동 백업 불가 → 백업 알림 + 1탭 백업.
+- **기타**: HWPX만 지원, OCR 미적용(이미지 PDF는 안내만), 자동 백업 없음(사용자 결정) → 백업 알림 + 1탭 백업, 저장은 다운로드만.
 - **콘텐츠 모델**: 암송 콘텐츠(단계 유형 9종을 추가 순서대로 진행, 최대 100단계. 문서 구조로 자동 생성 가능: 1단계 장·절 = 큰 묶음(1,000단어), 문단 = 작은 묶음(160단어, 40 미만 합침), 듣기 → 쓰기 → 말하기를 문장 → 작은 묶음 → 큰 묶음 순. 문장별 단계는 작은 묶음마다 하나이고 화면에는 한 문장씩 보인다 — 문장마다 단계를 쪼개지 않음(사용자 확정)) / 퀴즈 콘텐츠(문항 7종, 자동 생성·직접 제작). 편집은 초안으로 자동 저장, "저장" 시 완료되고 완료본만 학습 모드에 노출. 진입: "암송 콘텐츠" 버튼 → 학습/편집 모드 선택.
 - **화면**: 메인 테마 색(프리셋 8 + 사용자 지정, 대비 자동 보정), 다크 모드(시스템/라이트/다크), 자동 저장.
 - 근거와 전체 목록: SRS 3.1절(DEC-001~012), 4장.
@@ -41,7 +41,7 @@
 - 카테고리(패키지·내 사전 공용): 기본은 `data/categoryPresets.js` 고정 ID `p:…`(저장소에 없음), 사용자 정의는 `data/categories.js`(삭제 시 참조 제거). 패키지는 `categories` ID 배열. 내 사전은 `words/userDict.js`(`appliesTo` 규칙, 사전 서비스 `userEntries` 의존성), 선택기 UI는 `ui/components/categoryUi.js`.
 - 단어장 쓰기는 `words/vocab.js`, 단어 학습 출제·채점·세션은 `words/wordQuiz.js`(순수 함수). 퀴즈 콘텐츠 ②③(wordBased)도 이 채점을 쓰고, 문항에 표제어·뜻을 복사해 둔다(sentence_ids 빈 배열, payload.vocabulary_id).
 - 기기 내 음성 모델: 목록은 `audio/models/catalog.js`(무료·상업 이용 가능 라이선스만, URL·크기·SHA-256 고정), 내려받기·검증·삭제는 `manager.js`(OPFS `models/<id>/`, `voice_models`). TTS는 `tts/piper.js` 공급자(Piper. 목록에서 빠진 모델은 앱 시작 때 `pruneRetiredModels`가 지운다) + `piperWorker.js`(classic 워커: `vendor/piper-phonemize` espeak-ng WASM(GPL-3.0, 영어 데이터만) + `vendor/onnxruntime-web`, 둘 다 수정 금지, 교차 출처 격리면 멀티스레드 — `sw.js`가 같은 출처 응답에 COOP/COEP를 붙인다). 설정의 음성 선택은 `ui/components/voicePicker.js` 한 목록(설명은 `tts/voiceInfo.js`). 재생 전 합성 대기(모델 적재·합성 진행률)는 `tts/activity.js`로 알리고 `ui/components/ttsActivity.js`가 0.3초 넘게 걸릴 때만 표시한다. 오디오 생성형 공급자의 합성 결과는 `tts/cache.js` 캐시 키로 `audio` 저장소 + OPFS `audio/`에 재사용하고, speak 핸들의 pause/resume으로 위치를 유지한다.
-- MP3: `audio/mp3/export.js`(문장 MP3 = 기기 내 TTS WAV → `mp3Worker.js`(classic, `vendor/lamejs` LGPL-3.0, 수정 금지) 64kbps 모노 → `audio` 캐시 형식 'mp3', 범위 = `frames.js`로 프레임 연결 + 무음 프레임, 결과도 `sentence_ids`와 캐시). 화면은 `ui/components/mp3Ui.js`, 저장·공유·위치 선택은 `saveFile.js`(백업과 공용). 음성 캐시 목록·삭제는 `audio/manage.js`(문서별 묶음, 원문 해시로 오래된 음성 판정)로만 한다(파일·레코드 함께 삭제).
+- MP3: `audio/mp3/export.js`(문장 MP3 = 기기 내 TTS WAV → `mp3Worker.js`(classic, `vendor/lamejs` LGPL-3.0, 수정 금지) 64kbps 모노 → `audio` 캐시 형식 'mp3', 범위 = `frames.js`로 프레임 연결 + 무음 프레임, 결과도 `sentence_ids`와 캐시). 화면은 `ui/components/mp3Ui.js`, 저장은 `saveFile.js`(백업·패키지 공용, 다운로드 한 가지만 — 공유·위치 선택은 사용자 결정으로 제외. 앱 파일은 `APP_FILE_TYPE` octet-stream으로 내려받아 Android가 이름에 .zip을 붙이지 않게 한다). 음성 캐시 목록·삭제는 `audio/manage.js`(문서별 묶음, 원문 해시로 오래된 음성 판정)로만 한다(파일·레코드 함께 삭제).
 - 사용자 데이터 삭제(SEC-009): 이력은 `learning/erase.js` `deleteHistory`(한 트랜잭션에서 숙련도 `replayMastery`·stat_daily 재작성), 전체 초기화는 `data/reset.js`(`closeDb` → DB·OPFS·`recitation.*` 키 삭제).
 - 패키지(문서 1:1) 삭제·내보내기·가져오기는 `learning/package.js`로만 한다. `.rpkg` = `manifest.json`(파일별 SHA-256) + `data.json` + 선택 `audio/`·`history.json`(원본 파일·녹음 제외). 가져오기는 `checkPackage` 5항목(구조·버전·해시·스키마·참조) 통과 후 한 트랜잭션, 음성은 OPFS `tmp/rpkg-import`에 두었다가 새 파일 ID로 옮긴다. 이력을 함께 지우는 경로는 `erase.js` `writeDerivedInTx`로 숙련도·요약을 재작성한다. 목록 검색·정렬·페이지는 `document/packageQuery.js`(순수 함수).
 - 뷰어 문장 선택: 탭 = 추가·해제(점선 밑줄), 액션 시트 없음. 선택 도구는 앱바 위에 겹치는 아이콘 막대(`.selbar.vsel`, 본문 안 밀림)와 그 더보기 작은 메뉴(`.sel-menu`), 문장 번역은 문장 뒤 `.s-tr`로 펼친다. 페이지 모드는 고정 틀 `.page-sheet`(본문 + 쪽 번호 `.page-foot`) 안에서 CSS 다단(한 단 = 한 쪽, `scrollLeft`)으로 나누므로 위치 이동은 `showPage`/`showElement`로만 한다. 스크롤 모드는 1단계 장·절이 둘 이상이면 한 장씩 보이므로(`.sec-off` 숨김) 다른 장·절 요소로 가는 이동은 `reveal`(→ `ensureSection`)로 한다. 넘김(`turnPage`·끌기)은 `unit()`이 모드별 쪽/장·절을 고른다. 쪽 넘김 효과(종이 말림 기하·그리기)는 `ui/components/pageCurl.js`, 복제는 `makeCurl`(쪽 틀)·`makeSecCurl`(보이는 범위).
@@ -63,7 +63,7 @@
 
 ## 문서
 - SSRS 원문: `docs/ssrs/SSRS_v1.1.txt`(수정 금지, 필요한 ID만 grep). 추적용 ID 목록: `docs/srs_src/ssrs_ids.txt`.
-- SRS: `docs/SRS_영어발음암송학습웹앱_v1.33.docx`는 생성 산출물이므로 직접 편집 금지. 원본은 `docs/srs_src/reqs_1~4.txt`(DSL)와 `build_srs.js`(1~3장·5장 이후 표·부록).
+- SRS: `docs/SRS_영어발음암송학습웹앱_v1.34.docx`는 생성 산출물이므로 직접 편집 금지. 원본은 `docs/srs_src/reqs_1~4.txt`(DSL)와 `build_srs.js`(1~3장·5장 이후 표·부록).
   - DSL 한 줄: `ID | 명칭 | 상세 | 합격기준(①②…) | 검증(T/A/I/D) | 상위 SSRS ID(쉼표) | [우선순위]`. 절 헤더는 `## 4.x 제목 (SRS-XXX)`, `@ 우선순위`는 기본 우선순위. 본문에 `|` 사용 금지.
   - 빌드 시 ID 중복, 상위 ID 존재, SSRS 전 항목 추적을 검증한다(실패 시 빌드 중단).
 - UI 시안: claude.ai 디자인 캔버스 https://claude.ai/artifact/E45aToYNUuV65nnXkkDNeg (저장소 밖. 화면을 추가·변경하면 함께 갱신).
