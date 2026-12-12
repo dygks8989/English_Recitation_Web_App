@@ -311,7 +311,11 @@ export async function renderEvalDetail(main, packageId, evalId) {
   if (!current()) return;
   const back = `#/pkg/${packageId}/learn`;
   if (!session) { main.replaceChildren(appBar({ title: t('viewer.notFound'), back })); return; }
-  const real = attempts.filter((a) => !a.practice).sort((a, b) => a.created_at.localeCompare(b.created_at));
+  // 단위마다 마지막 시도만("다시" = 재평가). 다시 한 횟수는 함께 표시한다.
+  const sorted = attempts.filter((a) => !a.practice).sort((a, b) => a.created_at.localeCompare(b.created_at));
+  const byUnit = new Map();
+  for (const a of sorted) { const k = `${a.history_id}|${a.sentence_ids.join(',')}`; byUnit.set(k, { a, tries: (byUnit.get(k)?.tries || 0) + 1 }); }
+  const real = [...byUnit.values()].map((x) => Object.assign(x.a, { _tries: x.tries }));
   const order = new Map((ctx?.sentences || []).map((s, i) => [s.id, i]));
   const ctxIndex = (id) => order.get(id);
   main.replaceChildren(
@@ -333,7 +337,9 @@ export async function renderEvalDetail(main, packageId, evalId) {
           h('div', { class: 'review-text' },
             h('div', { class: 'row', style: 'justify-content: space-between; gap: 8px' },
               h('span', { class: 'small muted' }, t('eval.sentRange', { a: (ctxIndex(a.sentence_ids[0]) ?? 0) + 1, b: (ctxIndex(a.sentence_ids.at(-1)) ?? 0) + 1 })),
-              h('span', { class: 'chip' + (a.match_rate >= 80 ? '' : ' weak') }, `${a.match_rate}%`)),
+              h('span', { class: 'row', style: 'gap: 6px' },
+                a._tries > 1 ? h('span', { class: 'small muted' }, t('eval.retried', { n: a._tries - 1 })) : null,
+                h('span', { class: 'chip' + (a.match_rate >= 80 ? '' : ' weak') }, `${a.match_rate}%`))),
             res ? renderDiff(res, session.kind) : h('p', { lang: 'en', class: 'review-sentence' }, ref),
             res ? null : h('p', { class: 'small muted', style: 'margin: 4px 0 0' }, t(`eval.said.${session.kind}`), ' —')));
       }))));

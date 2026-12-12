@@ -54,3 +54,43 @@ export function createTokenDecoder(json, kind) {
     return utf8.decode(new Uint8Array(bytes)).replace(/^ /, '').trim();
   };
 }
+
+/**
+ * 단어 하나 → 토큰 ID(원문 참고 인식이 원문 단어를 모델이 쓰는 조각으로 나눌 때). sentencepiece BPE(Moonshine)만 지원한다.
+ * 처리 로직: "▁단어"를 글자로 나눈 뒤 merges 순위가 가장 높은(번호가 작은) 이웃 쌍을 더 합칠 수 없을 때까지 합친다(BPE 인코딩).
+ * 어휘에 없는 글자는 바이트 폴백(<0xNN>)으로, 그것도 없으면 null.
+ * @param {any} json tokenizer.json 내용
+ * @param {'sentencepiece'|'bytelevel'} kind
+ * @returns {((word: string) => number[] | null) | null} bytelevel이면 null(원문 참고 인식은 단어 비교 없이 진행)
+ */
+export function createWordEncoder(json, kind) {
+  if (kind !== 'sentencepiece' || json?.model?.type !== 'BPE') return null;
+  const vocab = json.model.vocab;
+  const rank = new Map();
+  (json.model.merges || []).forEach((m, i) => rank.set(Array.isArray(m) ? m.join(' ') : m, i));
+  const cache = new Map();
+  return (word) => {
+    if (cache.has(word)) return cache.get(word);
+    let parts = [...('▁' + word)];
+    while (parts.length > 1) {
+      let best = -1, bestRank = Infinity;
+      for (let i = 0; i < parts.length - 1; i++) {
+        const r = rank.get(parts[i] + ' ' + parts[i + 1]);
+        if (r != null && r < bestRank) { bestRank = r; best = i; }
+      }
+      if (best < 0) break;
+      parts = [...parts.slice(0, best), parts[best] + parts[best + 1], ...parts.slice(best + 2)];
+    }
+    const ids = [];
+    for (const p of parts) {
+      if (vocab[p] != null) { ids.push(vocab[p]); continue; }
+      for (const b of new TextEncoder().encode(p)) {
+        const id = vocab[`<0x${b.toString(16).toUpperCase().padStart(2, '0')}>`];
+        if (id == null) { cache.set(word, null); return null; }
+        ids.push(id);
+      }
+    }
+    cache.set(word, ids);
+    return ids;
+  };
+}

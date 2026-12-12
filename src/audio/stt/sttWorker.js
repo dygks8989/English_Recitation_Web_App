@@ -6,10 +6,10 @@
  *
  * 메시지: { type:'load', id, modelId, encoder: Blob, decoder: Blob, tokenizer: Blob, engine } → { id, ok }
  *        { type:'recognize', id, pcm: Float32Array, bias?: { text, prefix, weight } } → { id, ok, text, ms }
- *        bias = 원문 참고 인식(engine/bias.js): 원문을 잇는 토큰에 로짓 가산점
+ *        bias = 원문 참고 인식(engine/bias.js 위치 추적 + seq2seq.js 단어 단위 비교: 원문 단어에 로그 확률 가산점)
  */
 import { greedyDecode } from './engine/seq2seq.js';
-import { createTokenDecoder } from './engine/tokenizer.js';
+import { createTokenDecoder, createWordEncoder } from './engine/tokenizer.js';
 import { whisperFeatures } from './engine/whisperMel.js';
 import { indexPieces, createReferenceBias } from './engine/bias.js';
 
@@ -39,7 +39,7 @@ async function load(msg) {
   const pieces = [];
   for (const [p, id] of Object.entries(json.model.vocab)) pieces[id] = p;
   for (const a of json.added_tokens || []) pieces[a.id] = a.special ? '' : a.content;
-  model = { modelId: msg.modelId, sessions, engine, decode: createTokenDecoder(json, engine.tokenizer), pieces: indexPieces(pieces) };
+  model = { modelId: msg.modelId, sessions, engine, decode: createTokenDecoder(json, engine.tokenizer), encodeWord: createWordEncoder(json, engine.tokenizer), pieces: indexPieces(pieces) };
   prev?.sessions.encoder.release?.();
   prev?.sessions.decoder.release?.();
 }
@@ -50,7 +50,7 @@ async function recognize({ pcm, bias }) {
   const sec = pcm.length / 16000;
   const maxTokens = Math.min(e.maxTokens, Math.ceil(sec * e.tokensPerSec) + 10);
   const common = { start: e.start, eos: e.eos, maxTokens, suppress: e.suppress, beginSuppress: e.beginSuppress,
-    bias: bias?.text && bias.weight > 0 ? createReferenceBias(model.pieces, bias) : undefined };
+    bias: bias?.text && bias.weight > 0 ? createReferenceBias(model.pieces, bias) : undefined, encodeWord: model.encodeWord, pieces: model.pieces };
   const ids = e.kind === 'whisper'
     ? await greedyDecode(ort, model.sessions, { ...common, encoderInput: 'input_features', input: whisperFeatures(pcm), dims: [1, 80, 3000] })
     : await greedyDecode(ort, model.sessions, { ...common, encoderInput: 'input_values', input: pcm, dims: [1, pcm.length] });

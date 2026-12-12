@@ -130,43 +130,37 @@ test('ITF-006: 기기 내 인식 전처리 — 앞뒤 무음 제거·긴 쉼에�
   assert.match(r.note, /^device: no speech/);
 });
 
-test('ITF-006: 원문 참고 인식 — 원문을 잇는 토큰만 가산점, 벗어나면 다음 단어에서 다시 맞춤', async () => {
-  const { indexPieces, createReferenceBias, normPiece } = await import('../src/audio/stt/engine/bias.js');
+test('ITF-006: 원문 참고 인식 — 위치 추적: 단어 경계마다 원문의 다음·그다음 단어를 후보로', async () => {
+  const { indexPieces, createReferenceBias, normPiece, referenceWords } = await import('../src/audio/stt/engine/bias.js');
   const pieces = ['<s>', '</s>', '▁four', '▁score', '▁and', '▁seven', '▁sev', 'en', '▁years', '▁ears', ',', '▁for', '<0xE2>', '▁ago'];
   const id = (p) => pieces.indexOf(p);
   assert.equal(normPiece('<0xE2>'), '');
   assert.equal(normPiece('▁Four,'), ' four');
+  assert.deepEqual(referenceWords("God—this is the Lord’s battle-field.").orig, ['God', 'this', 'is', 'the', "Lord's", 'battle', 'field']);
   const idx = indexPieces(pieces);
   const b = createReferenceBias(idx, { text: 'Four score, and seven years ago.', weight: 4 });
-  const has = (p) => b.boosted().has(id(p));
-  assert.ok(has('▁four') && !has('▁for') && !has('▁score'), '맨 앞은 원문 첫 단어');
+  assert.deepEqual(b.nextWords(), ['Four', 'score'], '맨 앞은 원문 첫 단어(원래 표기)');
   b.push(id('▁four')); b.push(id(','));
-  assert.ok(has('▁score') && !has('▁and'), '문장부호는 건너뛰고 다음 단어');
+  assert.deepEqual(b.nextWords(), ['score', 'and'], '문장부호는 건너뛰고 다음 단어');
   b.push(id('▁score')); b.push(id('▁and'));
-  assert.ok(has('▁seven') && has('▁sev'), '단어 전체·앞 조각 모두');
-  assert.equal(b.boosted().get(id('▁seven')), 4, '단어를 끝까지 채우는 조각은 가산점 전부');
-  assert.equal(b.boosted().get(id('▁sev')), 2, '단어 앞 조각은 절반(앞 조각만 고르고 다른 소리를 붙여 없는 단어가 되지 않게)');
+  assert.deepEqual(b.nextWords(), ['seven', 'years']);
   b.push(id('▁sev'));
-  assert.ok(has('en') && !has('▁years'), '단어 중간이면 나머지 조각');
+  assert.deepEqual(b.nextWords(), [], '단어 중간에서는 비교하지 않음');
   b.push(id('en'));
-  assert.ok(has('▁years') && !has('▁ears'));
-  b.push(id('▁ears')); // 원문과 다르게 인식됨
-  assert.equal(b.boosted().size, 0, '원문에서 벗어나면 가산점 없음');
+  assert.deepEqual(b.nextWords(), ['years', 'ago']);
+  b.push(id('▁ears')); // 원문과 다르게 인식
+  assert.deepEqual(b.nextWords(), ['ago'], '다르게 인식된 단어는 원문 단어(years)를 대신한 것으로 보고 다음 단어');
   b.push(id('▁ago'));
-  assert.equal(b.boosted().size, 0, '원문 끝');
+  assert.deepEqual(b.nextWords(), [], '원문 끝');
   b.push(id('▁four'));
-  assert.equal(b.boosted().size, 0, '다 읽은 뒤 첫 단어가 다시 나와도 앞으로 되돌아가 반복시키지 않음');
+  assert.deepEqual(b.nextWords(), [], '다 읽은 뒤 첫 단어가 다시 나와도 앞으로 되돌아가 반복시키지 않음');
   // 원문에 같은 구절이 두 번 있으면 지나온 쪽으로는 돌아가지 않는다
   const r2 = createReferenceBias(idx, { text: 'four score and seven, and four score', weight: 4 });
   for (const p of ['▁four', '▁score', '▁and', '▁seven', '▁and', '▁four', '▁score']) r2.push(id(p));
-  assert.equal(r2.boosted().size, 0, '두 번째 구절 뒤 = 원문 끝(첫 구절 뒤의 and로 돌아가지 않음)');
-  // 같은 단어가 앞으로 여러 번 있으면 가장 가까운 곳만 잇는다(뒤쪽 문장으로 건너뛰지 않음)
-  const r3 = createReferenceBias(idx, { text: 'and seven. and years', weight: 4 });
-  r3.push(id('▁and'));
-  assert.ok(r3.boosted().has(id('▁seven')) && !r3.boosted().has(id('▁years')));
+  assert.deepEqual(r2.nextWords(), [], '두 번째 구절 뒤 = 원문 끝');
   // 앞 구간의 결과(prefix) 뒤에서 이어 간다
   const c = createReferenceBias(idx, { text: 'four score and seven years ago', prefix: 'Four score and', weight: 4 });
-  assert.ok(c.boosted().has(id('▁seven')) && !c.boosted().has(id('▁four')));
+  assert.deepEqual(c.nextWords(), ['seven', 'years']);
 });
 
 test('ITF-006: 원문 참고 인식 — 긴 원문에서 흔한 단어 하나로 뒤쪽 절로 건너뛰지 않는다(로마서 12장 실기기 사례)', async () => {
@@ -175,22 +169,41 @@ test('ITF-006: 원문 참고 인식 — 긴 원문에서 흔한 단어 하나로
   const id = (p) => pieces.indexOf(p);
   const idx = indexPieces(pieces);
   const text = "in view of God's mercy, to offer your bodies as a living sacrifice, holy and pleasing to God. Do not conform to the pattern of this world, but be transformed by the renewing of your mind. Then you will be able to test and approve what God's will is.";
-  const b = createReferenceBias(idx, { text, weight: 8 });
+  const b = createReferenceBias(idx, { text, weight: 4 });
   for (const p of ['▁of', "▁god's", '▁mercy', '▁to', '▁of', 'fe']) b.push(id(p)); // "of God's mercy to offe"
   b.push(id('▁and')); // 원문과 다르게 인식
-  assert.ok(!b.boosted().has(id('▁be')), '"and" 하나로 뒤쪽 "and"로 건너뛰지 않음');
+  assert.deepEqual(b.nextWords(), ['bodies', 'as'], '"and" 하나로 뒤쪽 "and"로 건너뛰지 않고, "your" 자리를 대신한 단어로 본다');
   b.push(id('▁be'));
-  assert.ok(!b.boosted().has(id('▁transformed')) && !b.boosted().has(id('▁tr')), '"be" 하나로 2절로 건너뛰지 않음');
+  assert.ok(!b.nextWords().includes('transformed'), '"be" 하나로 2절로 건너뛰지 않음');
   b.push(id("▁god's"));
-  assert.ok(!b.boosted().has(id('▁will')), '"god\'s" 하나로 뒤쪽 "God\'s will"로 건너뛰지 않음');
-  // 실제 음성으로 돌아오면(끝 세 단어가 원문과 맞으면) 다시 이어 간다
+  assert.ok(!b.nextWords().includes('will'), '"god\'s" 하나로 뒤쪽 "God\'s will"로 건너뛰지 않음');
   for (const p of ['▁to', '▁offer', '▁your']) b.push(id(p));
-  assert.ok(b.boosted().has(id('▁bodies')));
-  b.push(id('▁bodies'));
-  assert.ok(b.boosted().has(id('▁as')));
-  // 앞 구간 결과(prefix)가 길어도 위치를 잡는다: 두 번째 "to"(to the pattern) 뒤가 아니라 마지막 단어들 뒤
-  const c = createReferenceBias(idx, { text, prefix: "in view of God's mercy, to offer your bodies as a", weight: 8 });
-  assert.ok(c.boosted().has(id('▁living')));
+  assert.deepEqual(b.nextWords(), ['bodies', 'as'], '실제 음성으로 돌아오면 다시 이어 간다');
+  const c = createReferenceBias(idx, { text, prefix: "in view of God's mercy, to offer your bodies as a", weight: 4 });
+  assert.deepEqual(c.nextWords(), ['living', 'sacrifice']);
+});
+
+test('ITF-006: 원문 참고 인식 — 단어 단위 비교: 들은 단어와 원문 단어 전체의 로그 확률 + 가산점으로 고른다', async () => {
+  const { greedyDecode } = await import('../src/audio/stt/engine/seq2seq.js');
+  class Tensor { constructor(type, data, dims) { Object.assign(this, { type, data, dims }); } }
+  // 어휘: 0 종료, 1 ▁ke, 2 n, 3 ▁keep, 4 ▁your, 5 the
+  const norm = ['', ' ke', 'n', ' keep', ' your', 'the'];
+  // 다음 토큰 로짓: 마지막으로 넣은 토큰에 따라 정한다(시작 9).
+  const table = { 9: [0, 3, 0, 1.5, 0, 0], 1: [0, 0, 3, 0, 0, 0], 2: [0, 0, 0, 0, 0, 3], 5: [5, 0, 0, 0, 0, 0], 3: [0, 0, 0, 0, 3, 0], 4: [5, 0, 0, 0, 0, 0] };
+  const sessions = {
+    encoder: { run: async () => ({ last_hidden_state: new Tensor('float32', new Float32Array(1), [1, 1, 1]) }) },
+    decoder: { inputNames: ['input_ids', 'encoder_hidden_states'], run: async (f) => {
+      const ids = f.input_ids.data; const lastId = Number(ids[ids.length - 1]);
+      return { logits: new Tensor('float32', Float32Array.from(table[lastId] || [5, 0, 0, 0, 0, 0]), [1, 1, 6]) };
+    } },
+  };
+  // 위치 추적 흉내: 단어를 시작하는 토큰(1·3·4)이 들어올 때마다 원문 단어 하나를 지난다
+  const mk = (weight) => { let n = 0; return { weight, push(id) { if ([1, 3, 4].includes(id)) n++; }, nextWords: () => ['keep', 'your'].slice(n, n + 2) }; };
+  const run = (bias) => greedyDecode({ Tensor }, sessions, { encoderInput: 'x', input: new Float32Array(1), dims: [1, 1], start: [9], eos: 0, maxTokens: 10,
+    bias, encodeWord: (w) => ({ keep: [3], your: [4] })[w], pieces: { norm } });
+  assert.deepEqual(await run(undefined), [1, 2, 5], '원문 참고 없음: 들은 대로 "kenthe"');
+  assert.deepEqual(await run(mk(4)), [3, 4], '원문 단어 "keep"이 가산점으로 이기면 단어 전체로 바뀐다(조각이 섞인 없는 단어 없음)');
+  assert.deepEqual(await run(mk(0.5)), [1, 2, 5], '소리가 원문 단어를 충분히 뒷받침하지 않으면 들은 단어 그대로');
 });
 
 test('ITF-006: 원문 참고 인식 — 가산점이 있어도 모델이 끝(종료 토큰)을 가장 높게 보면 멈춘다', async () => {

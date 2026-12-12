@@ -44,7 +44,8 @@ export class ActivityClock {
  * @param {{ content: { id: string, name: string }, step: { id: string, step_type: string, settings: any },
  *           sentences: { id: string, text: string }[], startedAt: string, endedAt: string, activeSeconds: number,
  *           round: number, peekCount: number, recordings: { fileId: string, sentenceIds: string[] }[], attempts?: any[] }} p
- *   attempts: 평가형 단계의 시도(EvalSession.attempts). 주면 각 레코드의 score = 해당 대상의 마지막 통과 시도 일치율이고,
+ *   attempts: 평가형 단계의 시도(EvalSession.attempts). 주면 각 레코드의 score = 해당 대상의 마지막 시도(연습 제외)가 통과면 그 일치율이고
+ *   ("다시" = 재평가: 통과 뒤 다시 해서 미달이면 미통과),
  *   시도의 history_id를 이 레코드 ID로 채운다(SRS-LRN-007, SRS-STA-004).
  * @returns {any[]}
  */
@@ -64,8 +65,8 @@ export function buildHistoryRecords(p) {
   for (const r of records) {
     const mine = attempts.filter((a) => r.target_ids.includes(a.sentence_ids[0]));
     mine.forEach((a) => { a.history_id = r.id; });
-    const scored = mine.filter((a) => a.passed);
-    if (scored.length) r.score = scored.at(-1).match_rate;
+    const last = mine.filter((a) => !a.practice).at(-1);
+    if (last?.passed) r.score = last.match_rate;
   }
   return records;
 }

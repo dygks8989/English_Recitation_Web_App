@@ -73,7 +73,7 @@ test('TC-STA-005 ① 취약 분류·해제 시나리오 10건', () => {
   assert.deepEqual(run([1, 2, 3, 4, 5, 6, 7]).recent_scores_json, [3, 4, 5, 6, 7]);
 });
 
-test('평가 1회의 문장별 점수: 첫 본 시도(연습 제외), 퀴즈는 문항 평균', () => {
+test('평가 1회의 문장별 점수: 마지막 본 시도(연습 제외, 다시 = 재평가), 퀴즈는 문항 평균', () => {
   const m = sessionScores([
     { kind: 'write', sentence_ids: ['a'], match_rate: 60, practice: false },
     { kind: 'write', sentence_ids: ['a'], match_rate: 100, practice: true },
@@ -83,7 +83,7 @@ test('평가 1회의 문장별 점수: 첫 본 시도(연습 제외), 퀴즈는 
     { kind: 'quiz', sentence_ids: ['d'], match_rate: 70, is_correct: false },
     { kind: 'quiz', sentence_ids: [], vocabulary_id: 'v1', is_correct: true },
   ]);
-  assert.deepEqual(Object.fromEntries(m), { a: 60, b: 97, c: 97, d: 85 });
+  assert.deepEqual(Object.fromEntries(m), { a: 90, b: 97, c: 97, d: 85 });
   const w = sessionWordResults([
     { kind: 'quiz', vocabulary_id: 'v1', is_correct: true }, { kind: 'quiz', vocabulary_id: 'v2', is_correct: true }, { kind: 'quiz', vocabulary_id: 'v2', is_correct: false },
   ]);
