@@ -280,6 +280,10 @@ svg { flex-shrink: 0; }
 .study-text { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 20px; }
 .study-sentences { margin: 0; font-family: var(--font-read); font-size: 21px; line-height: 1.7; }
 .study-sentences .s { cursor: default; }
+/* 묶음 단위: 여러 문장을 조금 작게, 음성이 읽는 문장은 파란 글자 */
+.study-sentences.bundle { font-size: 18px; line-height: 1.7; }
+.study-sentences.bundle .s { transition: color .2s; }
+.study-sentences .s.now { color: var(--accent-ink); }
 .hidden-text { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; padding: 8px 0; }
 .hidden-text .study-sentences { text-align: left; align-self: stretch; }
 .study-status:empty { display: none; }

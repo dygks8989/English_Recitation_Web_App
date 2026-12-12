@@ -2563,11 +2563,22 @@ try {
     await page.getByRole('button', { name: '해석 보기' }).click();
     await page.locator('.study-text .s-tr .s-tr-text', { hasText: '[번역] Line 1 of this part' }).waitFor({ timeout: 8000 });
     await page.screenshot({ path: `${OUT}/80-auto-follow.png` });
+    if ((await page.locator('.study-text .s').count()) !== 1) fail('LRN-001: 문장별 단위는 지금 문장 하나만 보여야 함');
     await page.getByText('이번에는 원문 없이 들어요').waitFor({ timeout: 8000 });
     if (await page.locator('.study-text').getByText('Line 1 of this part').count()) fail('CNT-009: 숨김 회차에 원문 노출');
     await page.screenshot({ path: `${OUT}/81-auto-hidden.png` });
     const first = await page.evaluate(() => window.__spoken.filter((x) => x.startsWith('Line 1 of')).length);
     if (first !== 3) fail('CNT-009: 먼저 듣기 + 따라 읽기 2회 = 3회 재생이어야 함: ' + first);
+    // 3단계: 묶음 보며 듣기 — 모든 문장을 작은 글씨로, 읽는 문장은 파란 글자로 따라간다
+    await page.goto(base + `#/study/${autoC[0].id}/3`);
+    await page.locator('.study-sentences.bundle .s.now', { hasText: /^Line 2 of/ }).waitFor({ timeout: 8000 });
+    const bund = await page.evaluate(() => {
+      const p = document.querySelector('.study-sentences.bundle');
+      const now = p.querySelector('.s.now');
+      return { n: p.querySelectorAll('.s').length, size: getComputedStyle(p).fontSize, nowColor: getComputedStyle(now).color, otherColor: getComputedStyle(p.querySelector('.s:not(.now)')).color };
+    });
+    if (bund.n < 2 || bund.size !== '18px' || bund.nowColor === bund.otherColor) fail('LRN-001: 묶음 표시 ' + JSON.stringify(bund));
+    await page.screenshot({ path: `${OUT}/81b-auto-bundle.png` });
     await page.evaluate(() => { window.__ttsDelay = 30; window.__spoken = []; });
     // 7단계: 묶음 1 문장 듣고 쓰기 — 자동 1회 재생, 미달이면 넘어가기
     await page.goto(base + `#/study/${autoC[0].id}/7`);

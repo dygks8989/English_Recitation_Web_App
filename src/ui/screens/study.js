@@ -6,6 +6,7 @@
  * - 평가형 단계(⑥⑦⑧⑨)는 studyEval.js의 mountEval이 맡고, 완료 시 시도(attempt)를 이력과 함께 저장한다.
  * - 단위 반복의 숨김 회차(runner.state.hidden)는 원문 숨김 단계처럼 그린다. 해석(settings.translate)은
  *   "해석 보기" 버튼으로 켤 때만 번역해 원문이 보이는 동안 문장 아래에 보인다(기본 끔, 선택은 기기에 기억, SRS-CNT-009).
+ * - 원문 표시: 문장별 단위는 지금 문장 하나만, 묶음 단위는 모든 문장을 작은 글씨로 보이고 읽는 문장을 파랗게 표시하며 따라 스크롤한다(SRS-LRN-001).
  * - 자동 생성 콘텐츠(content.auto)의 마지막 묶음을 마치면 패키지 평가로 안내한다(SRS-CNT-020).
  * 경로: #/study/:id/:from — from = resume | restart | 단계 번호(1부터)
  * 키보드: Space 재생/일시정지, ←/→ 이전·다음 문장, R 다시 듣기(평가형 단계의 키는 studyEval.js).
@@ -179,6 +180,7 @@ export async function renderStudy(main, contentId, from) {
   function goStep(i, unit = 0, autoStart = true) {
     if (i < 0 || i >= steps.length) return;
     clearTimeout(autoTimer);
+    followAt = -1;
     runner.dispose();
     evalCtl?.dispose();
     evalCtl = null;
@@ -278,6 +280,20 @@ export async function renderStudy(main, contentId, from) {
   }
 
   let peekSentence = -1;
+  /** 묶음 단위에서 읽는 문장이 바뀌면 그 문장이 화면(아래 조작 막대 위)에 들어오게 스크롤한다. */
+  let followAt = -1;
+  function followReading(i) {
+    if (i === followAt) return;
+    followAt = i;
+    const el = i >= 0 ? textBox.querySelector('.s.now') : null;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const head = textBox.closest('.study')?.querySelector('.study-head');
+    const top = head ? head.getBoundingClientRect().bottom + 8 : 72;
+    const bottom = window.innerHeight - (controls.parentElement?.offsetHeight || 0) - 16;
+    if (r.top < top || r.bottom > bottom) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+
   function paint() {
     const s = steps[stepIndex];
     const type = getStepType(s.step_type);
@@ -322,12 +338,16 @@ export async function renderStudy(main, contentId, from) {
         h('strong', null, type.runnable ? t('study.noSentence') : t('study.soonTitle', { name: t(`step.${s.step_type}`) })),
         h('p', { style: 'margin: 6px 0 0' }, type.runnable ? t('study.noSentenceBody') : t('study.soonBody'))));
     } else if (show) {
-      // 해석: 문장별 단위면 지금 문장만, 묶음이면 모든 문장 아래
+      // 문장별 단위는 지금 문장 하나만 보인다(여러 문장을 한꺼번에 늘어놓지 않는다).
+      // 묶음 단위는 모든 문장을 조금 작은 글씨로 보이고, 음성이 읽는 문장을 파란 글자로 표시하며 화면이 따라간다.
+      const bundle = s.settings.unit === 'bundle' && sents.length > 1;
       const trOn = s.settings.translate && trShow && !trFailed;
-      const trAt = (i) => trOn && (s.settings.unit === 'bundle' || i === st.sentence);
-      textBox.replaceChildren(h('p', { class: 'study-sentences', lang: 'en' }, sents.flatMap((x, i) => [
-        h('span', { class: 's' + (i === st.sentence && st.phase !== 'done' && st.phase !== 'idle' ? ' now' : '') }, x.text), ' ',
-        trAt(i) ? trNote(x) : null])));
+      const reading = st.phase !== 'done' && st.phase !== 'idle';
+      const shown = bundle ? sents.map((x, i) => [x, i]) : [[sents[Math.min(st.sentence, sents.length - 1)], st.sentence]];
+      textBox.replaceChildren(h('p', { class: 'study-sentences' + (bundle ? ' bundle' : ''), lang: 'en' }, shown.flatMap(([x, i]) => [
+        h('span', { class: 's' + (bundle && reading && i === st.sentence ? ' now' : '') }, x.text), ' ',
+        trOn ? trNote(x) : null])));
+      if (bundle) followReading(reading ? st.sentence : -1);
     } else {
       // 숨김: 현재 문장 외 텍스트는 DOM에 넣지 않는다.
       const cur = sents[st.sentence];
