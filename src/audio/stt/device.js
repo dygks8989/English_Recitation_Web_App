@@ -14,11 +14,13 @@ import { createRecorder } from '../recorder.js';
 export const DEVICE_STT_ID = 'device';
 
 /**
- * 원문 참고 인식의 로짓 가산점(engine/bias.js). LibriSpeech 표본 73문장(Moonshine tiny) 실측:
- * 가산점 0/2/3/4/5/8 → WER 10.0/6.2/4.9/2.9/2.1/1.7%. 원문을 바꿔 넣었을 때 실제로 말하지 않은 원문 단어가 나온 경우
- * (철자 비슷한 단어 45건·무관한 단어 73건·말하지 않은 단어 끼워 넣기 73건)는 5까지 0건, 8에서 7·0·3건 → 여유를 두고 4.
+ * 원문 참고 인식의 로짓 가산점(engine/bias.js). LibriSpeech 표본 73문장 실측(tiny / base):
+ * 가산점 0/4/6/7/8/10 → WER tiny 10.0/2.9/2.1/2.1/1.7/1.5%, base 8.7/2.9/2.5/2.1/–/–%.
+ * 원문을 바꿔 넣었을 때 말하지 않은 원문 단어가 나온 경우(철자 비슷한 단어 45건·무관한 단어 73건·끼워 넣기 73건):
+ * 4 → 0·0·0, 7 → tiny 5·0·2 / base 3·0·1, 10 → tiny 14·4·7.
+ * 잘 발음해도 다른 단어로 잡히는 일이 더 문제라는 사용자 판단으로 7(무관한 단어 0건 유지, 비슷한 단어 ≤ 11%).
  */
-export const STT_BIAS_WEIGHT = 4;
+export const STT_BIAS_WEIGHT = 7;
 
 /** 인식 엔진 파일(같은 출처). 모델 설치 직후 미리 받아 서비스 워커에 캐시한다(오프라인 대비). */
 export const STT_ENGINE_FILES = ['src/audio/stt/sttWorker.js', 'src/audio/stt/engine/seq2seq.js', 'src/audio/stt/engine/tokenizer.js',
