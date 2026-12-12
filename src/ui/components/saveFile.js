@@ -5,7 +5,7 @@
 import { h } from '../../core/dom.js';
 import { trackOverlay } from '../../core/router.js';
 import { t } from '../../core/i18n.js';
-import { getSetting, setSetting } from '../../data/index.js';
+import { getSetting, setSetting, log } from '../../data/index.js';
 import { toast } from './feedback.js';
 
 /** 브라우저가 내려받기로 저장한다(Android는 다운로드 폴더). */
@@ -42,7 +42,8 @@ export function savedFolder() {
 /** 폴더 쓰기 권한을 확인하고, 없으면 요청한다(버튼 누름 안에서 불러야 한다). */
 async function ensureWritable(dir) {
   const mode = { mode: 'readwrite' };
-  if ((await dir.queryPermission?.(mode)) === 'granted') return true;
+  if (typeof dir.queryPermission !== 'function') return true; // 권한 API가 없는 브라우저는 써 보고 판단한다
+  if ((await dir.queryPermission(mode)) === 'granted') return true;
   return (await dir.requestPermission?.(mode)) === 'granted';
 }
 
@@ -68,6 +69,16 @@ async function freeName(dir, name) {
 export async function writeToFolder(dir, file) {
   const name = await freeName(dir, file.name);
   const fh = await dir.getFileHandle(name, { create: true });
+  try { await writeHandle(fh, file); } catch (e) { await dir.removeEntry(name).catch(() => {}); throw e; }
+  return name;
+}
+
+/**
+ * 파일 핸들에 조각 단위로 쓰고 크기를 대조한다(크기가 다르면 'SizeMismatch' 오류).
+ * @param {FileSystemFileHandle} fh
+ * @param {File} file
+ */
+export async function writeHandle(fh, file) {
   const w = await fh.createWritable();
   try {
     for (let o = 0; o < file.size; o += WRITE_CHUNK) {
@@ -76,15 +87,26 @@ export async function writeToFolder(dir, file) {
     await w.close();
   } catch (e) {
     await w.abort?.().catch(() => {});
-    await dir.removeEntry(name).catch(() => {});
     throw e;
   }
-  if ((await fh.getFile()).size !== file.size) {
-    await dir.removeEntry(name).catch(() => {});
-    throw new Error('size mismatch');
-  }
-  return name;
+  const size = (await fh.getFile().catch(() => null))?.size;
+  // 크기를 읽을 수 없는 저장소(일부 Android 위치)는 쓰기 성공으로 본다.
+  if (size != null && size !== file.size) throw Object.assign(new Error(`size ${size}/${file.size}`), { name: 'SizeMismatch' });
 }
+
+/** 확장자 → 저장 위치 선택 대화상자의 형식 목록. */
+const PICK_TYPES = {
+  rbak: { 'application/octet-stream': ['.rbak'] },
+  rpkg: { 'application/octet-stream': ['.rpkg'] },
+  zip: { 'application/zip': ['.zip'] },
+  mp3: { 'audio/mpeg': ['.mp3'] },
+};
+
+/** 폴더 선택은 없고 파일 저장 위치 선택만 있는 브라우저(Android Chrome 등). */
+export const canPickFile = () => typeof globalThis.showSaveFilePicker === 'function';
+
+/** 오류를 사용자 문구 꼬리로(원인 파악용 이름). */
+const errTag = (e) => (e?.name && e.name !== 'Error' ? e.name : String(e?.message || 'error')).slice(0, 60);
 
 /**
  * 저장 방법 대화상자. 하나라도 저장하면 true.
@@ -105,6 +127,8 @@ export function saveFileDialog(file, opt) {
     const onKey = (e) => { if (e.key === 'Escape') close(); };
     const canShare = !!navigator.canShare?.({ files: [file] });
     const canPick = canPickFolder();
+    const canFile = !canPick && canPickFile();
+    const ext = file.name.split('.').pop().toLowerCase();
     const status = h('p', { class: 'small muted', role: 'status', style: 'margin: 0' });
     const folderLine = h('span', { class: 'small muted' });
     const clearBtn = h('button', { class: 'btn ghost', onClick: async () => { await setSetting('backup.saveFolder', null); showFolder(); } }, t('save.folderClear'));
@@ -127,8 +151,28 @@ export function saveFileDialog(file, opt) {
         await mark(t('save.savedFolder', { folder: dir.name, name }));
       } catch (e) {
         console.error(e);
+        log('WARN', 'op', 'save to folder failed', { error: errTag(e) });
         download(file);
-        await mark(t('save.folderFail'));
+        await mark(t('save.folderFail', { err: errTag(e) }));
+      } finally { busy = false; }
+    };
+    /** 폴더 선택이 없는 브라우저: 저장 위치를 골라 바로 저장한다(id로 지난 위치에서 열린다). */
+    const onPickFile = async () => {
+      if (busy) return;
+      let fh;
+      try {
+        fh = await globalThis.showSaveFilePicker({ id: 'recitation-save', suggestedName: file.name,
+          ...(PICK_TYPES[ext] ? { types: [{ description: opt.typeLabel || file.name, accept: PICK_TYPES[ext] }] } : {}) });
+      } catch (e) { if (e?.name !== 'AbortError') { console.error(e); status.textContent = t('save.pickFail', { err: errTag(e) }); } return; }
+      busy = true;
+      status.textContent = t('save.writing');
+      try {
+        await writeHandle(fh, file);
+        await mark(t('save.savedAs', { name: fh.name }));
+      } catch (e) {
+        console.error(e);
+        log('WARN', 'op', 'save picker write failed', { error: errTag(e) });
+        status.textContent = t('save.pickFail', { err: errTag(e) });
       } finally { busy = false; }
     };
     const onPick = async () => {
@@ -147,6 +191,8 @@ export function saveFileDialog(file, opt) {
       h('button', { class: 'btn' + (canShare ? '' : ' primary'), onClick: onDownload }, t('save.download')),
       canPick ? h('div', { class: 'row', style: 'gap: 8px; flex-wrap: wrap' }, h('button', { class: 'btn', onClick: onPick }, t('save.pick')), clearBtn) : null,
       canPick ? folderLine : null,
+      canFile ? h('button', { class: 'btn', onClick: onPickFile }, t('save.pickFile')) : null,
+      canFile ? h('span', { class: 'small muted' }, t('save.pickFileHint')) : null,
     ];
     const scrim = h('div', { class: 'sheet-scrim center' },
       h('div', { class: 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'sv-t' },
