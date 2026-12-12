@@ -346,7 +346,16 @@ export async function renderStudy(main, contentId, from) {
       const shown = bundle ? sents.map((x, i) => [x, i]) : [[sents[Math.min(st.sentence, sents.length - 1)], st.sentence]];
       textBox.replaceChildren(h('p', { class: 'study-sentences' + (bundle ? ' bundle' : ''), lang: 'en' }, shown.flatMap(([x, i]) => [
         h('span', { class: 's' + (bundle && reading && i === st.sentence ? ' now' : '') }, x.text), ' ',
-        trOn ? trNote(x) : null])));
+        trOn ? trNote(x) : null])),
+        // 해석 켜고 끄기: 원문 카드 오른쪽 아래의 작은 버튼(화면 폭 버튼으로 늘어놓지 않는다)
+        s.settings.translate && type.fields.includes('translate') ? h('div', { class: 'study-text-tools' },
+          h('button', { class: 'pill-btn', type: 'button', 'aria-pressed': String(trShow), onClick: () => {
+            userInput();
+            trShow = !trShow;
+            localStorage.setItem(TR_SHOW_KEY, trShow ? '1' : '0');
+            paint();
+            ensureTranslations(s);
+          } }, t(trShow ? 'study.trHide' : 'study.trShow'))) : null);
       if (bundle) followReading(reading ? st.sentence : -1);
     } else {
       // 숨김: 현재 문장 외 텍스트는 DOM에 넣지 않는다.
@@ -386,13 +395,6 @@ export async function renderStudy(main, contentId, from) {
     replaceChildren(extras,
       runnable && fields.includes('record') && recorder.supported ? h('label', { class: 'toggle' }, t('study.recordToggle'),
         h('input', { type: 'checkbox', checked: recordOn, onChange: (e) => { recordOn = e.target.checked; } })) : null,
-      runnable && show && s.settings.translate && type.fields.includes('translate') ? h('button', { class: 'btn', 'aria-pressed': String(trShow), onClick: () => {
-        userInput();
-        trShow = !trShow;
-        localStorage.setItem(TR_SHOW_KEY, trShow ? '1' : '0');
-        paint();
-        ensureTranslations(s);
-      } }, t(trShow ? 'study.trHide' : 'study.trShow')) : null,
       url ? h('button', { class: 'btn', onClick: () => { new Audio(url).play().catch(() => {}); } }, icon('play', 18), t('study.playRecording')) : null);
 
     // 버튼 상태

@@ -284,6 +284,13 @@ svg { flex-shrink: 0; }
 .study-sentences.bundle { font-size: 18px; line-height: 1.7; }
 .study-sentences.bundle .s { transition: color .2s; }
 .study-sentences .s.now { color: var(--accent-ink); }
+.study-sentences .s:hover { background: none; } /* 학습 화면 문장은 누를 수 없으므로 마우스 배경 없음 */
+.study-sentences .s-tr { margin: 6px 0 12px; padding-left: 10px; border-left-width: 2px; font-size: 15px; line-height: 1.6; color: var(--sub); }
+.study-sentences .s-tr:last-child { margin-bottom: 0; }
+.study-text-tools { display: flex; justify-content: flex-end; margin-top: 12px; }
+.pill-btn { min-height: 40px; padding: 0 16px; border: 1px solid var(--line); border-radius: 20px; background: none; color: var(--sub); font: inherit; font-size: 13px; cursor: pointer; }
+.pill-btn[aria-pressed='true'] { border-color: var(--accent); color: var(--accent-ink); background: var(--accent-soft); }
+.pill-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .hidden-text { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; padding: 8px 0; }
 .hidden-text .study-sentences { text-align: left; align-self: stretch; }
 .study-status:empty { display: none; }
