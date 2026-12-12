@@ -14,6 +14,9 @@
  * 종료 토큰이 최댓값이면 비교 없이 멈춘다(음성이 끝났는데 원문의 다음 단어를 지어내지 않게).
  */
 
+/** 한 단어 건너뛴 원문 단어(그다음 단어)의 가산점 비율(다음 단어 = 1). */
+export const SKIP_RATIO = 0.5;
+
 /**
  * @param {any} ort onnxruntime-web 모듈
  * @param {{ encoder: any, decoder: any }} sessions
@@ -102,19 +105,21 @@ export async function greedyDecode(ort, { encoder, decoder }, o) {
       heard.ids.push(nx);
       heard.st = await run(heard.st, [nx]);
     }
-    // ② 원문 단어(다음·그다음). 들은 단어가 그중 하나면 들은 단어도 원문 단어이므로 같은 가산점을 받는다
-    //    (그래야 바로 다음 단어를 맞게 들었을 때 그다음 단어가 가산점으로 이겨 단어를 빠뜨리지 않는다).
+    // ② 원문 단어: 다음 단어는 가산점 전체, 한 단어 건너뛴 그다음 단어는 SKIP_RATIO만큼(건너뛰기는 드물다).
+    //    들은 단어가 그중 하나면 들은 단어도 그 가산점을 받는다 — 다음 단어를 맞게 들었을 때 그다음 단어가 이겨
+    //    단어가 빠지지 않고, 모델이 단어를 건너뛰어 들었을 때는 다음 단어가 더 큰 가산점으로 되살아난다.
     const heardKey = key(heard.ids);
-    const cands = o.bias.nextWords().map((w) => o.encodeWord(w)).filter((ids) => ids?.length);
-    const heardIsRef = cands.some((ids) => key(ids) === heardKey);
+    const bonus = (i) => o.bias.weight * (i === 0 ? 1 : SKIP_RATIO);
+    const cands = o.bias.nextWords().map((w, i) => ({ ids: o.encodeWord(w), bonus: bonus(i) })).filter((c) => c.ids?.length);
+    const same = cands.find((c) => key(c.ids) === heardKey);
     let best = heard;
-    let bestScore = heard.score + (heardIsRef ? o.bias.weight : 0);
-    for (const ids of cands) {
-      if (key(ids) === heardKey || out.length + ids.length > o.maxTokens) continue;
+    let bestScore = heard.score + (same ? same.bonus : 0);
+    for (const c of cands) {
+      if (c === same || key(c.ids) === heardKey || out.length + c.ids.length > o.maxTokens) continue;
       let cur = st;
       let score = 0;
-      for (const id of ids) { score += logp(cur, id); cur = await run(cur, [id]); }
-      if (score + o.bias.weight > bestScore) { best = { ids, score, st: cur }; bestScore = score + o.bias.weight; }
+      for (const id of c.ids) { score += logp(cur, id); cur = await run(cur, [id]); }
+      if (score + c.bonus > bestScore) { best = { ids: c.ids, score, st: cur }; bestScore = score + c.bonus; }
     }
     for (const id of best.ids) { out.push(id); o.bias.push(id); }
     st = best.st;
