@@ -157,7 +157,7 @@ export class EvalSession {
   }
 
   /**
-   * 틀린 부분 다시(SRS-WRT-007, SRS-SPK-013): 직전 결과의 오류 문장만 출제한다.
+   * 오류 문장만 연습 출제(통과 판정에 쓰지 않음). 0.24.0부터 평가 화면은 쓰지 않고 "다시"(retry = 재평가)만 둔다(SRS-WRT-007).
    * @param {{ blanks?: boolean }} [opt] blanks: 오류 단어를 빈칸으로 바꾼 문장을 단서로 제공
    * @returns {boolean} 출제할 오류가 있으면 true
    */

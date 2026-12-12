@@ -30,6 +30,23 @@ test('LRN-007/WRT: 통과 기준 미달이면 재시도, 통과해야 다음 단
   assert.equal(s.attempts[0].input_text, 'Four score and years');
 });
 
+test('WRT-007: 다시 = 재평가 — 통과 후에도 다시 하면 새 시도로 판정한다(연습 아님)', () => {
+  const s = mk('write_recite', { unit: 'sentence', passRate: 80 });
+  assert.equal(s.submit('four score and seven years ago').passed, true);
+  s.retry();
+  assert.equal(s.state.phase, 'input');
+  assert.deepEqual(s.targets.map((x) => x.id), ['s1'], '같은 단위');
+  const a = s.submit('four');
+  assert.equal(a.practice, false);
+  assert.equal(a.passed, false);
+  assert.equal(s.state.passed, false, '재평가 결과로 판정');
+  assert.equal(s.next(), false);
+  s.retry();
+  assert.equal(s.submit('four score and seven years ago').passed, true);
+  assert.equal(s.next(), false);
+  assert.equal(s.state.unit, 1);
+});
+
 test('LRN-007/CNT-009: 미달 시 넘어가기 허용 — 미통과로 기록하고 다음 단위·완료', () => {
   const off = mk('write_recite', { unit: 'sentence' });
   off.submit('Four');

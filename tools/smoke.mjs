@@ -346,7 +346,7 @@ try {
   await page.getByText('Gettysburg 전체').waitFor();
   await page.getByText('3/3 완료').waitFor();
 
-  // ---------- 스프린트 3: 쓰기 암송(⑧) 오답 → 틀린 부분 다시 → 통과, 말하기 암송(⑥) 녹음 → 인식 → 통과 ----------
+  // ---------- 스프린트 3: 쓰기 암송(⑧) 오답 → 다시(재평가) → 통과, 말하기 암송(⑥) 녹음 → 인식 → 통과 ----------
   const S1 = 'Four score and seven years ago our fathers brought forth on this continent, a new nation, conceived in Liberty, and dedicated to the proposition that all men are created equal.';
   const S2 = 'Now we are engaged in a great civil war, testing whether that nation, or any nation so conceived and so dedicated, can long endure.';
   await page.goto(base);
@@ -383,15 +383,13 @@ try {
   await page.locator('.err-item').first().click();
   if ((await page.locator('.diff .w.hl').count()) < 1) fail('WRT-005: 오류 위치 포커스 안 됨');
   await page.screenshot({ path: `${OUT}/13-write-result.png`, fullPage: true });
-  // 틀린 부분 다시(빈칸) → 다 맞힘 → 연습 끝내기 → 다시 쓰기로 통과
-  await page.getByLabel('틀린 단어를 빈칸으로 보여주기').check();
-  await page.getByRole('button', { name: '틀린 부분 다시' }).click();
-  const cue = await page.locator('.eval-cue .cue').textContent();
-  if (!cue.includes('_____') || !cue.includes('Four score and')) fail('WRT-007: 빈칸 단서 이상: ' + cue);
+  // 결과의 "다시" = 연습이 아닌 재평가(틀린 부분 연습 버튼 없음): 미달 → 다시 → 통과 → 다시(재평가) → 통과
+  if (await page.getByRole('button', { name: /틀린 부분/ }).count()) fail('LRN-007: 틀린 부분 연습 버튼이 남아 있음');
+  await page.getByRole('button', { name: '다시', exact: true }).click();
   await ta.fill(S1);
   await page.getByRole('button', { name: '제출' }).click();
-  await page.getByText('틀린 부분을 모두 맞혔어요').waitFor();
-  await page.getByRole('button', { name: '연습 끝내기' }).click();
+  await page.getByText(/통과\(기준 80%\)/).waitFor();
+  await page.getByRole('button', { name: '다시', exact: true }).click();
   await ta.fill(S1.toLowerCase().replace(/[,.]/g, ''));
   await page.getByRole('button', { name: '제출' }).click();
   await page.getByText(/통과\(기준 80%\)/).waitFor();
@@ -1723,7 +1721,7 @@ try {
       await page.locator('#eval-write').fill('nothing at all');
       await page.getByRole('button', { name: '제출' }).click();
       await page.getByText(/미달\(기준 80%\)/).waitFor();
-      await page.getByRole('button', { name: '다시 쓰기' }).click();
+      await page.getByRole('button', { name: '다시', exact: true }).click();
       await page.locator('#eval-write').fill(texts[i]);
       await page.getByRole('button', { name: '제출' }).click();
       await page.getByText(/통과\(기준 80%\)/).waitFor();

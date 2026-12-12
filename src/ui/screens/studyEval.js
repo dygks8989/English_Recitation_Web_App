@@ -121,7 +121,6 @@ export function mountEval(p) {
   let peekCount = 0;
   let playCount = 0;
   let listenUsed = false;
-  let practiceBlanks = false;
   let draft = '';
   let tts = null;
   /** @type {HTMLAudioElement | null} */
@@ -551,19 +550,19 @@ export function mountEval(p) {
     const practice = !!st.practice;
     const pass = settings.passRate;
     const passed = !practice && res.rate >= pass;
-    const perfect = res.rate === 100 && !session.hasErrors;
     const head = practice ? (session.hasErrors ? t('eval.practiceAgain') : t('eval.practiceClear'))
       : pass <= 0 ? t('eval.recorded') // 패키지 평가(통과 기준 없음): 한 번 답하면 기록
         : passed ? t('eval.passed', { pass }) : t('eval.failed', { pass });
+    // "다시" = 같은 단위 재평가(연습이 아니라 정식 시도로 기록·판정). 통과했으면 보조 버튼, 미달이면 주 버튼.
+    const again = (primary) => h('button', { class: 'btn' + (primary ? ' primary' : ''), onClick: () => { p.onActivity(); session.retry(); paint(); } }, t('eval.again'));
     const actions = [];
     if (practice) {
-      if (session.hasErrors) actions.push(h('button', { class: 'btn', onClick: () => { p.onActivity(); session.practiceErrors({ blanks: practiceBlanks }); paint(); } }, t('eval.practice')));
       actions.push(h('button', { class: 'btn primary', onClick: () => { p.onActivity(); session.endPractice(); paint(); } }, t('eval.endPractice')));
     } else {
-      if (!perfect) actions.push(h('button', { class: 'btn', onClick: () => { p.onActivity(); session.practiceErrors({ blanks: practiceBlanks }); paint(); } }, t('eval.practice')));
+      if (passed) actions.push(again(false));
       if (session.canSkip) actions.push(h('button', { class: 'btn', onClick: () => goNext(true) }, t('eval.skip'), ' ›'));
       if (passed) actions.push(h('button', { class: 'btn primary', onClick: () => goNext() }, t(session.state.unit + 1 < session.state.units || st.repeats === 0 || st.repeat + 1 < st.repeats ? 'eval.next' : 'eval.finishStep'), ' ›'));
-      else actions.push(h('button', { class: 'btn primary', onClick: () => { p.onActivity(); session.retry(); paint(); } }, t(kind === 'speak' ? 'eval.recordAgain' : 'eval.writeAgain')));
+      else actions.push(again(true));
     }
     return h('div', { class: 'eval-result' },
       h('section', { class: 'card result-card', 'aria-labelledby': 'res-rate' },
@@ -586,8 +585,6 @@ export function mountEval(p) {
       kind === 'speak' ? pronCard(pronView || { status: 'off', reason: null }, pronView?.retry) : null,
       lookupCard(session.targets),
       h('div', { class: 'eval-actions' },
-        !practice && !perfect || (practice && session.hasErrors) ? h('label', { class: 'toggle small' }, t('eval.blanks'),
-          h('input', { type: 'checkbox', checked: practiceBlanks, onChange: (e) => { practiceBlanks = e.target.checked; } })) : null,
         h('div', { class: 'row', style: 'gap: 8px' }, actions)));
   }
 
