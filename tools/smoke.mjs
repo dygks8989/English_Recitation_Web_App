@@ -2500,7 +2500,7 @@ try {
     await page.getByRole('button', { name: '제출' }).click();
     await page.getByRole('button', { name: '다음 ›', exact: true }).click();
     await page.getByText(`문장 2 / ${pkgSents.length}`).waitFor();
-    await page.getByRole('link', { name: '닫기' }).click();
+    await page.getByRole('link', { name: '학습 종료' }).click();
     await page.getByRole('heading', { name: '하던 평가가 있어요' }).waitFor();
     await page.locator('.eval-resume').getByText(`1/${pkgSents.length} 단위 저장됨`).waitFor();
     await page.locator('.eval-hist li').first().getByText(`진행 중 1/${pkgSents.length}`).waitFor();
