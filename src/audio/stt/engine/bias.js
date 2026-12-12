@@ -6,13 +6,20 @@
  * 처리 로직:
  * 1. 원문·인식 중인 글을 비교형으로 바꾼다: 소문자, 영문·숫자·아포스트로피만, 단어 사이 공백 하나, 앞에 공백.
  *    토큰 조각도 같은 형태로 바꾼다(▁/Ġ → 공백, 문장부호만 있는 조각은 빈 문자열 → 가산점 없음).
- * 2. 지금까지 인식한 글의 끝 두 단어(쓰는 중인 단어 포함)가 원문 어디에 있는지 찾는다(없으면 한 단어, 그래도 없으면 가산점 없음).
- *    아직 아무것도 없으면 원문 맨 앞(이전 구간의 결과가 있으면 그 뒤)에서 시작한다.
- * 3. 찾은 위치마다 원문의 남은 부분이 그 토큰 조각으로 시작하면 가산점을 준다.
- * 4. 원문에서는 앞으로만, 가장 가까운 곳으로 간다: 지금까지 맞춘 위치(cursor)보다 앞의 위치는 버리고, 남은 위치 중
- *    가장 앞의 하나만 쓴다. 원문을 다 읽은 뒤 첫 단어가 다시 나오거나 원문에 같은 구절("the Spirit")이 여러 번 있을 때,
- *    가산점이 되돌아가 같은 문장을 반복시키거나 뒤쪽 문장으로 건너뛰지 않게 한다.
+ * 2. 원문에서 지금 위치(cursor)를 추적한다. 위치는 확실한 단서로만 옮긴다:
+ *    끝 세 단어(쓰는 중인 단어 포함)가 원문에 있으면 그중 cursor에 가장 가까운 곳(앞뒤 모두),
+ *    없으면 끝 두 단어가 cursor 앞뒤 STRONG_NEAR자 안에 있는 곳 중 가장 가까운 곳.
+ *    약한 단서(끝 한 단어)는 cursor부터 WEAK_AHEAD자 안(몇 단어 건너뜀)에서만 쓰고 위치는 옮기지 않는다.
+ *    — 긴 원문(장 전체)에서 "be"·"god's" 같은 흔한 단어 하나로 뒤쪽 절로 건너뛰어 그곳 원문을 밀어 넣던 문제를 막는다.
+ *    앞 구간 결과(prefix)는 단어마다 같은 규칙으로 넣어 위치를 잡는다. 아무것도 없으면 원문 맨 앞.
+ * 3. 찾은 위치에서 원문의 남은 부분이 그 토큰 조각으로 시작하면 가산점을 준다. 원문을 다 읽었으면 가산점 없음
+ *    (다 읽은 뒤 첫 단어가 다시 나와도 약한 단서는 앞쪽만 보므로 되돌아가 반복시키지 않는다).
  */
+
+/** 끝 두 단어 단서로 위치를 옮길 수 있는 거리(자, 앞뒤). 더 먼 곳은 끝 세 단어가 맞아야 옮긴다. */
+export const STRONG_NEAR = 150;
+/** 끝 한 단어(약한 단서)로 가산점을 줄 수 있는 거리(자, 지금 위치부터 앞쪽만). 몇 단어 건너뛴 경우까지. */
+export const WEAK_AHEAD = 40;
 
 /** 토큰 조각 → 비교형. 바이트 폴백(<0xNN>)·특수 토큰(<s> 등)은 빈 문자열. @param {string} piece */
 export function normPiece(piece) {
@@ -53,43 +60,44 @@ export function indexPieces(pieces) {
  */
 export function createReferenceBias(index, opt) {
   const ref = normText(opt.text).replace(/ ?$/, ' ');
-  const prefix = normText(opt.prefix || '').trimEnd();
-  let hyp = '';
-  /** 원문에서 지금까지 맞춘 위치. 이보다 앞의 위치로는 돌아가지 않는다. */
+  let text = '';
+  /** 원문에서 지금 위치(남은 원문의 시작 인덱스). 확실한 단서로만 옮긴다. */
   let cursor = 0;
 
-  /** 원문에서 지금 이어 쓸 위치(남은 원문의 시작 인덱스)들. */
-  function positions() {
-    const all = (prefix + hyp).replace(/\s+/g, ' ');
-    if (!all.trim()) return [0];
-    // 끝 두 단어 → 한 단어 순으로 원문에서 찾는다.
-    const starts = [];
-    for (let i = all.length - 1; i >= 0 && starts.length < 2; i--) if (all[i] === ' ') starts.push(i);
-    for (const s of starts.map((i) => all.slice(i))) {
-      const out = [];
-      for (let at = ref.indexOf(s); at >= 0; at = ref.indexOf(s, at + 1)) if (at + s.length >= cursor) { out.push(at + s.length); break; }
-      if (out.length) return out;
-    }
-    return [];
-  }
+  /** 원문에서 s가 끝나는 위치들. @param {string} s */
+  const ends = (s) => { const out = []; for (let at = ref.indexOf(s); at >= 0; at = ref.indexOf(s, at + 1)) out.push(at + s.length); return out; };
+  const nearest = (list) => list.reduce((m, k) => (m == null || Math.abs(k - cursor) < Math.abs(m - cursor) ? k : m), null);
 
-  if (prefix.trim()) { const at = positions(); if (at.length) cursor = Math.min(...at); }
+  /** 지금 이어 쓸 위치와 그 단서의 세기. @returns {{ pos: number, strong: boolean } | null} */
+  function locate() {
+    const all = text.replace(/\s+/g, ' ');
+    if (!all.trim()) return { pos: cursor, strong: false };
+    const sp = [];
+    for (let i = all.length - 1; i >= 0 && sp.length < 3; i--) if (all[i] === ' ') sp.push(i);
+    const tail = (n) => (sp.length >= n ? all.slice(sp[n - 1]) : null);
+    const t3 = tail(3);
+    if (t3) { const k = nearest(ends(t3)); if (k != null) return { pos: k, strong: true }; }
+    const t2 = tail(2);
+    if (t2) { const k = nearest(ends(t2).filter((e) => Math.abs(e - cursor) <= STRONG_NEAR)); if (k != null) return { pos: k, strong: true }; }
+    const t1 = tail(1);
+    if (t1) { const k = nearest(ends(t1).filter((e) => e >= cursor && e <= cursor + WEAK_AHEAD + t1.length)); if (k != null) return { pos: k, strong: false }; }
+    return null;
+  }
+  const update = () => { const r = locate(); if (r?.strong) cursor = r.pos; };
+
+  for (const w of normText(opt.prefix || '').trim().split(' ').filter(Boolean)) { text += ' ' + w; update(); }
 
   return {
     weight: opt.weight,
-    push(id) {
-      hyp += index.norm[id] || '';
-      const at = positions();
-      if (at.length) cursor = Math.min(...at);
-    },
+    push(id) { text += index.norm[id] || ''; update(); },
     boosted() {
       const set = new Set();
-      for (const k of positions()) {
-        const rest = ref.slice(k);
-        if (!rest.trim()) continue;
-        for (const id of index.one.get(rest[0]) || []) set.add(id);
-        for (const id of index.two.get(rest.slice(0, 2)) || []) if (rest.startsWith(index.norm[id])) set.add(id);
-      }
+      const r = locate();
+      if (!r) return set;
+      const rest = ref.slice(r.pos);
+      if (!rest.trim()) return set;
+      for (const id of index.one.get(rest[0]) || []) set.add(id);
+      for (const id of index.two.get(rest.slice(0, 2)) || []) if (rest.startsWith(index.norm[id])) set.add(id);
       return set;
     },
   };
