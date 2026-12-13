@@ -141,6 +141,15 @@ test('DIC-008 ③④: 비숙어 구는 가장 긴 숙어 + 숙어를 반영한 �
   const tr = { id: 'fake', labelKey: '', isAvailable: () => true, translate: async (xs) => xs.map(() => '우리는 싸움을 포기했다') };
   const r2 = await svc({ getTranslator: () => tr }).lookupPhrase(['we', 'gave', 'up', 'the', 'fight']);
   assert.deepEqual(r2.literal, { text: '우리는 싸움을 포기했다', machine: true, provider: 'fake' });
+  // 내 사전(SRS-DIC-009): 번역기에는 용어를 내 뜻으로 바꾼 원문을 보낸다(끌어서 고른 구의 기계 번역)
+  const sent = [];
+  const echo = { ...tr, translate: async (xs) => { sent.push(...xs); return xs; } };
+  const glossary = async (text, cats) => ({ text: cats?.includes('p:christianity') ? text.replace(/\badvocate\b/i, '보혜사') : text });
+  const g = await svc({ getTranslator: () => echo, glossary }).lookupPhrase(['give', 'you', 'another', 'Advocate'], { categories: ['p:christianity'] });
+  assert.deepEqual([sent[0], g.literal.text], ['give you another 보혜사', 'give you another 보혜사']);
+  // 내 사전 처리가 실패해도 원문으로 번역한다
+  await svc({ getTranslator: () => echo, glossary: async () => { throw new Error('x'); } }).lookupPhrase(['another', 'Advocate']);
+  assert.equal(sent.at(-1), 'another Advocate');
   // 번역이 실패하면 직역으로 대체
   const bad = { ...tr, translate: async () => { throw new Error('x'); } };
   assert.equal((await svc({ getTranslator: () => bad }).lookupPhrase(['we', 'gave', 'up', 'the', 'fight'])).literal.machine, false);

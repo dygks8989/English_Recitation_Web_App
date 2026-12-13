@@ -76,6 +76,7 @@ export function getDictionary() {
       onlineEnabled: () => !!getSetting('dictionary.online'),
       getTranslator,
       userEntries: (keys, cats) => findUserEntries(keys, cats).catch(() => []),
+      glossary: (text, cats) => glossaryText(text, cats, { lemmaDict: /** @type {any} */ (getDictionaryProvider('bundled')).lemmaDict?.() || null }),
       wordKeys: () => data.wordKeys(),
       rank: () => data.rank(),
       // 사전 호출 수 집계(SRS-ITF-015)와 API 호출 로그(SRS-MNT-004). 실패해도 검색은 계속한다.
@@ -137,6 +138,9 @@ export async function translateSentences(texts, categories, opt = {}) {
   const prepared = await Promise.all(texts.map((x) => glossaryText(x, categories, { lemmaDict }).catch(() => ({ text: x, applied: [] }))));
   const r = await getTranslator().translateDetailed(prepared.map((x) => x.text), opt);
   if (!r.texts) return r;
+  // 번역기가 끼워 넣은 뜻을 다른 말로 바꾸면 적용되지 않은 것이다. 원인을 가를 수 있게 공급자·건수만 남긴다(원문은 남기지 않음).
+  const dropped = prepared.reduce((n, x, i) => n + x.applied.filter((a) => !String(r.texts[i] || '').includes(a.meaning)).length, 0);
+  if (dropped) log('WARN', 'api', 'glossary meaning dropped by translator', { provider: r.provider, dropped });
   return { ...r, applied: prepared.map((x) => x.applied) };
 }
 

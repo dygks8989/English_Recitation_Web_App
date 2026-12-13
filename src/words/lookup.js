@@ -11,6 +11,7 @@
  *
  * 사용자 사전(SRS-DIC-009): deps.userEntries가 있으면 단어(원형 후보·원문 형태)·구 전체 키로 찾아 res.user에 담는다
  * (opt.categories = 패키지 카테고리, 맥락에 적용되는 항목만). 화면은 이것을 맨 위에 보이고, 구의 단어별 뜻·직역도 사용자 뜻을 먼저 쓴다.
+ * 구의 기계 번역도 deps.glossary로 내 사전 용어를 뜻으로 바꾼 원문을 보낸다(문장 번역과 같은 방식).
  *
  * 구 검색 처리 로직(2~5단어):
  * 1. 구 전체의 원형 조합(phraseCandidates)이 숙어 표제어와 맞으면 "숙어".
@@ -110,7 +111,8 @@ export function glossPhrase(wordList, spans) {
  *   now?: () => number,
  *   onCall?: (call: { provider: string, ms: number, status: number | string }) => void,
  *   userEntries?: (keys: string[], categories: string[] | undefined) => Promise<any[]>,
- * }} deps userEntries: 사용자 사전 항목 찾기(SRS-DIC-009) onCall: 온라인 공급자를 실제로 부를 때마다(캐시 적중 제외) 호출 — 사용량 집계·로그(SRS-ITF-015, MNT-004)
+ *   glossary?: (text: string, categories: string[] | undefined) => Promise<{ text: string }>,
+ * }} deps userEntries: 사용자 사전 항목 찾기(SRS-DIC-009) glossary: 기계 번역 전 원문 속 내 사전 용어를 그 뜻으로 바꾼다(userDict.js glossaryText) onCall: 온라인 공급자를 실제로 부를 때마다(캐시 적중 제외) 호출 — 사용량 집계·로그(SRS-ITF-015, MNT-004)
  */
 export function createDictionaryService(deps) {
   const { bundled } = deps;
@@ -296,8 +298,9 @@ export function createDictionaryService(deps) {
     const tr = deps.getTranslator?.();
     if (tr?.isAvailable()) {
       try {
-        const r = tr.translateDetailed ? await tr.translateDetailed([res.query], { from: 'en', to: 'ko', signal: opt.signal })
-          : { texts: await tr.translate([res.query], { from: 'en', to: 'ko', signal: opt.signal }), provider: tr.id };
+        const src = deps.glossary ? (await deps.glossary(res.query, opt.categories).catch(() => null))?.text || res.query : res.query;
+        const r = tr.translateDetailed ? await tr.translateDetailed([src], { from: 'en', to: 'ko', signal: opt.signal })
+          : { texts: await tr.translate([src], { from: 'en', to: 'ko', signal: opt.signal }), provider: tr.id };
         if (r.texts?.[0]) res.literal = { text: r.texts[0], machine: true, provider: r.provider };
       } catch (err) { if (opt.signal?.aborted) throw err; /* 아래 직역으로 대체 */ }
     }
