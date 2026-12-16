@@ -7,6 +7,7 @@
   "nav.settings": "설정",
   "nav.main": "주 메뉴",
   "common.back": "뒤로",
+  "common.toTop": "맨 위로",
   "settings.dailyGoal": "하루 학습 목표",
   "settings.dailyGoalHint": "홈의 '오늘의 학습' 막대가 이 시간을 채우면 목표 달성이에요.",
   "settings.minutesN": "{n}분",

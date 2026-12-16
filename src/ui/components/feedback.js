@@ -144,7 +144,8 @@ export function keepScroll(overlay) {
 /**
  * 공통 대화상자(SRS-USA-002): 버튼 순서는 [취소][확인]으로 통일한다.
  * @param {{ title: string, body?: string | Node, confirmLabel?: string, danger?: boolean, content?: Node,
- *           onConfirm?: () => boolean | void }} opt onConfirm이 false를 돌려주면 닫지 않는다.
+ *           onConfirm?: () => boolean | void, pinTop?: boolean }} opt onConfirm이 false를 돌려주면 닫지 않는다.
+ *   pinTop: 처음 열린 자리에서 위 끝을 고정한다(내용이 늘어도 창이 위로 움직이지 않고 아래로만 늘어난다).
  * @returns {Promise<boolean>}
  */
 export function confirmDialog(opt) {
@@ -163,6 +164,13 @@ export function confirmDialog(opt) {
     const scrim = h('div', { class: 'sheet-scrim center', onClick: (e) => { if (e.target === scrim) done(false); } }, box);
     restoreScroll = keepScroll(scrim);
     document.body.append(scrim);
+    if (opt.pinTop) {
+      // 가운데 정렬 창은 내용이 늘면 절반만큼 위로 올라간다 → 지금 위치를 위 여백으로 바꿔 고정한다.
+      const top = Math.max(16, Math.round(box.getBoundingClientRect().top));
+      scrim.style.alignItems = 'flex-start';
+      scrim.style.paddingTop = `${top}px`;
+      box.style.maxHeight = `calc(100dvh - ${top + 16}px)`;
+    }
     document.addEventListener('keydown', onKey);
     const untrack = trackOverlay(() => done(false));
     const unwatch = onLeave(() => done(false));

@@ -320,11 +320,19 @@ export async function renderStructure(main, documentId, focusId) {
     const cuts = new Set();
     const preview = h('ol', { class: 'split-preview', lang: 'en' });
     const wordBox = h('div', { class: 'split-words', lang: 'en', role: 'group', 'aria-label': t('struct.splitPick') });
+    // 낱말 단추는 한 번만 만들고 누를 때는 그 단추 모양과 미리보기만 바꾼다. 다시 만들면 포커스·창 스크롤이 처음으로 돌아가
+    // 누를 때마다 화면이 위로 올라갔다(v0.32.1).
+    replaceChildren(wordBox, ...words.map((w, i) => h('button', {
+      type: 'button', class: 'split-word', disabled: i === 0, 'aria-pressed': 'false',
+      onClick: (e) => {
+        cuts.has(i) ? cuts.delete(i) : cuts.add(i);
+        const btn = /** @type {HTMLElement} */ (e.currentTarget);
+        btn.classList.toggle('cut', cuts.has(i));
+        btn.setAttribute('aria-pressed', String(cuts.has(i)));
+        paint();
+      },
+    }, w)));
     const paint = () => {
-      replaceChildren(wordBox, ...words.map((w, i) => h('button', {
-        type: 'button', class: 'split-word' + (cuts.has(i) ? ' cut' : ''), disabled: i === 0, 'aria-pressed': String(cuts.has(i)),
-        onClick: () => { cuts.has(i) ? cuts.delete(i) : cuts.add(i); paint(); },
-      }, w)));
       const at = [...cuts].sort((a, b) => a - b);
       const parts = [];
       let st = 0;
@@ -336,6 +344,7 @@ export async function renderStructure(main, documentId, focusId) {
       title: t('struct.splitTitle'),
       content: h('div', { style: 'display: flex; flex-direction: column; gap: 10px' }, h('p', { class: 'small muted', style: 'margin: 0' }, t('struct.splitHint')), wordBox, preview),
       confirmLabel: t('struct.split'),
+      pinTop: true,
       onConfirm: () => { if (!cuts.size) { toast(t('struct.splitNone')); return false; } return true; },
     });
     if (!ok) return;
