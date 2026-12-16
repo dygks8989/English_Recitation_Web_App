@@ -28,6 +28,8 @@ import { stepName } from '../components/steps.js';
 import { mountEval } from './studyEval.js';
 
 const AUTO_NEXT_DELAY_MS = 1500;
+/** 문장 순환에서 듣기 칸이 끝나고 다음 칸으로 넘어가기 전 쉬는 시간. */
+const CELL_NEXT_DELAY_MS = 700;
 /** "해석 보기" 선택을 기억하는 키(recitation.* = 전체 초기화 때 함께 지움). */
 const TR_SHOW_KEY = 'recitation.study.translate';
 
@@ -49,6 +51,39 @@ export async function renderStudy(main, contentId, from) {
   // 삭제·누락된 문장 참조는 건너뛴다(SRS-ERR-012).
   const stepSentences = (s) => s.sentence_ids.map((id) => ctx.byId.get(id)).filter(Boolean);
 
+  // ---------- 문장 순환(자동 생성, v0.29.0 사용자 요구) ----------
+  // 같은 settings.cycle 이름의 연속 단계 [k0..k1]은 한 문장씩 돌아가며 한다: 문장 1로 k0 → … → k1, 문장 2로 k0 → … .
+  // 한 칸(단계 k, 문장 u)은 그 문장 하나만 대상으로 실행기·평가를 띄우고, 끝나면 이력을 그 문장으로 저장한다.
+  // 단계는 마지막 문장 칸을 마칠 때 완료로 친다. 위치 저장의 unit_index = 문장 번호 u(이어하기도 그 칸에서).
+  /** @param {number} i @returns {{ k0: number, k1: number } | null} */
+  function cycleRange(i) {
+    const c = steps[i]?.settings.cycle;
+    if (!c) return null;
+    let k0 = i, k1 = i;
+    while (k0 > 0 && steps[k0 - 1].settings.cycle === c) k0--;
+    while (k1 < steps.length - 1 && steps[k1 + 1].settings.cycle === c) k1++;
+    return { k0, k1 };
+  }
+  /** @type {{ k0: number, k1: number, u: number, n: number } | null} 지금 순환 칸 */
+  let cyc = null;
+  /** 칸 사이를 넘어가는 중(완료 상자 대신 "다음으로" 표시). */
+  let cellMoving = false;
+  /** 지금 실행하는 문장들: 순환 칸이면 그 문장 하나. */
+  const activeSentences = (s) => (cyc ? stepSentences(s).slice(cyc.u, cyc.u + 1) : stepSentences(s));
+  /**
+   * 순환 안에서 앞뒤 칸. 순환 밖으로 나가면 다음(이전) 단계의 처음.
+   * @param {1|-1} d
+   */
+  function cellTarget(d) {
+    if (!cyc) return { i: stepIndex + d, unit: 0 };
+    const { k0, k1, u, n } = cyc;
+    let i = stepIndex + d, v = u;
+    if (i > k1) { i = k0; v = u + 1; } else if (i < k0) { i = k1; v = u - 1; }
+    if (v >= n) return { i: k1 + 1, unit: 0 };
+    if (v < 0) return { i: k0 - 1, unit: 0 };
+    return { i, unit: v };
+  }
+
   // ---------- 진행 상태 ----------
   const prev = content.progress;
   let doneIds = new Set(from === 'restart' ? [] : prev?.done_step_ids || []);
@@ -62,7 +97,7 @@ export async function renderStudy(main, contentId, from) {
   /** 위치 저장. 문장 이동은 자동 저장(디바운스)하고, 단계 이동·완료는 바로 저장한다(SRS-LRN-008). */
   const savePosition = (immediate = false) => {
     position.change({
-      step_id: steps[stepIndex].id, step_index: stepIndex, unit_index: evalCtl ? evalCtl.session.state.unit : runner.state.unit,
+      step_id: steps[stepIndex].id, step_index: stepIndex, unit_index: cyc ? cyc.u : evalCtl ? evalCtl.session.state.unit : runner.state.unit,
       done_step_ids: [...doneIds], round,
     });
     if (immediate) position.flush();
@@ -248,8 +283,9 @@ export async function renderStudy(main, contentId, from) {
   const prevBtn = h('button', { class: 'btn', onClick: () => { userInput(); runner.prev(); } }, '◀ ', t('study.prevSentence'));
   const replayBtn = h('button', { class: 'icon-btn', 'aria-label': t('study.replay'), 'aria-keyshortcuts': 'R', onClick: () => { userInput(); runner.replay(); } }, icon('replay', 22));
   const nextBtn = h('button', { class: 'btn', onClick: () => { userInput(); runner.next(); } }, t('study.nextSentence'), ' ▶');
-  const prevStepBtn = h('button', { class: 'btn ghost', onClick: () => goStep(stepIndex - 1) }, '‹ ', t('study.prevStep'));
-  const nextStepBtn = h('button', { class: 'btn ghost', onClick: () => goStep(stepIndex + 1) }, t('study.nextStep'), ' ›');
+  const stepNav = (d) => { const tg = cellTarget(d); goStep(tg.i, tg.unit); };
+  const prevStepBtn = h('button', { class: 'btn ghost', onClick: () => stepNav(-1) }, '‹ ', t('study.prevStep'));
+  const nextStepBtn = h('button', { class: 'btn ghost', onClick: () => stepNav(1) }, t('study.nextStep'), ' ›');
   const controls = h('div', { class: 'study-controls' }, prevBtn, replayBtn, playBtn, nextBtn);
 
   function userInput() { clock.mark(); clearTimeout(autoTimer); }
@@ -268,6 +304,13 @@ export async function renderStudy(main, contentId, from) {
     recordUrls.forEach((u) => URL.revokeObjectURL(u));
     recordUrls.clear();
     stepIndex = i;
+    cellMoving = false;
+    {
+      const range = cycleRange(i);
+      const n = range ? stepSentences(steps[i]).length : 0;
+      cyc = range && n ? { ...range, u: Math.max(0, Math.min(unit, n - 1)), n } : null;
+    }
+    const runUnit = cyc ? 0 : unit;
     peekCount = 0;
     peeking = false;
     recordings = [];
@@ -278,7 +321,7 @@ export async function renderStudy(main, contentId, from) {
     recordOn = type.fields.includes('record') && !!s.settings.record && recorder.supported;
     const ev = evalKind(s);
     // 단계 시작 안내 음성(설정 learning.voiceGuide, 한국어 음성이 있을 때만): 안내가 끝나면 시작한다.
-    const guideText = autoStart && unit === 0 && getSetting('learning.voiceGuide') && hasKoreanVoice() && stepSentences(s).length && type.runnable
+    const guideText = autoStart && unit === 0 && getSetting('learning.voiceGuide') && hasKoreanVoice() && activeSentences(s).length && type.runnable
       ? voiceGuideText(s, type, ev) : '';
     const begin = (fn) => {
       if (!guideText) { fn(); return; }
@@ -286,12 +329,12 @@ export async function renderStudy(main, contentId, from) {
       guide = g;
       g.done.then(() => { if (guide !== g) return; guide = null; fn(); paint(); });
     };
-    if (ev && stepSentences(s).length) {
+    if (ev && activeSentences(s).length) {
       runner.load({ ...s, step_type: 'see_listen' }, [], 0);
-      begin(() => mountStepEval(s, i, ev, unit));
-    } else if (type.runnable && stepSentences(s).length) {
+      begin(() => mountStepEval(s, i, ev, runUnit));
+    } else if (type.runnable && activeSentences(s).length) {
       // 녹음 여부는 학습 화면의 토글(recordOn)이 정하므로 실행기에는 항상 녹음 시도로 넘긴다.
-      runner.load({ ...s, settings: { ...s.settings, record: true } }, stepSentences(s), unit);
+      runner.load({ ...s, settings: { ...s.settings, record: true } }, activeSentences(s), runUnit);
       ensureTranslations(s);
       if (autoStart) begin(() => runner.start());
     } else {
@@ -305,14 +348,14 @@ export async function renderStudy(main, contentId, from) {
   /** 평가형 단계 화면을 붙인다. */
   function mountStepEval(s, i, ev, unit) {
     evalCtl = mountEval({
-        host: evalHost, kind: ev, step: s, sentences: stepSentences(s), unitIndex: unit,
-        blanks: ev === 'blank' ? stepSentences(s).map((x) => ({ quizId: blankItemId(s.id, x.id), ...stepBlanksFor(s, x) })) : undefined,
+        host: evalHost, kind: ev, step: s, sentences: activeSentences(s), unitIndex: unit,
+        blanks: ev === 'blank' ? activeSentences(s).map((x) => ({ quizId: blankItemId(s.id, x.id), ...stepBlanksFor(s, x) })) : undefined,
         onActivity: () => userInput(),
         onPeek: () => ++peekCount,
         onUnit: () => savePosition(),
         onState: () => { paint(); savePosition(); },
         onComplete: (attempts, recs) => { recordings = recs; evalDone = true; completeStep(attempts); },
-        onFallbackWrite: () => { const u = evalCtl?.session.state.unit || 0; writeFallback.add(s.id); evalCtl = null; goStep(i, u); },
+        onFallbackWrite: () => { const u = cyc ? cyc.u : evalCtl?.session.state.unit || 0; writeFallback.add(s.id); evalCtl = null; goStep(i, u); },
       });
   }
 
@@ -352,10 +395,11 @@ export async function renderStudy(main, contentId, from) {
   async function completeStep(attempts = []) {
     const s = steps[stepIndex];
     clock.mark();
-    doneIds.add(s.id);
+    // 순환 칸은 마지막 문장을 마칠 때 단계 완료
+    if (!cyc || cyc.u === cyc.n - 1) doneIds.add(s.id);
     try {
       const records = buildHistoryRecords({
-        content, step: s, sentences: stepSentences(s), startedAt: stepStartedAt, endedAt: now(),
+        content, step: s, sentences: activeSentences(s), startedAt: stepStartedAt, endedAt: now(),
         activeSeconds: clock.activeSeconds, round, peekCount, recordings, attempts,
       });
       if (writeFallback.has(s.id)) records.forEach((r) => { r.result_json.substitute = 'write'; });
@@ -363,6 +407,19 @@ export async function renderStudy(main, contentId, from) {
       // 녹음 보존 정책 "평가 결과만 보존"(SRS-STA-004): 이력 저장 뒤 녹음 파일을 지운다(화면의 다시 듣기는 메모리 사본).
       if (getSetting('learning.recordingRetention') === 'result') await applyRecordingRetention('result', 0);
     } catch { toast(t('error.save')); }
+    // 순환 안의 다음 칸은 바로 이어 간다(한 문장을 듣기부터 말하기까지 끝내고 다음 문장으로).
+    if (cyc) {
+      const tg = cellTarget(1);
+      if (tg.i >= cyc.k0 && tg.i <= cyc.k1) {
+        cellMoving = true;
+        savePosition(true);
+        paintStrip();
+        paint();
+        const at = stepIndex;
+        autoTimer = setTimeout(() => { if (stepIndex === at && cellMoving) goStep(tg.i, tg.unit); }, evalDone ? 0 : CELL_NEXT_DELAY_MS);
+        return;
+      }
+    }
     savePosition(true);
     paintStrip();
     paint();
@@ -526,7 +583,7 @@ export async function renderStudy(main, contentId, from) {
   function paint() {
     const s = steps[stepIndex];
     const type = getStepType(s.step_type);
-    const sents = stepSentences(s);
+    const sents = activeSentences(s);
     const st = runner.state;
     if (peeking && st.sentence !== peekSentence) peeking = false; // 원문 보기는 해당 문장 동안만
 
@@ -545,12 +602,13 @@ export async function renderStudy(main, contentId, from) {
       progressFill.style.width = `${Math.round((pr.pos / pr.total) * 100)}%`;
       progressText.textContent = t('study.sentencePos', { m: pr.pos, total: pr.total })
         + (es && es.repeats !== 1 ? ' · ' + (es.repeats === 0 ? t('study.repeatInf', { r: es.repeat + 1 }) : t('study.repeatPos', { r: es.repeat + 1, total: es.repeats })) : '');
-      replaceChildren(statusBox, evalDone ? doneBox(last) : guide ? guideStatus() : '');
+      replaceChildren(statusBox, evalDone ? (cellMoving ? cellNextBox() : doneBox(last)) : guide ? guideStatus() : '');
       if (evalKind(s) !== type.evaluate && !evalDone) replaceChildren(statusBox, h('p', { class: 'note' }, t('eval.substituted')));
       replaceChildren(extras);
       controls.hidden = true;
       prevStepBtn.disabled = stepIndex === 0;
       nextStepBtn.disabled = last;
+      paintCycleProgress(evalDone);
       return;
     }
 
@@ -574,7 +632,7 @@ export async function renderStudy(main, contentId, from) {
       const bundle = s.settings.unit === 'bundle' && sents.length > 1;
       if (s.settings.chunks && type.fields.includes('chunks') && !bundle) {
         const x = sents[Math.min(st.sentence, sents.length - 1)];
-        const nextX = sents[st.sentence + 1];
+        const nextX = cyc ? stepSentences(s)[cyc.u + 1] : sents[st.sentence + 1];
         if (nextX && st.phase === 'playing') prepareChunks(nextX.text); // 다음 문장 구절 뜻을 미리 준비
         replaceChildren(textBox, lectureView(x),
           lecture.preparing && lecture.text === x.text ? h('p', { class: 'small muted' }, t('study.lecturePreparing')) : null);
@@ -601,7 +659,7 @@ export async function renderStudy(main, contentId, from) {
       const cur = sents[st.sentence];
       replaceChildren(textBox, h('div', { class: 'hidden-text' },
           peeking && cur ? h('p', { class: 'study-sentences', lang: 'en' }, h('span', { class: 's now' }, cur.text))
-            : h('p', { class: 'muted' }, t(st.hidden ? 'study.hiddenPass' : 'study.hidden', { n: st.sentence + 1 })),
+            : h('p', { class: 'muted' }, t(st.hidden ? 'study.hiddenPass' : 'study.hidden', { n: (cyc ? cyc.u : st.sentence) + 1 })),
           h('button', { class: 'btn', 'aria-pressed': String(peeking), onClick: () => {
             userInput();
             peeking = !peeking;
@@ -627,7 +685,7 @@ export async function renderStudy(main, contentId, from) {
           pl.label ? h('span', { class: 'small muted' }, pl.label) : null),
         st.recording ? h('span', { class: 'rec' }, t('study.recording')) : null));
     } else if (st.phase === 'done') {
-      replaceChildren(statusBox, doneBox(last));
+      replaceChildren(statusBox, cellMoving ? cellNextBox() : doneBox(last));
     } else {
       const msg = st.phase === 'playing' ? pl.playing : t({ ready: 'study.ready', paused: 'study.paused', idle: 'study.idle' }[st.phase]);
       replaceChildren(statusBox, h('p', { class: 'study-now-msg' }, msg));
@@ -652,6 +710,22 @@ export async function renderStudy(main, contentId, from) {
     playBtn.disabled = false;
     prevStepBtn.disabled = stepIndex === 0;
     nextStepBtn.disabled = last;
+    paintCycleProgress(st.phase === 'done');
+  }
+
+  /** 순환 칸 진행 표시: "문장 u/n · 활동 k/K"와 순환 전체 막대. */
+  function paintCycleProgress(cellDone) {
+    if (!cyc) return;
+    const K = cyc.k1 - cyc.k0 + 1;
+    const pos = cyc.u * K + (stepIndex - cyc.k0) + (cellDone ? 1 : 0);
+    progressFill.style.width = `${Math.round((pos / (cyc.n * K)) * 100)}%`;
+    progressText.textContent = t('study.cyclePos', { m: cyc.u + 1, total: cyc.n, k: stepIndex - cyc.k0 + 1, kk: K });
+    prevStepBtn.disabled = cellTarget(-1).i < 0;
+  }
+  /** 순환에서 다음 칸으로 넘어가는 중 표시. */
+  function cellNextBox() {
+    const tg = cellTarget(1);
+    return h('p', { class: 'study-now-msg' }, t(tg.unit !== cyc?.u ? 'study.cycleNextSentence' : 'study.cycleNext', { name: stepName(steps[tg.i]) }));
   }
 
   const onKey = (e) => {

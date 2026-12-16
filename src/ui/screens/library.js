@@ -11,7 +11,7 @@ import { appBar } from '../components/shell.js';
 import { icon } from '../components/icons.js';
 import { dueWordCount, packageProgress, loadHistoryAndContents, packageSummaryStats, loadStreak, packageReview, reciteRate } from '../../learning/index.js';
 import { fmtDuration, reviewSettings, reviewLine } from './pkgEval.js';
-import { maybeShowTutorial } from '../components/tutorial.js';
+import { maybeStartTour } from '../components/tutorial.js';
 import { presetDueWordStudy } from './wordStudy.js';
 import { openSheet, toast } from '../components/feedback.js';
 import { categoryChips, openCategoryDialog } from '../components/categoryUi.js';
@@ -90,7 +90,7 @@ export async function renderLibrary(main) {
     h('p', { class: 'small muted app-version', style: 'text-align: center; margin: 16px 0 8px' }, t('app.version', { version: APP_VERSION })),
     items.length ? h('a', { class: 'fab', href: '#/register' }, icon('plus', 20), t('library.add')) : null,
   ].filter(Boolean));  // 첫 실행 튜토리얼(한 번만, 설정 › 도움말에서 다시 보기)
-  maybeShowTutorial();
+  maybeStartTour('home', () => location.hash === '' || location.hash === '#/');
 }
 
 /**
@@ -196,7 +196,7 @@ function packageList(main, items, catMap) {
     const st = pkgStats?.get(id);
     return st?.seconds ? ` · ${t('pkg.studyTime', { time: fmtDuration(st.seconds) })}` : '';
   };
-  // 카드 막대: 암송률(쓰기 1 : 말하기 2 가중 평균) — 읽기 전에는 빈 막대 자리를 먼저 그려 카드 높이가 바뀌지 않게 한다.
+  // 카드 막대: 암송률(말하기 기준, 말하기 평가가 없으면 쓰기 × 80%) — 읽기 전에는 빈 막대 자리를 먼저 그려 카드 높이가 바뀌지 않게 한다.
   const paintRates = (el, id) => {
     const st = pkgStats?.get(id);
     el.setAttribute('aria-busy', String(!st));
@@ -204,7 +204,7 @@ function packageList(main, items, catMap) {
     // 독해율 = 책갈피까지 읽은 비율, 오른쪽에 완독 횟수(SRS-VWR-013)
     const bars = [
       { kind: 'read', label: t('pkg.rate.read'), rate: st?.read?.rate ?? 0, extra: st?.read?.completions ? t('pkg.completions', { n: st.read.completions }) : '' },
-      { kind: 'recite', label: t('pkg.rate.recite'), rate: st ? reciteRate(st.rates.write.rate, st.rates.speak.rate) : 0 },
+      { kind: 'recite', label: t('pkg.rate.recite'), rate: st ? reciteRate(st.rates.write.rate, st.rates.speak.rate, st.rates.speak.covered > 0) : 0 },
       { kind: 'translate', label: t('pkg.rate.translate'), rate: st?.translateRate ?? 0 },
     ];
     replaceChildren(el, ...bars.map((b) => h('div', { class: `pkg-rate ${b.kind}` },
@@ -257,7 +257,7 @@ function packageList(main, items, catMap) {
       list ? null : h('div', { class: 'pkg-actions' },
         h('a', { class: 'btn primary small-btn', href: `#/doc/${doc.id}` }, icon('book', 18), t('library.read')),
         h('a', { class: 'btn small-btn', href: `#/pkg/${pkg.id}/summary` }, icon('summary', 18), t('sum.button')),
-        h('button', { class: 'btn small-btn', onClick: () => openRecitationEntry({ pkg, title: doc.title }) }, icon('learn', 18), t('viewer.recitation'))),
+        h('button', { class: 'btn small-btn', 'aria-label': t('viewer.recitation'), onClick: () => openRecitationEntry({ pkg, title: doc.title }) }, icon('learn', 18), h('span', { 'aria-hidden': 'true' }, t('library.learn')))),
       h('button', { class: 'icon-btn', 'aria-label': t('pkg.menu', { name: pkg.name }), onClick: () => openSheet({
         title: pkg.name,
         items: [

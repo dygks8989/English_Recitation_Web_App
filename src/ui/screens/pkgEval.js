@@ -58,7 +58,7 @@ export function packageStatsCard(st) {
   return h('section', { class: 'card pkg-stats', 'aria-label': t('eval.summary') },
     h('div', { class: 'pkg-stat' }, h('span', { class: 'small muted' }, t('eval.time')), h('strong', null, fmtDuration(st.seconds))),
     h('div', { class: 'pkg-stat' }, h('span', { class: 'small muted' }, t('eval.rate.recite')),
-      h('strong', null, `${reciteRate(st.rates.write.rate, st.rates.speak.rate)}%`), h('span', { class: 'small muted' }, t('eval.rate.reciteHint'))),
+      h('strong', null, `${reciteRate(st.rates.write.rate, st.rates.speak.rate, st.rates.speak.covered > 0)}%`), h('span', { class: 'small muted' }, t('eval.rate.reciteHint'))),
     rate('write'), rate('speak'));
 }
 
@@ -182,10 +182,10 @@ export function reviewTab(p) {
   const notYet = p.groups.filter((g) => !rates.get(g.id).evaluated).length;
   const groupsSec = h('section', { class: 'card', style: 'display: flex; flex-direction: column; gap: 8px', 'aria-labelledby': 'rg-h' },
     h('h2', { id: 'rg-h', style: 'margin: 0; font-size: 16px' }, t('review.groupsTitle'), ' ', h('span', { class: 'muted' }, low.length)),
-    h('p', { class: 'small muted', style: 'margin: 0' }, t('review.groupsIntro', { goal: opt.rate })),
+    low.length ? h('p', { class: 'small muted', style: 'margin: 0' }, t('review.groupsIntro', { goal: opt.rate })) : null,
     low.length ? h('ul', { class: 'review-list' }, low.slice(0, GROUP_LIST_MAX).map(groupItem))
       : h('p', { class: 'small', style: 'margin: 0' }, p.groups.length - notYet ? t('review.groupsNone') : t('review.groupsNoEval')),
-    notYet ? h('p', { class: 'small muted', style: 'margin: 0' }, t('review.groupsNotYet', { n: notYet })) : null,
+    notYet && notYet < p.groups.length ? h('p', { class: 'small muted', style: 'margin: 0' }, t('review.groupsNotYet', { n: notYet })) : null,
     p.groups.length ? h('details', { class: 'all-groups' },
       h('summary', { class: 'more-summary' }, t('review.allGroups', { n: p.groups.length })),
       h('ul', { class: 'review-list' }, p.groups.map(groupItem))) : null);

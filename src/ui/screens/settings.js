@@ -18,7 +18,7 @@ import { dictCacheCount, clearDictCache } from '../../words/index.js';
 import { runBackup, pickAndRestore, lastBackupText } from '../components/backupUi.js';
 import { BACKUP_REMIND_DAYS } from '../../data/index.js';
 import { logSection, onlineUsageLines } from '../components/logSettings.js';
-import { openTutorial } from '../components/tutorial.js';
+import { replayTours } from '../components/tutorial.js';
 
 /**
  * 라디오 그룹(세그먼트) 생성.
@@ -248,7 +248,7 @@ export async function renderSettings(main, focus, again = false) {
   // ---------- 도움말: 첫 실행 튜토리얼 다시 보기 ----------
   const helpGroup = h('section', { class: 'card', style: 'display: flex; flex-direction: column; gap: 8px', 'aria-labelledby': 'g-help' },
     h('h2', { id: 'g-help', style: 'margin: 0; font-size: 16px' }, t('settings.help')),
-    h('button', { class: 'row', style: 'gap: 8px; min-height: 44px; background: none; border: 0; padding: 0; color: inherit; text-align: left; font: inherit; cursor: pointer', onClick: () => openTutorial() },
+    h('button', { class: 'row', style: 'gap: 8px; min-height: 44px; background: none; border: 0; padding: 0; color: inherit; text-align: left; font: inherit; cursor: pointer', onClick: () => replayTours() },
       h('span', { style: 'flex: 1' }, h('span', { style: 'display: block' }, t('settings.tutorial')),
         h('span', { class: 'small muted' }, t('settings.tutorialMeta'))),
       icon('chevron', 20)));

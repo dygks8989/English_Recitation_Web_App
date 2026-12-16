@@ -29,6 +29,7 @@ import { createPageCurl } from '../components/pageCurl.js';
 import { openDictionaryForPick, openWordChooser } from '../components/dictPopup.js';
 import { wordTokens, TRANSLATE_MAX_TEXTS } from '../../words/index.js';
 import { categoryPicker, categoryNames } from '../components/categoryUi.js';
+import { maybeStartTour } from '../components/tutorial.js';
 
 const { chapterLabel } = structure;
 const RATES = [0.5, 0.7, 0.8, 0.9, 1.0, 1.2, 1.5, 2.0];
@@ -309,6 +310,7 @@ export async function renderViewer(main, documentId, focusSid) {
       const r = await setBookmark(documentId, where ? { sentence_id: sentences[i].id, where } : null, order);
       reading = r.record;
       paintBookmark();
+      if (tocOpen) paintTocBookmark();
       clearSelection();
       if (r.finished) { celebrate(); toast(t('viewer.bmFinished', { n: reading.completions }), 4000); }
       else toast(where ? t('viewer.bmSaved', { rate: reading.rate }) : t('viewer.bmRemoved'));
@@ -680,6 +682,23 @@ export async function renderViewer(main, documentId, focusSid) {
     tocItems.clear();
     replaceChildren(tocList, ...tree.map(tocNode));
     paintTocCurrent(chapterOf[current] ?? null);
+    paintTocBookmark();
+  }
+  // 책갈피 위치: 목차 맨 위에 바로 가기 줄, 책갈피가 있는 장·절(접혀 있으면 보이는 가장 가까운 상위) 옆에 리본.
+  const tocBm = h('div', { class: 'toc-bm-row' });
+  function paintTocBookmark() {
+    const b = reading?.bookmark;
+    const i = b ? indexOf.get(b.sentence_id) : undefined;
+    tocItems.forEach((el) => el.querySelector('.toc-bm')?.remove());
+    if (i == null) { replaceChildren(tocBm); tocBm.hidden = true; return; }
+    tocBm.hidden = false;
+    replaceChildren(tocBm, h('button', { class: 'toc-bm-go', onClick: () => { if (!wideToc()) closeToc(); goBookmark(); } },
+      icon('bookmark', 18), h('span', null, t('viewer.tocBm', { n: i + 1, rate: reading.rate })),
+      reading.completions ? h('span', { class: 'small muted' }, t('viewer.bmCount', { n: reading.completions })) : null));
+    for (let c = chapterOf[i]; c; c = findNode(c)?.parent) {
+      const el = tocItems.get(c);
+      if (el) { el.append(h('span', { class: 'toc-bm', role: 'img', 'aria-label': t('viewer.bookmark') }, icon('bookmark', 14))); break; }
+    }
   }
   function paintTocCurrent(id) {
     // 현재 장·절과 그 상위를 강조(SRS-VWR-009).
@@ -705,6 +724,7 @@ export async function renderViewer(main, documentId, focusSid) {
   const tocPanel = h('aside', { class: 'toc-panel', hidden: true, 'aria-label': t('viewer.toc') },
     h('div', { class: 'toc-head' }, h('h2', null, t('viewer.toc')), h('span', { class: 'small muted' }, t('viewer.tocCount', { n: nodeIndex.size })),
       h('span', { class: 'spacer' }), h('button', { class: 'icon-btn', 'aria-label': t('common.close'), onClick: () => closeToc() }, icon('close', 20))),
+    tocBm,
     tree.length ? tocList : h('p', { class: 'small muted', style: 'padding: 0 16px' }, t('viewer.tocEmpty')));
   function openToc() {
     tocOpen = true; tocPanel.hidden = false; tocScrim.hidden = wideToc();
@@ -1249,6 +1269,7 @@ export async function renderViewer(main, documentId, focusSid) {
   const viewer = h('div', { class: 'viewer' }, titleBar, searchbar, selbar,
     h('div', { class: 'viewer-body' }, sheet, tocPanel), tocScrim, playerbar);
   replaceChildren(main, viewer);
+  { const here = location.hash; maybeStartTour('viewer', () => location.hash === here); }
   // 번역 펼침·메모 표시 등 본문이 바뀌거나 글꼴이 늦게 로드되면 쪽을 다시 나눈다(지금 보던 줄 유지).
   let relayoutQueued = false;
   const repaginate = () => { relayoutQueued = false; if (!paged) return; measure(); showPage(topLine ? pageOfRect(lineRect(topLine)) : pageIdx, true); syncPosition(true); };

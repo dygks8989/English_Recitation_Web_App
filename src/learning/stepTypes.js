@@ -18,6 +18,8 @@
  * - hints.autoPlay: 평가형에서 단위가 시작되면 음성을 자동으로 1회 들려준다(1회 듣기 단서를 쓴 것으로 친다).
  * - chunks: 듣기 유형에서 문장을 의미 단위(끊어 읽기)로 나눠 "영어 구절 → 우리말 뜻"을 차례로 들려준다(강의식 해석).
  * - preview: 쓰기 암송에서 단위가 시작되면 원문을 보이며 1회 듣고, 다 들으면 원문을 숨기고 쓴다(보며 듣고 안 보고 쓰기).
+ * - cycle: 문장 순환 묶음 이름(null = 없음). 같은 이름이 연달아 붙은 단계들은 한 문장씩 돌아가며 진행한다
+ *   (문장 1: 단계 A → B → C, 문장 2: A → B → C …). 자동 생성이 정하고 편집 화면은 표시만 한다(조건 항목 아님).
  */
 
 /** 조건 기본값(SRS-CNT-009, 파라미터 P-10/P-11/P-13). repeat 0 = 무한. */
@@ -41,6 +43,7 @@ export const BASE_SETTINGS = Object.freeze({
   allowSkip: false,
   chunks: false,
   preview: false,
+  cycle: null,
 });
 
 /** 조건 항목 17종(hints 안의 자동 재생까지 18개 조건, SRS-CNT-009). */
@@ -136,5 +139,6 @@ export function normalizeSettings(typeId, s = {}) {
     allowSkip: typeof s.allowSkip === 'boolean' ? s.allowSkip : d.allowSkip,
     chunks: typeof s.chunks === 'boolean' ? s.chunks : d.chunks,
     preview: typeof s.preview === 'boolean' ? s.preview : d.preview,
+    cycle: typeof s.cycle === 'string' && s.cycle ? s.cycle.slice(0, 40) : null,
   };
 }

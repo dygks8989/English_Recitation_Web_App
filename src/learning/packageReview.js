@@ -4,7 +4,7 @@
  * 복습 일정 처리 로직:
  * 1. 패키지 평가 이력(package_id·eval_kind)을 끝난 시각 순으로 다시 계산해, 평가마다 그 시점의 암송률
  *    (쓰기·말하기 각각 = 문장마다 가장 최근 점수의 평균, 평가 안 한 문장 0)을 구한다.
- *    패키지 암송률 = 쓰기 1 : 말하기 2 가중 평균(reciteRate, v0.28.0 사용자 결정).
+ *    패키지 암송률 = 말하기 암송률. 말하기 평가가 하나도 없으면 쓰기 암송률 × 80%(reciteRate, v0.29.0 사용자 결정).
  * 2. 암송률이 기준(기본 80%) 이상이 된 시각부터 계속 기준 이상이면 "암송 완료"이고, 그 시각이 완료일이다.
  *    중간에 기준 아래로 내려가면 완료가 풀리고, 다시 넘으면 그때가 새 완료일이다.
  * 3. 마지막 학습일 = 패키지 콘텐츠 이력과 패키지 평가 이력 중 가장 늦게 끝난 날(뷰어에서 읽은 시간 이력 method 'read'는 뺀다).
@@ -33,17 +33,18 @@ export function reviewOptions(o = {}) {
   return /** @type {any} */ (out);
 }
 
-/** 암송률 가중치: 쓰기 1 : 말하기 2. */
-export const RECITE_WEIGHTS = Object.freeze({ write: 1, speak: 2 });
+/** 말하기 평가가 없을 때 쓰기 암송률에 곱하는 비율(쓰기만으로는 완전한 암송으로 보지 않는다). */
+export const WRITE_ONLY_FACTOR = 0.8;
 
 /**
- * 패키지(또는 묶음) 암송률 하나 = 쓰기·말하기 암송률의 가중 평균(쓰기:말하기 = 1:2, 정수 반올림).
+ * 패키지(또는 묶음) 암송률 하나 = 말하기 암송률. 말하기 평가가 없고 쓰기만 있으면 쓰기 암송률 × 80%(정수 반올림).
  * @param {number} write 0~100
  * @param {number} speak 0~100
+ * @param {boolean} [hasSpeak] 말하기 평가가 하나라도 있는지(생략하면 speak > 0)
  */
-export function reciteRate(write, speak) {
-  const W = RECITE_WEIGHTS;
-  return Math.min(100, Math.round(((write || 0) * W.write + (speak || 0) * W.speak) / (W.write + W.speak)));
+export function reciteRate(write, speak, hasSpeak = (speak || 0) > 0) {
+  const v = hasSpeak ? (speak || 0) : (write || 0) * WRITE_ONLY_FACTOR;
+  return Math.min(100, Math.round(v));
 }
 
 /** 두 날짜 사이의 날 수(기기 시간대 0시 기준). */
@@ -89,7 +90,7 @@ export function packageReview(records, packageId, contentIds, sentenceIds, opt =
       sum[k] += s - (latest[k].get(id) ?? 0);
       latest[k].set(id, s);
     }
-    rate = total ? reciteRate(sum.write / total, sum.speak / total) : 0;
+    rate = total ? reciteRate(sum.write / total, sum.speak / total, latest.speak.size > 0) : 0;
     if (rate >= o.rate) doneSince ||= r.ended_at;
     else doneSince = null;
   }
@@ -122,7 +123,7 @@ export function smallGroupScopes(items, label) {
 }
 
 /**
- * 묶음별 암송률: 쓰기·말하기 각각 묶음 문장의 가장 최근 평가 점수 평균(평가 안 한 문장 0), rate = 둘 중 높은 값.
+ * 묶음별 암송률: 쓰기·말하기 각각 묶음 문장의 가장 최근 평가 점수 평균(평가 안 한 문장 0), rate = reciteRate(말하기, 없으면 쓰기 × 80%).
  * @param {any[]} records 학습 이력
  * @param {string} packageId
  * @param {{ id: string, sentenceIds: string[] }[]} groups
@@ -141,13 +142,14 @@ export function groupRates(records, packageId, groups) {
   for (const g of groups) {
     const n = g.sentenceIds.length || 1;
     let lastAt = '';
+    let spoke = false;
     const avg = (k) => {
       let s = 0;
-      for (const id of g.sentenceIds) { const x = latest[k].get(id); if (x) { s += x.score; if (x.at > lastAt) lastAt = x.at; } }
+      for (const id of g.sentenceIds) { const x = latest[k].get(id); if (x) { s += x.score; if (x.at > lastAt) lastAt = x.at; if (k === 'speak') spoke = true; } }
       return Math.min(100, Math.round(s / n));
     };
     const write = avg('write'), speak = avg('speak');
-    out.set(g.id, { write, speak, rate: reciteRate(write, speak), evaluated: !!lastAt, lastAt });
+    out.set(g.id, { write, speak, rate: reciteRate(write, speak, spoke), evaluated: !!lastAt, lastAt });
   }
   return out;
 }

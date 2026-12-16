@@ -76,33 +76,31 @@ test('CNT-020 ①: 작은 묶음 12개 초과 → 단계 100개 이하가 되게
   assert.ok(plan.every((p) => p.groups.length <= AUTO_LIMITS.groupMax && autoStepCount(p.groups.length) <= 100));
 });
 
-test('CNT-020 ②: 단계 = 4 + 8 × 작은 묶음 수, 묶음마다 듣기 → 끊어 읽기 해석 → 따라 말하기 → 쓰기', () => {
+test('CNT-020 ②: 단계 = 3 + 8 × 작은 묶음 수, 묶음마다 [한 문장씩 듣기 → 해석 → 따라 말하기 → 쓰기 → 말하기] → 묶음 듣기·쓰기·말하기 → 큰 묶음', () => {
   const items = [ch(1, '1장', 'Gal'), para(sent(50), sent(50)), para(sent(60))];
   const [big] = planAuto(items);
   const steps = autoSteps(big, { label, rate: 0.9 });
   assert.equal(steps.length, autoStepCount(2));
-  const group = ['see_listen', 'see_listen', 'see_repeat', 'see_listen', 'write_recite', 'write_recite'];
-  assert.deepEqual(steps.map((s) => s.step_type), [
-    'listen_only', ...group, ...group, 'see_listen', 'write_recite',
-    'range_recite', 'range_recite', 'range_recite', 'range_recite', 'range_recite',
-  ]);
+  assert.equal(autoStepCount(12), 99);
+  const group = ['see_listen', 'see_listen', 'see_repeat', 'write_recite', 'range_recite', 'see_listen', 'write_recite', 'range_recite'];
+  assert.deepEqual(steps.map((s) => s.step_type), [...group, ...group, 'see_listen', 'write_recite', 'range_recite']);
   const [g1, g2] = big.groups.map((g) => g.sentenceIds);
   const all = [...g1, ...g2];
-  assert.deepEqual(steps[0].sentence_ids, all);
-  assert.ok(steps.slice(1, 7).every((s) => JSON.stringify(s.sentence_ids) === JSON.stringify(g1)));
-  assert.ok(steps.slice(7, 13).every((s) => JSON.stringify(s.sentence_ids) === JSON.stringify(g2)));
-  assert.deepEqual(steps[13].sentence_ids, all);
-  assert.deepEqual(steps[14].sentence_ids, all);
-  // 문장별 듣기(해석 보기) → 끊어 읽기 해석 → 따라 말하기 2회(2회차 숨김)
-  assert.deepEqual([steps[1].settings.unit, steps[1].settings.translate, steps[1].settings.chunks], ['sentence', true, false]);
-  assert.deepEqual([steps[2].settings.unit, steps[2].settings.chunks], ['sentence', true]);
-  const f = steps[3].settings;
+  assert.ok(steps.slice(0, 8).every((s) => JSON.stringify(s.sentence_ids) === JSON.stringify(g1)));
+  assert.ok(steps.slice(8, 16).every((s) => JSON.stringify(s.sentence_ids) === JSON.stringify(g2)));
+  assert.ok(steps.slice(16).every((s) => JSON.stringify(s.sentence_ids) === JSON.stringify(all)));
+  // 문장 순환: 묶음마다 앞 5단계가 같은 cycle 이름, 묶음 단계·큰 묶음 단계는 순환 없음
+  assert.deepEqual(steps.map((s) => s.settings.cycle), [...Array(5).fill('g1'), null, null, null, ...Array(5).fill('g2'), null, null, null, null, null, null]);
+  // 문장 듣기(해석 보기) → 끊어 읽기 해석 → 따라 말하기 2회(2회차 숨김) → 보며 듣고 안 보고 쓰기 → 말하기
+  assert.deepEqual([steps[0].settings.unit, steps[0].settings.translate, steps[0].settings.chunks], ['sentence', true, false]);
+  assert.deepEqual([steps[1].settings.unit, steps[1].settings.chunks], ['sentence', true]);
+  const f = steps[2].settings;
   assert.deepEqual([f.unit, f.listenFirst, f.unitRepeat, f.hideLast, f.translate, f.rate], ['sentence', false, 2, true, true, 0.9]);
-  // 묶음 보며 듣기 → 숨기고 듣기
-  assert.deepEqual([steps[4].settings.unit, steps[4].settings.unitRepeat, steps[4].settings.hideLast], ['bundle', 2, true]);
-  // 쓰기: 문장별은 보며 듣고 안 보고 쓰기(preview), 묶음은 듣고 쓰기
-  assert.deepEqual([steps[5].settings.unit, steps[5].settings.preview], ['sentence', true]);
-  assert.deepEqual([steps[6].settings.unit, steps[6].settings.preview], ['bundle', false]);
+  assert.deepEqual([steps[3].settings.unit, steps[3].settings.preview], ['sentence', true]);
+  assert.deepEqual([steps[4].settings.unit, steps[4].settings.record], ['sentence', true]);
+  // 묶음 보며 듣기 → 숨기고 듣기, 묶음 쓰기·말하기
+  assert.deepEqual([steps[5].settings.unit, steps[5].settings.unitRepeat, steps[5].settings.hideLast], ['bundle', 2, true]);
+  assert.deepEqual([steps[6].settings.unit, steps[6].settings.preview, steps[7].settings.unit], ['bundle', false, 'bundle']);
   // 쓰기·말하기: 원문 숨김, 자동 1회 재생, 80%, 넘어가기 허용
   for (const s of steps.filter((x) => x.step_type === 'write_recite' || x.step_type === 'range_recite')) {
     assert.equal(s.settings.showText, false);
@@ -110,16 +108,24 @@ test('CNT-020 ②: 단계 = 4 + 8 × 작은 묶음 수, 묶음마다 듣기 → 
     assert.equal(s.settings.passRate, 80);
     assert.equal(s.settings.allowSkip, true);
   }
-  assert.equal(steps[3].name, 'auto.step.follow#1');
+  assert.equal(steps[2].name, 'auto.step.follow#1');
   const single = autoSteps(planAuto([ch(1, '1'), para(sent(50))])[0], { label });
-  assert.equal(single[3].name, 'auto.step.followOne', '묶음이 하나면 번호 없음');
+  assert.equal(single[2].name, 'auto.step.followOne', '묶음이 하나면 번호 없음');
   assert.equal(single.length, autoStepCount(1));
-  assert.deepEqual(single.map((s) => s.step_type), ['listen_only', ...group, 'range_recite', 'range_recite'], '같은 범위의 전체 단계는 뺀다');
+  assert.deepEqual(single.map((s) => s.step_type), group, '같은 범위의 전체 단계는 뺀다');
 });
 
 test('CNT-020: 끊어 읽기 구절 나누기', () => {
   assert.deepEqual(chunkSentence('But the Advocate, the Holy Spirit, whom the Father will send in my name, will teach you all things.'),
-    ['But the Advocate,', 'the Holy Spirit,', 'whom the Father will send', 'in my name,', 'will teach you all things.']);
+    ['But the Advocate, the Holy Spirit,', 'whom the Father will send in my name,', 'will teach you all things.']);
+  // 관계사가 이어 나와도 2단어 조각("which they")을 만들지 않고, 관계사로 시작하는 조각은 뒤 절에 붙는다.
+  assert.deepEqual(chunkSentence('It is for us the living, rather, to be dedicated here to the unfinished work which they who fought here have thus far so nobly advanced.'),
+    ['It is for us the living, rather,', 'to be dedicated here to the unfinished work', 'which they who fought here have thus far so nobly advanced.']);
+  // 절 단위(너무 잘게 쪼개지 않음): 4단어 미만 조각은 붙이고, 12단어 넘는 절은 둘로
+  const long = 'Four score and seven years ago our fathers brought forth on this continent, a new nation, conceived in Liberty, and dedicated to the proposition that all men are created equal.';
+  const lc = chunkSentence(long);
+  assert.ok(lc.length >= 2 && lc.length <= 5, lc.join(' / '));
+  assert.ok(lc.every((x) => x.split(' ').length >= 4 && x.split(' ').length <= 12), lc.join(' / '));
   assert.deepEqual(chunkSentence('I love you.'), ['I love you.']);
   assert.deepEqual(chunkSentence(''), []);
   // 관사·소유격 바로 뒤에서는 끊지 않고, 이어 붙이면 원문 그대로

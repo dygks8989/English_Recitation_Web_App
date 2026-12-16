@@ -32,19 +32,19 @@ test('STA-006: 처음 한 달은 7일, 그 뒤는 30일 간격', () => {
   assert.equal(packageReview([...base, study(35)], 'P', C, S, {}, at(65)).due, true);
 });
 
-test('STA-006: 암송률 = 쓰기 1 : 말하기 2 가중 평균, 기준 아래로 내려가면 완료가 풀리고 다시 넘은 날이 완료일', () => {
-  assert.deepEqual([reciteRate(90, 60), reciteRate(100, 0), reciteRate(0, 100), reciteRate(80, 80)], [70, 33, 67, 80]);
-  // 날마다: 28 → 68(완료) → 56(풀림) → 70(다시 완료)
-  const recs = [ev(0, 'write', ['a', 'b'], 85), ev(2, 'speak', ['a', 'b'], 60), ev(5, 'write', ['a'], 10), ev(9, 'write', ['a'], 95)];
+test('STA-006: 암송률 = 말하기 암송률(말하기 평가가 없으면 쓰기 × 80%), 기준 아래로 내려가면 완료가 풀리고 다시 넘은 날이 완료일', () => {
+  assert.deepEqual([reciteRate(90, 60), reciteRate(100, 0), reciteRate(0, 100), reciteRate(80, 80), reciteRate(90, 0, true), reciteRate(95, 0, false)], [60, 80, 100, 80, 0, 76]);
+  // 날마다: 68(쓰기만, 완료) → 56(풀림) → 70(말하기, 다시 완료) → 말하기가 있으면 쓰기는 암송률에 안 들어감
+  const recs = [ev(0, 'write', ['a', 'b'], 85), ev(2, 'write', ['a'], 55), ev(5, 'speak', ['a', 'b'], 70), ev(9, 'write', ['a'], 10)];
   const r = packageReview(recs, 'P', C, S, { rate: 60 }, at(10));
   assert.equal(r.rate, 70);
-  assert.equal(r.doneSince, day(9));
+  assert.equal(r.doneSince, day(5));
   // 문장 일부만 평가하면 평가 안 한 문장은 0으로 센다
-  assert.equal(packageReview([ev(0, 'speak', ['a'], 100)], 'P', C, S, {}, at(1)).rate, 33);
+  assert.equal(packageReview([ev(0, 'speak', ['a'], 100)], 'P', C, S, {}, at(1)).rate, 50);
   // 다른 패키지 이력은 무시
   assert.equal(packageReview([{ ...ev(0, 'write', ['a', 'b'], 100), package_id: 'Q' }], 'P', C, S, {}, at(1)).rate, 0);
   // 문장 수로 나누는 목록 요약
-  assert.equal(packageReview([ev(0, 'speak', ['a', 'b'], 90)], 'P', C, 4, {}, at(1)).rate, 30);
+  assert.equal(packageReview([ev(0, 'speak', ['a', 'b'], 90)], 'P', C, 4, {}, at(1)).rate, 45);
 });
 
 test('STA-006: 설정값(기준·간격·기간)과 범위 정리', () => {
@@ -55,11 +55,12 @@ test('STA-006: 설정값(기준·간격·기간)과 범위 정리', () => {
   assert.deepEqual(reviewOptions({ rate: 10, earlyDays: 'x', lateDays: 999 }), { ...REVIEW_DEFAULTS, rate: 50, lateDays: 365 });
 });
 
-test('STA-011: 묶음별 암송률(최근 점수 평균, 1:2 가중)·묶음 범위', () => {
+test('STA-011: 묶음별 암송률(최근 점수 평균, 말하기 기준)·묶음 범위', () => {
   const groups = [{ id: 'g1', sentenceIds: ['a', 'b'] }, { id: 'g2', sentenceIds: ['c'] }];
   const m = groupRates([ev(0, 'write', ['a', 'b'], 50), ev(1, 'write', ['a'], 90), ev(2, 'speak', ['b'], 70)], 'P', groups);
-  assert.deepEqual(m.get('g1'), { write: 70, speak: 35, rate: 47, evaluated: true, lastAt: day(2) });
+  assert.deepEqual(m.get('g1'), { write: 70, speak: 35, rate: 35, evaluated: true, lastAt: day(2) });
   assert.deepEqual(m.get('g2'), { write: 0, speak: 0, rate: 0, evaluated: false, lastAt: '' });
+  assert.equal(groupRates([ev(0, 'write', ['c'], 90)], 'P', groups).get('g2').rate, 72);
   const para = (id, n) => ({ kind: 'para', id, sentences: Array.from({ length: n }, (_, i) => ({ id: `${id}s${i}`, text: 'one two three four five six seven eight nine ten '.repeat(5) })) });
   const items = [{ kind: 'chapter', id: 'ch1', level: 1, title: 'Intro' }, para('p1', 3), para('p2', 3)];
   const sc = smallGroupScopes(items, (c) => c.title);

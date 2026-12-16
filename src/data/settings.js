@@ -32,7 +32,10 @@ export const DEFAULTS = Object.freeze({
   'viewer.repeatMode': 'each', // each(문장별 n회 후 다음) | range(범위 전체 n회)
   'learning.autoNextStep': false, // 단계 완료 시 다음 단계 자동 진행(SRS-LRN-007, 기본 꺼짐: 사용자가 직접 넘긴다)
   'learning.voiceGuide': true, // 단계 시작 때 할 일을 우리말 음성으로 안내(한국어 음성이 있는 기기, SRS-LRN-011)
-  'help.tutorialSeen': false, // 첫 실행 튜토리얼을 봤는지(건너뛰기 포함, 설정 › 도움말에서 다시 보기)
+  // 첫 실행 튜토리얼(화면 위 말풍선)을 봤는지 — 화면별(건너뛰기 포함, 설정 › 도움말에서 다시 보기)
+  'help.tour.home': false,
+  'help.tour.viewer': false,
+  'help.tour.learn': false,
   'learning.strictWriting': false, // 쓰기 비교 엄격 모드: 대소문자·문장부호 비교(SRS-WRT-003)
   'learning.allowPaste': false, // 쓰기 입력란 붙여넣기 허용(SRS-WRT-001)
   'learning.ignoreFillers': true, // 말하기 간투어 무시(SRS-SPK-007)

@@ -14,6 +14,7 @@ import { stepName, targetLabel } from '../components/steps.js';
 import { fmtDate } from './contentList.js';
 import { evalTab, reviewTab, loadPackageTabs, packageStatsCard } from './pkgEval.js';
 import { packageSummaryStats } from '../../learning/index.js';
+import { maybeStartTour } from '../components/tutorial.js';
 
 const TABS = ['recitation', 'quiz', 'eval', 'review'];
 
@@ -77,7 +78,7 @@ export async function renderLearnList(main, packageId, initialTab) {
         h('ol', { class: 'learn-steps' }, steps.map((s, i) => h('li', { class: doneIds.has(s.id) ? 'done' : '' },
           h('a', { href: `#/study/${c.id}/${i + 1}` },
             h('span', { class: 'dot', 'aria-hidden': 'true' }, doneIds.has(s.id) ? icon('check', 14) : i + 1),
-            h('span', null, stepName(s), ' · ', h('span', { class: 'muted' }, targetLabel(s.sentence_ids, ctx.order))),
+            h('span', null, stepName(s), ' · ', h('span', { class: 'muted nowrap' }, targetLabel(s.sentence_ids, ctx.order))),
             doneIds.has(s.id) ? h('span', { class: 'visually-hidden' }, t('learn.stepDone')) : null)))),
         h('div', { class: 'row', style: 'gap: 8px' },
           p ? h('a', { class: 'btn primary', style: 'flex: 1', href: `#/study/${c.id}/resume` }, t('learn.resume', { n: resumeAt })) : null,
@@ -111,4 +112,5 @@ export async function renderLearnList(main, packageId, initialTab) {
       actions: [h('a', { class: 'btn ghost small-btn', href: `#/pkg/${packageId}/edit` }, t('mode.edit'))] }),
     tabs, body);
   paint();
+  maybeStartTour('learn', alive);
 }

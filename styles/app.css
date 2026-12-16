@@ -24,6 +24,9 @@
 *, *::before, *::after { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
 body { background: var(--bg); color: var(--ink); font-family: var(--font-ui); font-size: 15px; line-height: 1.5; -webkit-tap-highlight-color: transparent; }
+/* 한국어 글자가 낱말 중간에서 꺾이지 않게 하고(긴 낱말만 꺾음), 문단·제목은 마지막 줄에 한두 글자만 남지 않게 줄을 고른다. */
+body { word-break: keep-all; overflow-wrap: break-word; }
+p, h1, h2, h3, li, label, .muted, .hint, .step-guide, .empty { text-wrap: pretty; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 a { color: inherit; text-decoration: none; }
@@ -266,7 +269,8 @@ details[open] > .more-summary::after { transform: rotate(180deg); }
 .pkg-card:not(.compact) { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "link more" "review review" "go go"; gap: 8px 4px; align-items: start; }
 .pkg-card:not(.compact) > .card-link { grid-area: link; }
 .pkg-card:not(.compact) > .icon-btn { grid-area: more; margin: -6px -8px 0 0; }
-.pkg-card:not(.compact) > .pkg-actions { grid-area: go; display: flex; gap: 8px; flex-wrap: wrap; }
+.pkg-card:not(.compact) > .pkg-actions { grid-area: go; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.pkg-actions .btn { padding-inline: 6px; gap: 4px; white-space: nowrap; min-width: 0; }
 .pkg-card:not(.compact) > .pkg-review { grid-area: review; }
 .pkg-review { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; min-width: 0; }
 .pkg-review:empty { display: none; }
@@ -1051,12 +1055,25 @@ label.vocab-item input { grid-area: chk; width: 22px; height: 22px; accent-color
 .title-list li.earned { color: var(--ink); font-weight: 600; }
 .xp-detail ul { margin: 6px 0 0; padding-left: 18px; }
 
-/* 첫 실행 튜토리얼 */
-.tut { max-width: 420px; width: calc(100% - 32px); display: flex; flex-direction: column; gap: 12px; touch-action: pan-y; }
-.tut-body { display: flex; flex-direction: column; gap: 10px; min-height: 260px; }
-.tut-body h2 { margin: 0; font-size: 19px; }
-.tut-icon { width: 64px; height: 64px; border-radius: 20px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent-ink); }
-.tut-list { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; line-height: 1.5; }
-.tut-dots { display: flex; justify-content: center; gap: 6px; }
-.tut-dots span { width: 7px; height: 7px; border-radius: 50%; background: var(--line); }
-.tut-dots span.on { background: var(--accent); width: 18px; border-radius: 4px; }
+/* 첫 실행 튜토리얼: 화면 위 말풍선(코치 마크) */
+.coach { position: fixed; inset: 0; z-index: 90; }
+.coach.centered { background: rgba(0, 0, 0, .55); }
+.coach-hole { position: fixed; border-radius: 12px; box-shadow: 0 0 0 9999px rgba(0, 0, 0, .55); outline: 2px solid var(--accent); outline-offset: 2px; pointer-events: none; transition: left .2s, top .2s, width .2s, height .2s; }
+.coach-bubble { position: fixed; background: var(--surface); color: var(--ink); border-radius: 16px; padding: 16px; box-shadow: 0 8px 28px rgba(0, 0, 0, .25); display: flex; flex-direction: column; gap: 10px; }
+.coach-body h2 { margin: 0 0 6px; font-size: 17px; }
+.coach-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; line-height: 1.5; font-size: 15px; word-break: keep-all; }
+.coach-actions { display: flex; align-items: center; gap: 6px; }
+.coach-actions .spacer { flex: 1; }
+.coach-actions .btn { padding-inline: 12px; }
+.coach-arrow { position: absolute; width: 14px; height: 14px; background: var(--surface); transform: translateX(-50%) rotate(45deg); }
+.coach-bubble.below .coach-arrow { top: -7px; }
+.coach-bubble.above .coach-arrow { bottom: -7px; }
+.coach.centered .coach-arrow { display: none; }
+
+/* 목차의 책갈피 위치 */
+.toc-bm-row { padding: 0 12px 8px; }
+.toc-bm-go { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); text-align: left; }
+.toc-bm-go > span:first-of-type { flex: 1; min-width: 0; }
+.toc-bm-go svg, .toc-bm { color: var(--accent-ink); }
+.toc-bm { display: inline-flex; vertical-align: -2px; margin-left: 6px; }
+.nowrap { white-space: nowrap; }

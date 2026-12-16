@@ -43,7 +43,7 @@ export {
   discardImport, remapIds, idMap, packageFileName,
 } from './package.js';
 export { weakSpots, attemptErrorWords, loadWeakSpots, PRON_WEAK_SCORE } from './weakSpots.js';
-export { REVIEW_DEFAULTS, REVIEW_RANGES, reviewOptions, daysBetween, packageReview, smallGroupScopes, groupRates, reciteRate, RECITE_WEIGHTS } from './packageReview.js';
+export { REVIEW_DEFAULTS, REVIEW_RANGES, reviewOptions, daysBetween, packageReview, smallGroupScopes, groupRates, reciteRate, WRITE_ONLY_FACTOR } from './packageReview.js';
 export { EVAL_METHOD, evalSessions, packageRates, packageSeconds, wrongSentences, evalScopes, EVAL_UNITS, evalGroups, loadPackageData, loadHistoryAndContents, packageSummaryStats } from './packageStats.js';
 export { buildReadRecord, recordReading, READ_MIN_SECONDS, READ_METHOD } from './readTime.js';
 export { growthSummary, levelOf, xpForLevel, dayTotals, XP_RULES, TITLES, QUESTS, BADGES, titleOf } from './growth.js';
