@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { splitSentences, ABBREVIATIONS } from '../src/document/segment.js';
-import { normalizeWhitespace, splitParagraphs, joinBlockLines } from '../src/document/normalize.js';
+import { normalizeWhitespace, splitParagraphs, joinBlockLines, fixPunctSpacing } from '../src/document/normalize.js';
 
 test('TXT-004: 기본 문장 분리', () => {
   assert.deepEqual(splitSentences('Four score and seven years ago. We are met here! Is it true? Yes.'),
@@ -47,4 +47,22 @@ test('TXT-005: "Chapter 1. 제목"처럼 번호 뒤 마침표가 있는 장 제�
   const heads = r.paragraphs.filter((p) => p.block_type === 'heading').map((p) => [p.number, p.text]);
   assert.deepEqual(heads, [['Chapter 1', 'The Little Prince'], ['Chapter 2', 'The Pilot']]);
   assert.equal(r.sentenceCount, 3);
+});
+
+test('TXT-015: 구조 편집 입력의 문장부호 뒤 띄어쓰기 자동 보정(숫자·약어·말줄임·주소는 그대로)', () => {
+  const cases = [
+    ['Hello,world.It was fine!Really?Yes', 'Hello, world. It was fine! Really? Yes'],
+    ['He said:go now;then stop.', 'He said: go now; then stop.'],
+    ['It costs 1,000 dollars at 10:30 or 3.14 each.', 'It costs 1,000 dollars at 10:30 or 3.14 each.'],
+    ['The U.S.A. is big.Wait...what?', 'The U.S.A. is big. Wait...what?'],
+    ['Use e.g. this file.txt from www.site.com today.', 'Use e.g. this file.txt from www.site.com today.'],
+    ['"Stop."She left.', '"Stop." She left.'],
+    ['word , next . End ! Go ?', 'word, next. End! Go?'],
+    ['See https://example.com/a,b or me@mail.com,ok', 'See https://example.com/a,b or me@mail.com,ok'],
+    ['Mr.Smith arrived.', 'Mr. Smith arrived.'],
+    ['line one.\nLine two,ok', 'line one.\nLine two, ok'],
+  ];
+  for (const [a, b] of cases) assert.equal(fixPunctSpacing(a), b, a);
+  // 보정 후에는 문장이 제대로 나뉜다
+  assert.deepEqual(splitSentences(fixPunctSpacing('It rained.We stayed home.')), ['It rained.', 'We stayed home.']);
 });

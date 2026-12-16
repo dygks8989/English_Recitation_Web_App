@@ -7,7 +7,7 @@ import { splitSentences } from './segment.js';
 import { detectHeadings, normalizeLevels, matchPattern } from './headings.js';
 import { fromStructure, fromRecords, toRecords, chapterTree } from './structure.js';
 
-export { normalizeWhitespace, splitParagraphs } from './normalize.js';
+export { normalizeWhitespace, splitParagraphs, fixPunctSpacing } from './normalize.js';
 export { splitSentences, ABBREVIATIONS } from './segment.js';
 export { extractFile, summarize, DocError, extOf, SUPPORTED, IMAGE_PDF } from './extract/index.js';
 export { detectHeadings, matchPattern, looksLikeTitle } from './headings.js';

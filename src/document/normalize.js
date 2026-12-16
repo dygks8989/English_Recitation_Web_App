@@ -33,6 +33,35 @@ export function normalizeWhitespace(text, rules = DEFAULT_WHITESPACE_RULES) {
   return s;
 }
 
+/**
+ * 문장부호 띄어쓰기 보정(구조 편집 입력, v0.31.0). 영어 문장부호 뒤에 빠진 한 칸을 넣고, 부호 앞의 불필요한 공백을 지운다.
+ * 처리 로직(줄바꿈은 그대로, 줄 안에서만, 공백 없는 덩어리 중 주소·경로(://, www., @)는 건드리지 않음):
+ * 1. 부호 앞 공백 제거: "word ," → "word,"(낱말 뒤 , ; : ! ? 와 끝맺는 . 앞의 공백).
+ * 2. , ; 뒤에 글자가 바로 오면 한 칸("a,b" → "a, b"). 숫자 사이("1,000")는 그대로.
+ * 3. : 뒤에 글자가 오면 한 칸. 숫자 사이(10:30)는 그대로.
+ * 4. . ! ? (뒤에 닫는 따옴표·괄호 가능) 뒤에 대문자·여는 따옴표가 오면 한 칸("end.Next" → "end. Next").
+ *    앞 낱말이 한 글자(약어 U.S.A.)·말줄임(...)·소수(3.14)·소문자로 이어지는 경우(file.txt, e.g.)는 그대로.
+ *    ! ? 뒤는 소문자여도 한 칸("fine!really" → "fine! really").
+ * @param {string} text
+ * @returns {string}
+ */
+export function fixPunctSpacing(text) {
+  const fixChunk = (s) => {
+    if (/:\/\/|^www\.|@/i.test(s)) return s; // 주소·메일
+    s = s.replace(/([,;])(["'”’)\]]*)(?=[A-Za-z"“‘(])/g, '$1$2 ');
+    s = s.replace(/([A-Za-z)\]"'”’]):(?=[A-Za-z"“‘(])/g, '$1: ');
+    s = s.replace(/(?<![.A-Za-z])([A-Za-z]{2,}|[0-9)\]])([.!?])(["'”’)\]]*)(?=[A-Z"“‘(])/g, '$1$2$3 ');
+    s = s.replace(/([A-Za-z])([!?])(["'”’)\]]*)(?=[a-z])/g, '$1$2$3 ');
+    return s;
+  };
+  return String(text).split('\n').map((line) => {
+    let s = line.replace(/([A-Za-z0-9)\]"'”’])[ \t]+([,;:!?])(?=\s|$)/g, '$1$2');
+    s = s.replace(/([A-Za-z)\]"'”’])[ \t]+\.(?=\s|$)/g, '$1.');
+    // 공백으로 나눈 덩어리마다 고친다(주소 덩어리는 그대로). 고친 덩어리는 공백을 품을 수 있다.
+    return s.split(/([ \t]+)/).map((part, i) => (i % 2 ? part : fixChunk(part))).join('');
+  }).join('\n');
+}
+
 const TERMINAL = /[.!?]["'”’)\]]*$/;
 
 /**

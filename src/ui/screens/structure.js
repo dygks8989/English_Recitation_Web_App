@@ -10,7 +10,7 @@ import { h, replaceChildren } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { setLeaveGuard, trackOverlay } from '../../core/router.js';
 import { AutoSaver } from '../../data/index.js';
-import { loadStructure, saveStructure, countReferences, detectHeadings, structureText, LIMITS, structure as S } from '../../document/index.js';
+import { loadStructure, saveStructure, countReferences, detectHeadings, structureText, fixPunctSpacing, LIMITS, structure as S } from '../../document/index.js';
 import { appBar } from '../components/shell.js';
 import { icon } from '../components/icons.js';
 import { toast, openSheet, confirmDialog } from '../components/feedback.js';
@@ -155,7 +155,7 @@ export async function renderStructure(main, documentId, focusId) {
     if (editing === s.id) {
       const ta = h('textarea', { class: 'textarea st-edit', lang: 'en', maxlength: S.SENTENCE_MAX, 'aria-label': t('struct.editAria', { n }) }, s.text);
       const commit = () => {
-        const v = ta.value.replace(/\s+/g, ' ').trim();
+        const v = fixPunctSpacing(ta.value.replace(/\s+/g, ' ').trim()); // 문장부호 뒤 띄어쓰기 자동 보정
         if (!v) { toast(t('struct.err.empty')); return; }
         editing = null;
         sel = new Set(); // 적용하면 할 일이 끝났으므로 선택을 푼다(다시 눌러 해제할 필요 없음).
@@ -482,6 +482,10 @@ export async function renderStructure(main, documentId, focusId) {
       }, 200);
     };
     ta.addEventListener('input', update);
+    // 문장부호 뒤 띄어쓰기는 입력을 마쳤을 때(포커스를 떠날 때·붙여 넣은 직후) 고친다. 입력 중에 고치면 커서가 튄다.
+    const tidy = () => { const v = fixPunctSpacing(ta.value); if (v !== ta.value) { ta.value = v; update(); } };
+    ta.addEventListener('blur', tidy);
+    ta.addEventListener('paste', () => setTimeout(tidy, 0));
     const seg = (opts) => {
       const box = h('div', { class: 'segmented', role: 'radiogroup', 'aria-label': t('struct.where') });
       const paint = () => replaceChildren(box, ...opts.map(([v, l]) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(where === v), onClick: () => { where = v; paint(); } }, l)));
@@ -505,6 +509,7 @@ export async function renderStructure(main, documentId, focusId) {
       confirmLabel: t('struct.add'),
       onConfirm: () => {
         clearTimeout(timer);
+        ta.value = fixPunctSpacing(ta.value);
         if (ta.value.length > LIMITS.textMax) return false;
         parsed = ta.value.trim() ? structureText(ta.value, { detect }) : null;
         if (!parsed?.sentenceCount) { toast(t('struct.addTextEmpty')); ta.focus(); return false; }
