@@ -8,8 +8,8 @@ import {
   requestPersist, purgeRetiredSecrets,
 } from './data/index.js';
 import { toast } from './ui/components/feedback.js';
-import { initAudio } from './audio/index.js';
-import { setTranslateConsentHandler } from './words/index.js';
+import { initAudio, warmAudio } from './audio/index.js';
+import { setTranslateConsentHandler, warmDictionary } from './words/index.js';
 import { askTranslateConsent } from './ui/components/translateConsent.js';
 import { mountTtsActivity } from './ui/components/ttsActivity.js';
 import { applyTheme, computeTheme } from './ui/theme.js';
@@ -74,6 +74,24 @@ async function checkForUpdate() {
     for (const k of await caches.keys()) if (k.startsWith('recitation-')) await caches.delete(k);
     location.reload();
   } catch { /* 오프라인 등: 지금 버전으로 계속 */ }
+}
+
+/**
+ * 시작 후 미리 준비(SRS-PRF-006): 첫 화면을 그린 뒤 한가할 때, 나중에 기다리게 되는 것들을 한 번에 순서대로 준비한다.
+ * 내장 사전(단어 찾기·직역·퀴즈 뜻) → 브라우저 음성 목록 → 고른 기기 내 TTS 모델 적재·첫 합성 → 고른 기기 내 인식 모델.
+ * 화면 입력을 막지 않도록 하나씩 하고, 실패는 무시한다(실제로 쓸 때 다시 준비된다). 결과는 로그에 남긴다.
+ */
+function warmUp() {
+  const run = async () => {
+    const t0 = performance.now();
+    const parts = [];
+    await warmDictionary().then(() => parts.push('dict'), () => {});
+    const lowMemory = Number(/** @type {any} */ (navigator).deviceMemory || 8) < 4;
+    parts.push(...await warmAudio({ lowMemory }).catch(() => []));
+    log('INFO', 'app', 'warm-up done', { parts: parts.join(','), ms: Math.round(performance.now() - t0) });
+  };
+  const idle = globalThis.requestIdleCallback || ((fn) => setTimeout(fn, 800));
+  idle(() => { run(); }, { timeout: 2000 });
 }
 
 async function main() {
@@ -166,6 +184,8 @@ async function main() {
     sessionStorage.removeItem('recitation.restored');
     toast(t('backup.restored'));
   }
+
+  warmUp();
 
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js').catch((err) => console.warn('service worker', err));

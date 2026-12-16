@@ -2958,7 +2958,9 @@ try {
     };
   }));
   // 새 DB가 처음 만들 때 넣는 stat_daily '_built' 1행과 첫 실행 시각 설정은 초기 상태에 포함된다.
-  const nonEmpty = Object.entries(afterReset).filter(([n, c]) => c && n !== 'settings' && !(n === 'stat_daily' && c === 1));
+  // 초기화 뒤 다시 시작한 앱이 남기는 '시작 후 미리 준비' 로그(PRF-006)도 초기 상태다.
+  const warmLogs = (await countAll(['logs'])).logs.filter((l) => l.message === 'warm-up done').length;
+  const nonEmpty = Object.entries(afterReset).filter(([n, c]) => c && n !== 'settings' && !(n === 'stat_daily' && c === 1) && !(n === 'logs' && c === warmLogs));
   const leftSettings = (await countAll(['settings'])).settings.map((s) => s.key).filter((k) => !['notice.installedAt', 'help.tour.home'].includes(k)); // 초기화 뒤 홈 튜토리얼을 건너뛰면 저장됨
   const resetFiles = await opfsList();
   await page.screenshot({ path: `${OUT}/67-after-reset.png` });

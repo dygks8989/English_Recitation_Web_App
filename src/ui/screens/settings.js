@@ -50,6 +50,13 @@ export async function renderSettings(main, focus, again = false) {
   const current = renderTicket();
   const rerender = () => renderSettings(main, focus, true);
   const set = async (key, value) => { await setSetting(key, value); rerender(); };
+  // 서로 무관한 비동기 준비(음성 목록·모델·사용량·저장소·캐시·로그)는 한꺼번에 시작하고 그릴 때 기다린다(PRF-001).
+  const pending = {
+    voice: voicePicker(rerender), models: voiceModelSection(rerender),
+    au: audioUsage().catch(() => ({ count: 0, size: 0 })), storage: storageStatus(),
+    cacheN: dictCacheCount().catch(() => 0), online: onlineUsageLines(), log: logSection(),
+  };
+  for (const v of Object.values(pending)) v.catch(() => {}); // 먼저 실패해도 처리되지 않은 거부로 남지 않게(그릴 때 다시 던짐)
 
   // ---------- 화면 ----------
   const color = String(getSetting('display.themeColor')).toUpperCase();
@@ -79,7 +86,7 @@ export async function renderSettings(main, focus, again = false) {
   const vol = Math.round(Number(getSetting('voice.volume') ?? 1) * 100);
   const volOut = h('output', { for: 'set-volume' }, `${vol}%`);
   const voice = group('settings.voice', 'voice', rerender,
-    await voicePicker(rerender),
+    await pending.voice,
     h('div', { class: 'field' }, h('label', { for: 'set-rate', class: 'row' }, t('settings.rate'), h('span', { class: 'spacer' }), rateOut),
       h('input', { id: 'set-rate', type: 'range', min: 0.5, max: 2, step: 0.1, value: rate, style: 'accent-color: var(--accent)',
         onInput: (e) => { rateOut.textContent = `${Number(e.target.value).toFixed(1)}×`; },
@@ -99,7 +106,7 @@ export async function renderSettings(main, focus, again = false) {
       h('input', { id: 'set-gap', type: 'range', min: 0, max: 3000, step: 100, value: gap, style: 'accent-color: var(--accent)',
         onInput: (e) => { gapOut.textContent = `${e.target.value}ms`; },
         onChange: (e) => setSetting('voice.gapMs', Number(e.target.value)) })),
-    await voiceModelSection(rerender));
+    await pending.models);
 
   // ---------- 뷰어 ----------
   const viewer = group('settings.viewer', 'viewer', rerender,
@@ -178,7 +185,7 @@ export async function renderSettings(main, focus, again = false) {
   // ---------- 저장·백업(SRS-REL-004/005) ----------
   const days = [];
   for (let n = BACKUP_REMIND_DAYS.min; n <= BACKUP_REMIND_DAYS.max; n++) days.push(n);
-  const au = await audioUsage().catch(() => ({ count: 0, size: 0 }));
+  const au = await pending.au;
   const backupGroup = group('settings.backup', 'backup', rerender,
     h('div', { class: 'stack', style: 'gap: 8px' },
       h('span', { class: 'small', id: 'bk-last' }, lastBackupText()),
@@ -202,7 +209,7 @@ export async function renderSettings(main, focus, again = false) {
         days.map((n) => h('option', { value: n, selected: n === Number(getSetting('backup.remindDays')) }, t('settings.days', { n }))))));
 
   // ---------- 저장 공간(SRS-REL-007) ----------
-  const storage = await storageStatus();
+  const storage = await pending.storage;
   const pct = storage.ratio == null ? null : Math.round(storage.ratio * 100);
   const storageGroup = h('section', { class: 'card', style: 'display: flex; flex-direction: column; gap: 10px', 'aria-labelledby': 'g-storage' },
     h('h2', { id: 'g-storage', style: 'margin: 0; font-size: 16px' }, t('storage.title')),
@@ -233,17 +240,17 @@ export async function renderSettings(main, focus, again = false) {
         [5, 10, 15, 20, 25, 30, 35, 40, 45, 50].map((n) => h('option', { value: n, selected: n === Number(getSetting('document.maxFileMB')) }, t('settings.mb', { n }))))));
 
   // ---------- 사전(SRS-ITF-012, SRS-PRF-005 ③) ----------
-  const cacheN = await dictCacheCount().catch(() => 0);
+  const cacheN = await pending.cacheN;
   const dictGroup = group('settings.dictionary', 'dictionary', rerender,
     toggle('dictionary.online', 'settings.dictOnline', t('settings.dictOnlineHint')),
     toggle('dictionary.translateOnline', 'settings.translateOnline', t('settings.translateOnlineHint')),
-    ...(await onlineUsageLines()),
+    ...(await pending.online),
     h('div', { class: 'row' }, h('span', { class: 'small', style: 'flex: 1' }, t('settings.dictCache', { n: cacheN })),
       h('button', { class: 'btn', style: 'min-height: 36px', disabled: !cacheN, onClick: async () => { await clearDictCache(); toast(t('settings.dictCacheCleared')); rerender(); } }, t('settings.dictCacheClear'))),
     h('p', { class: 'small muted', style: 'margin: 0' }, t('settings.dictSource')));
 
   // ---------- 로그(SRS-MNT-004) ----------
-  const logGroup = await logSection();
+  const logGroup = await pending.log;
 
   // ---------- 도움말: 첫 실행 튜토리얼 다시 보기 ----------
   const helpGroup = h('section', { class: 'card', style: 'display: flex; flex-direction: column; gap: 8px', 'aria-labelledby': 'g-help' },

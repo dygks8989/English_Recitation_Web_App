@@ -13,7 +13,7 @@ import { getTTSProvider } from '../../audio/index.js';
 import { getDictionary, POS_KEYS, PHRASE_MIN, PHRASE_MAX, wordTokens } from '../../words/index.js';
 import { tagWords } from '../../learning/index.js';
 import { icon } from './icons.js';
-import { copyText, errMsg } from './feedback.js';
+import { copyText, errMsg, keepScroll } from './feedback.js';
 import { clearPick } from './wordPick.js';
 import { favoriteButton, openManualEntry } from './vocabUi.js';
 import { openUserEntryEditor, userEntriesSection } from './userDictUi.js';
@@ -121,6 +121,7 @@ export function openDictionary(query, opt = {}) {
     h('div', { class: 'dict-top' }, backBtn, h('span', { class: 'small muted', style: 'flex: 1' }, t('dict.title')), closeBtn),
     ctxEl, body);
   const scrim = h('div', { class: 'sheet-scrim', onClick: (e) => { if (e.target === scrim) close(); } }, sheet);
+  const restoreScroll = keepScroll(scrim);
   const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
 
   let untrack = () => {};
@@ -132,6 +133,7 @@ export function openDictionary(query, opt = {}) {
     document.removeEventListener('keydown', onKey, true);
     clearPick();
     /** @type {any} */ (prevFocus)?.focus?.({ preventScroll: true });
+    restoreScroll();
   }
   function go(q) { stack.push(current); current = q; run(); }
   function back() { if (stack.length) { current = /** @type {DictQuery} */ (stack.pop()); run(); } }

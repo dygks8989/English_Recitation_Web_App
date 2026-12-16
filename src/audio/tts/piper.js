@@ -195,6 +195,20 @@ export function createPiperProvider(deps = {}) {
     /** 옵션(voiceId·locale)에 맞는 설치 모델. 없으면 null(MP3 생성 전 확인용). */
     resolveVoice: (opt) => resolveModel(opt),
 
+    /**
+     * 앱 시작 후 미리 준비: 고른 목소리 모델을 워커에 적재하고 짧은 글을 한 번 합성해 첫 추론 지연(그래프 최적화·메모리 할당)까지
+     * 치러 둔다. 결과는 캐시에 넣지 않고, 대기 표시도 하지 않는다. 맞는 모델이 없으면 아무것도 하지 않는다.
+     * @param {{ voiceId?: string, locale?: string }} opt
+     * @returns {Promise<boolean>} 준비했으면 true
+     */
+    async warm(opt) {
+      const model = resolveModel(opt);
+      if (!model) return false;
+      await ensureModel(model.modelId);
+      await call({ type: 'synth', text: 'Ready.', rate: 1 });
+      return true;
+    },
+
     /** 다음 문장 미리 합성(오류 무시). */
     prefetch(text, opt) { synthesize(text, opt).catch(() => {}); },
 

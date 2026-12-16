@@ -3,10 +3,10 @@
  */
 import { registerTTSProvider, listTTSProviders } from './tts/provider.js';
 import { createWebSpeechProvider } from './tts/webspeech.js';
-import { createPiperProvider } from './tts/piper.js';
+import { createPiperProvider, PIPER_ID } from './tts/piper.js';
 import { registerSTTProvider } from './stt/provider.js';
 import { createWebSpeechSTT } from './stt/webspeech.js';
-import { createDeviceSTT } from './stt/device.js';
+import { createDeviceSTT, DEVICE_STT_ID } from './stt/device.js';
 import { createMp3Service } from './mp3/export.js';
 import { pruneRetiredModels } from './models/manager.js';
 import { getSetting, setSetting } from '../data/index.js';
@@ -41,6 +41,32 @@ export let mp3Service = null;
 export let deviceSTT = null;
 
 /** 기본 공급자를 등록한다(앱 시작 시 1회). 설치된 기기 내 모델 목록을 읽은 뒤 끝난다. */
+/**
+ * 앱 시작 후 한가할 때 음성 엔진을 미리 준비한다(첫 재생·첫 인식 대기 줄이기, SRS-PRF-006).
+ * 1. 브라우저 음성 목록(Chrome은 비동기로 채움 — 한국어 해설 음성 선택에 필요).
+ * 2. 기기 내 TTS를 고른 상태면 그 모델 적재 + 짧은 합성 1회.
+ * 3. 기기 내 인식을 고른 상태면 인식 모델 적재.
+ * 순서대로 하나씩(동시에 올리면 메모리·CPU가 몰린다). 실패는 무시하고 실제 사용 때 다시 시도된다.
+ * @param {{ lowMemory?: boolean }} [opt] lowMemory: 메모리가 작은 기기면 인식 모델은 미리 올리지 않는다
+ * @returns {Promise<string[]>} 준비한 항목
+ */
+export async function warmAudio(opt = {}) {
+  const done = [];
+  const synth = globalThis.speechSynthesis;
+  if (synth?.getVoices) {
+    if (!synth.getVoices().length) await new Promise((r) => { synth.addEventListener?.('voiceschanged', r, { once: true }); setTimeout(r, 2000); });
+    done.push('voices');
+  }
+  if (piperProvider && getSetting('voice.provider') === PIPER_ID && piperProvider.isAvailable()) {
+    const ok = await piperProvider.warm({ voiceId: getSetting('voice.voiceName') || undefined, locale: getSetting('voice.locale') }).catch(() => false);
+    if (ok) done.push('tts');
+  }
+  if (!opt.lowMemory && deviceSTT && getSetting('learning.sttProvider') === DEVICE_STT_ID && deviceSTT.isAvailable()) {
+    await deviceSTT.warm().then(() => done.push('stt'), () => {});
+  }
+  return done;
+}
+
 export async function initAudio() {
   registerTTSProvider(createWebSpeechProvider());
   registerSTTProvider(createWebSpeechSTT());

@@ -41,10 +41,20 @@ export async function renderGrowth(main) {
   const ticket = renderTicket();
   const body = h('div', { class: 'page stack growth-page' }, growthSwitch('growth'), h('p', { class: 'muted' }, t('growth.loading')));
   replaceChildren(main, appBar({ title: t('nav.stats'), root: true }), body);
-  const [sum, reading, sets, vocab, recited] = await Promise.all([
-    loadStatSummary(), listReading().catch(() => new Map()), listHighlightSets().catch(() => []), listVocabulary().catch(() => []), recitedCount().catch(() => 0),
+  const [sum, reading, sets, vocab] = await Promise.all([
+    loadStatSummary(), listReading().catch(() => new Map()), listHighlightSets().catch(() => []), listVocabulary().catch(() => []),
   ]);
   if (!ticket()) return;
+  // 암송 완료 수는 이력 전체를 읽으므로(PRF-001) 지난 값으로 먼저 그리고, 다 세면 달라졌을 때만 다시 그린다.
+  paint(lastRecited);
+  recitedCount().then((n) => {
+    if (n === lastRecited) return;
+    lastRecited = n;
+    if (ticket() && body.isConnected) paint(n);
+  }, () => {});
+
+  /** @param {number} recited */
+  function paint(recited) {
   const completions = [...reading.values()].reduce((n, r) => n + (r.completions || 0), 0);
   const g = growthSummary({
     daily: sum.daily, completions, recited, vocab: vocab.length, highlightSets: sets.length,
@@ -107,7 +117,11 @@ export async function renderGrowth(main) {
         h('li', null, t('growth.xpRules', XP_RULES)))));
 
   replaceChildren(body, growthSwitch('growth'), levelCard, questCard, weekCard, badgeCard, rewardCard);
+  }
 }
+
+/** 지난번에 센 암송 완료 패키지 수(다음 방문 때 먼저 그리는 값). */
+let lastRecited = 0;
 
 function tile(label, value) {
   return h('div', { class: 'stat-tile' }, h('span', { class: 'small muted' }, label), h('strong', null, value));

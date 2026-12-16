@@ -75,8 +75,9 @@ export async function copyText(text) {
  */
 export function openSheet(opt) {
   const prevFocus = document.activeElement;
+  let restoreScroll = () => {};
   let open = true;
-  const close = () => { if (!open) return; open = false; untrack(); unwatch(); scrim.remove(); document.removeEventListener('keydown', onKey); prevFocus?.focus?.({ preventScroll: true }); };
+  const close = () => { if (!open) return; open = false; untrack(); unwatch(); scrim.remove(); document.removeEventListener('keydown', onKey); prevFocus?.focus?.({ preventScroll: true }); restoreScroll(); };
   const dismiss = () => { if (!open) return; close(); opt.onDismiss?.(); };
   const onKey = (e) => { if (e.key === 'Escape') dismiss(); };
   const sheet = h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': opt.title || '' },
@@ -93,6 +94,7 @@ export function openSheet(opt) {
     h('button', { class: 'sheet-item muted', onClick: dismiss }, opt.closeLabel || t('common.cancel')),
   );
   const scrim = h('div', { class: 'sheet-scrim', onClick: (e) => { if (e.target === scrim) dismiss(); } }, sheet);
+  restoreScroll = keepScroll(scrim);
   document.body.append(scrim);
   document.addEventListener('keydown', onKey);
   const untrack = trackOverlay(dismiss);
@@ -105,6 +107,41 @@ export function openSheet(opt) {
 // 포커스 복귀가 본문을 스크롤시켜 읽던 위치가 바뀐다(내 번역 저장 후 위치 이동 문제).
 
 /**
+ * 화면 위에 여는 창 동안 뒤 화면의 스크롤 위치를 지킨다. Android Chrome은 창 안 입력칸에 키보드가 뜨면 입력칸을 보이게 하려고
+ * 문서 자체를 스크롤하고, 키보드가 닫혀도 되돌리지 않는다(내 번역 저장 후 읽던 위치가 바뀌던 원인, v0.32.0).
+ * 열 때 문서·스크롤 영역(페이지 모드 본문 등)의 위치를 적어 두고, 닫을 때 바로 + 키보드가 닫히는 동안(화면 크기 변화·0.7초)
+ * 되돌린다. 닫은 뒤 사용자가 직접 스크롤하면(터치·휠·키) 더 되돌리지 않는다.
+ * 키보드가 닫히는 동안의 지연 복원은 창 안에서 입력칸을 썼을 때만 하고, 주소가 바뀌면(다른 화면으로 이동) 하지 않는다 —
+ * 목차 이동처럼 닫은 직후 일부러 옮기는 위치를 되돌리지 않게.
+ * @param {HTMLElement} overlay 창(바깥 틀). 안에서 입력칸에 포커스가 가면 키보드가 뜬 것으로 본다
+ * @returns {() => void} 닫을 때 부를 복원 함수
+ */
+export function keepScroll(overlay) {
+  const x = scrollX, y = scrollY;
+  const hash = location.hash;
+  const boxes = [...document.querySelectorAll('.reader, main')].map((el) => ({ el, left: el.scrollLeft, top: el.scrollTop }));
+  let typed = false;
+  overlay.addEventListener('focusin', (e) => { if (/** @type {HTMLElement} */ (e.target).matches?.('input, textarea, select, [contenteditable]')) typed = true; });
+  return () => {
+    let stop = false;
+    const restore = () => {
+      if (stop || location.hash !== hash) return;
+      if (scrollX !== x || scrollY !== y) scrollTo({ left: x, top: y, behavior: 'instant' });
+      for (const b of boxes) if (b.el.isConnected && (b.el.scrollLeft !== b.left || b.el.scrollTop !== b.top)) { b.el.scrollLeft = b.left; b.el.scrollTop = b.top; }
+    };
+    const end = () => { stop = true; vv?.removeEventListener('resize', restore); for (const ev of ['touchstart', 'wheel', 'keydown']) removeEventListener(ev, end, true); };
+    const vv = globalThis.visualViewport;
+    restore();
+    if (!typed) return;
+    vv?.addEventListener('resize', restore);
+    for (const ev of ['touchstart', 'wheel', 'keydown']) addEventListener(ev, end, { capture: true, passive: true });
+    requestAnimationFrame(restore);
+    setTimeout(restore, 300);
+    setTimeout(() => { restore(); end(); }, 700);
+  };
+}
+
+/**
  * 공통 대화상자(SRS-USA-002): 버튼 순서는 [취소][확인]으로 통일한다.
  * @param {{ title: string, body?: string | Node, confirmLabel?: string, danger?: boolean, content?: Node,
  *           onConfirm?: () => boolean | void }} opt onConfirm이 false를 돌려주면 닫지 않는다.
@@ -113,8 +150,9 @@ export function openSheet(opt) {
 export function confirmDialog(opt) {
   return new Promise((resolve) => {
     const prevFocus = document.activeElement;
+    let restoreScroll = () => {};
     let open = true;
-    const done = (v) => { if (!open) return; open = false; untrack(); unwatch(); scrim.remove(); document.removeEventListener('keydown', onKey); prevFocus?.focus?.({ preventScroll: true }); resolve(v); };
+    const done = (v) => { if (!open) return; open = false; untrack(); unwatch(); scrim.remove(); document.removeEventListener('keydown', onKey); prevFocus?.focus?.({ preventScroll: true }); restoreScroll(); resolve(v); };
     const onKey = (e) => { if (e.key === 'Escape') done(false); };
     const ok = h('button', { class: 'btn ' + (opt.danger ? 'danger' : 'primary'), onClick: () => { if (opt.onConfirm?.() !== false) done(true); } }, opt.confirmLabel || t('common.ok'));
     const box = h('div', { class: 'dialog', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'dlg-t' },
@@ -123,6 +161,7 @@ export function confirmDialog(opt) {
       opt.content || null,
       h('div', { class: 'dialog-actions' }, h('button', { class: 'btn', onClick: () => done(false) }, t('common.cancel')), ok));
     const scrim = h('div', { class: 'sheet-scrim center', onClick: (e) => { if (e.target === scrim) done(false); } }, box);
+    restoreScroll = keepScroll(scrim);
     document.body.append(scrim);
     document.addEventListener('keydown', onKey);
     const untrack = trackOverlay(() => done(false));

@@ -93,6 +93,18 @@ export function getDictionary() {
 /** @type {DictData | null} */
 let dictData = null;
 
+/**
+ * 앱 시작 후 한가할 때 내장 사전(영한·원형 복원·발음 기호, 약 7MB)을 미리 읽어 둔다. 첫 단어 찾기·문장 번역 직역·
+ * 퀴즈 단어 뜻 대기를 없앤다. 번역 서비스도 함께 만든다(외부 전송은 하지 않음).
+ * @returns {Promise<void>}
+ */
+export async function warmDictionary() {
+  getDictionary();
+  getTranslator();
+  await /** @type {any} */ (getDictionaryProvider('bundled')).ready();
+  await dictData?.rank(); // 빈도 순위(퀴즈 본문 단어·뜻 순서)
+}
+
 /** 패키지 본문 단어 출제 한도(P-31 퀴즈 생성 최대와 같은 규모). */
 export const PACKAGE_WORD_LIMITS = Object.freeze({ max: 300, skipTop: { low: 300, mid: 1000, high: 3000 } });
 

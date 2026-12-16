@@ -221,7 +221,8 @@ export function createDeviceSTT(deps = {}) {
     },
 
     /** 앱 시작 후 한가할 때 모델을 미리 적재해 첫 인식 지연을 줄인다. */
-    warm() { if (installed[0]) ensureModel(installed[0].id).catch(() => {}); },
+    /** @returns {Promise<void>} */
+    warm() { return installed[0] ? ensureModel(installed[0].id).then(() => undefined) : Promise.resolve(); },
 
     /**
      * live 방식만 받는 화면(퀴즈 다음 문장 잇기)용: 녹음을 시작하고 stop()에서 녹음을 인식한다.
