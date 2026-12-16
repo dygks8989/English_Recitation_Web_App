@@ -1,12 +1,13 @@
 /**
- * 패키지 복습 일정과 작은 묶음별 암송율(SRS-STA-006/011, 순수 함수).
+ * 패키지 복습 일정과 작은 묶음별 암송률(SRS-STA-006/011, 순수 함수).
  *
  * 복습 일정 처리 로직:
- * 1. 패키지 평가 이력(package_id·eval_kind)을 끝난 시각 순으로 다시 계산해, 평가마다 그 시점의 암송율
- *    (쓰기·말하기 각각 = 문장마다 가장 최근 점수의 평균, 평가 안 한 문장 0)을 구한다. 둘 중 높은 값이 패키지 암송율이다.
- * 2. 암송율이 기준(기본 80%) 이상이 된 시각부터 계속 기준 이상이면 "암송 완료"이고, 그 시각이 완료일이다.
+ * 1. 패키지 평가 이력(package_id·eval_kind)을 끝난 시각 순으로 다시 계산해, 평가마다 그 시점의 암송률
+ *    (쓰기·말하기 각각 = 문장마다 가장 최근 점수의 평균, 평가 안 한 문장 0)을 구한다.
+ *    패키지 암송률 = 쓰기 1 : 말하기 2 가중 평균(reciteRate, v0.28.0 사용자 결정).
+ * 2. 암송률이 기준(기본 80%) 이상이 된 시각부터 계속 기준 이상이면 "암송 완료"이고, 그 시각이 완료일이다.
  *    중간에 기준 아래로 내려가면 완료가 풀리고, 다시 넘으면 그때가 새 완료일이다.
- * 3. 마지막 학습일 = 패키지 콘텐츠 이력과 패키지 평가 이력 중 가장 늦게 끝난 날.
+ * 3. 마지막 학습일 = 패키지 콘텐츠 이력과 패키지 평가 이력 중 가장 늦게 끝난 날(뷰어에서 읽은 시간 이력 method 'read'는 뺀다).
  * 4. 간격 = 마지막 학습일이 완료일부터 처음 기간(기본 30일) 안이면 처음 간격(기본 7일), 그 뒤면 이후 간격(기본 30일).
  * 5. 다음 복습일 = 마지막 학습일 0시 + 간격. 오늘이 그날 이후면 "복습 필요".
  * 이력만으로 계산하므로 이력 삭제·패키지 가져오기 뒤에도 따로 고칠 값이 없다.
@@ -30,6 +31,19 @@ export function reviewOptions(o = {}) {
   const out = {};
   for (const k of Object.keys(REVIEW_DEFAULTS)) out[k] = clampNum(o[k], REVIEW_RANGES[k], REVIEW_DEFAULTS[k]);
   return /** @type {any} */ (out);
+}
+
+/** 암송률 가중치: 쓰기 1 : 말하기 2. */
+export const RECITE_WEIGHTS = Object.freeze({ write: 1, speak: 2 });
+
+/**
+ * 패키지(또는 묶음) 암송률 하나 = 쓰기·말하기 암송률의 가중 평균(쓰기:말하기 = 1:2, 정수 반올림).
+ * @param {number} write 0~100
+ * @param {number} speak 0~100
+ */
+export function reciteRate(write, speak) {
+  const W = RECITE_WEIGHTS;
+  return Math.min(100, Math.round(((write || 0) * W.write + (speak || 0) * W.speak) / (W.write + W.speak)));
 }
 
 /** 두 날짜 사이의 날 수(기기 시간대 0시 기준). */
@@ -58,6 +72,7 @@ export function packageReview(records, packageId, contentIds, sentenceIds, opt =
   for (const r of records) {
     const mine = r.package_id === packageId || (r.content_id && contentIds.has(r.content_id));
     if (!mine) continue;
+    if (r.method === 'read') continue;
     if (r.ended_at && (!lastStudy || r.ended_at > lastStudy)) lastStudy = r.ended_at;
     if (r.package_id === packageId && (r.eval_kind === 'write' || r.eval_kind === 'speak')) evals.push(r);
   }
@@ -74,7 +89,7 @@ export function packageReview(records, packageId, contentIds, sentenceIds, opt =
       sum[k] += s - (latest[k].get(id) ?? 0);
       latest[k].set(id, s);
     }
-    rate = total ? Math.min(100, Math.round(Math.max(sum.write, sum.speak) / total)) : 0;
+    rate = total ? reciteRate(sum.write / total, sum.speak / total) : 0;
     if (rate >= o.rate) doneSince ||= r.ended_at;
     else doneSince = null;
   }
@@ -107,7 +122,7 @@ export function smallGroupScopes(items, label) {
 }
 
 /**
- * 묶음별 암송율: 쓰기·말하기 각각 묶음 문장의 가장 최근 평가 점수 평균(평가 안 한 문장 0), rate = 둘 중 높은 값.
+ * 묶음별 암송률: 쓰기·말하기 각각 묶음 문장의 가장 최근 평가 점수 평균(평가 안 한 문장 0), rate = 둘 중 높은 값.
  * @param {any[]} records 학습 이력
  * @param {string} packageId
  * @param {{ id: string, sentenceIds: string[] }[]} groups
@@ -132,7 +147,7 @@ export function groupRates(records, packageId, groups) {
       return Math.min(100, Math.round(s / n));
     };
     const write = avg('write'), speak = avg('speak');
-    out.set(g.id, { write, speak, rate: Math.max(write, speak), evaluated: !!lastAt, lastAt });
+    out.set(g.id, { write, speak, rate: reciteRate(write, speak), evaluated: !!lastAt, lastAt });
   }
   return out;
 }

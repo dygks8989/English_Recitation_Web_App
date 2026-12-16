@@ -41,3 +41,30 @@ export function searchSentences(sentences, query, opt = {}) {
   });
   return out;
 }
+
+/**
+ * 여러 문장에서 찾기(라이브러리 전체 본문 검색, SRS-PKG-017): 문장마다 일치 범위를 모으고, 결과 문장은 limit개까지만 담는다.
+ * 문서별 일치 문장 수는 limit와 상관없이 모두 센다.
+ * @param {Iterable<{ id: string, document_id: string, text: string, order_no?: number }>} rows 살아 있는 문장
+ * @param {RegExp} re searchRegex 결과(g 플래그)
+ * @param {number} [limit]
+ * @returns {{ hits: { id: string, document_id: string, text: string, order: number, ranges: [number, number][] }[], perDoc: Map<string, number>, total: number }}
+ */
+export function matchSentences(rows, re, limit = 300) {
+  const hits = [];
+  const perDoc = new Map();
+  let total = 0;
+  for (const s of rows) {
+    re.lastIndex = 0;
+    const ranges = [];
+    for (let m; (m = re.exec(s.text));) {
+      if (!m[0].length) { re.lastIndex++; continue; }
+      ranges.push([m.index, m.index + m[0].length]);
+    }
+    if (!ranges.length) continue;
+    total++;
+    perDoc.set(s.document_id, (perDoc.get(s.document_id) || 0) + 1);
+    if (hits.length < limit) hits.push({ id: s.id, document_id: s.document_id, text: s.text, order: s.order_no ?? 0, ranges });
+  }
+  return { hits, perDoc, total };
+}

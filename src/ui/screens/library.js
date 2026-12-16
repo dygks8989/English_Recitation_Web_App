@@ -5,11 +5,13 @@
 import { h, replaceChildren } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { getSetting, setSetting, storageStatus, listAllCategories, categoryMap, APP_VERSION } from '../../data/index.js';
-import { listPackages, queryPackages, setPackageCategories, PACKAGE_SORTS, PACKAGE_SEARCH_DEBOUNCE } from '../../document/index.js';
+import { openTranslationSheet, copyWholeText } from '../components/sentenceTr.js';
+import { listPackages, queryPackages, setPackageCategories, PACKAGE_SORTS, PACKAGE_SEARCH_DEBOUNCE, translatedCounts, listReading } from '../../document/index.js';
 import { appBar } from '../components/shell.js';
 import { icon } from '../components/icons.js';
-import { dueWordCount, packageProgress, loadHistoryAndContents, packageSummaryStats, loadStreak, packageReview } from '../../learning/index.js';
+import { dueWordCount, packageProgress, loadHistoryAndContents, packageSummaryStats, loadStreak, packageReview, reciteRate } from '../../learning/index.js';
 import { fmtDuration, reviewSettings, reviewLine } from './pkgEval.js';
+import { maybeShowTutorial } from '../components/tutorial.js';
 import { presetDueWordStudy } from './wordStudy.js';
 import { openSheet, toast } from '../components/feedback.js';
 import { categoryChips, openCategoryDialog } from '../components/categoryUi.js';
@@ -76,6 +78,7 @@ export async function renderLibrary(main) {
       h('button', { class: 'btn', onClick: () => importThen(main) }, icon('upload', 20), t('pkg.import'))));
   replaceChildren(main, ...[
     appBar({ title: t('library.title'), root: true, actions: [
+      h('a', { class: 'icon-btn', href: '#/search', 'aria-label': t('ts.title') }, icon('search')),
       h('button', { class: 'icon-btn', 'aria-label': t('pkg.import'), onClick: () => importThen(main) }, icon('upload')),
       h('a', { class: 'icon-btn', href: '#/settings', 'aria-label': t('nav.settings') }, icon('settings'))] }),
     storageCard,
@@ -86,7 +89,8 @@ export async function renderLibrary(main) {
     // 앱 버전(SRS-MNT-006): 배포 반영 여부를 첫 화면에서 확인
     h('p', { class: 'small muted app-version', style: 'text-align: center; margin: 16px 0 8px' }, t('app.version', { version: APP_VERSION })),
     items.length ? h('a', { class: 'fab', href: '#/register' }, icon('plus', 20), t('library.add')) : null,
-  ].filter(Boolean));
+  ].filter(Boolean));  // 첫 실행 튜토리얼(한 번만, 설정 › 도움말에서 다시 보기)
+  maybeShowTutorial();
 }
 
 /**
@@ -164,6 +168,7 @@ function packageList(main, items, catMap) {
   const body = h('div', { class: 'pkg-list-body' });
   const count = h('span', { class: 'muted' });
   const status = h('p', { class: 'small muted', role: 'status', 'aria-live': 'polite', style: 'margin: 0' });
+  const textLink = h('div', { class: 'pkg-textlink' });
   const search = h('input', { class: 'input', type: 'search', placeholder: t('pkg.searchPh'), 'aria-label': t('pkg.search'), value: state.q,
     onInput: () => {
       // 입력 후 300ms 디바운스(PKG-006)
@@ -186,23 +191,28 @@ function packageList(main, items, catMap) {
     h('div', { class: 'row pkg-filters' },
       categories.length ? select(t('pkg.category'), state.category, [['', t('pkg.allCategories')], ...categories.map((c) => [c, names.get(c)])], (v) => { state.category = v; state.page = 1; paint(); }) : null,
       select(t('pkg.sort'), getSetting('library.sort'), PACKAGE_SORTS.map((k) => [k, t(`pkg.sort.${k}`)]), (v) => { setSetting('library.sort', v); state.page = 1; paint(); })));
-  // 패키지 학습 시간·쓰기/말하기 암송율(평가 탭 기준, 문장 수로 나눔): 이력 전체를 읽으므로 목록을 그린 뒤 채운다(PRF-001).
-  // 암송율은 가로 막대 2개(쓰기·말하기)로 보인다. 읽기 전에는 빈 막대 자리를 먼저 그려 카드 높이가 바뀌지 않게 한다.
+  // 패키지 학습 시간·암송률(평가 탭 기준, 문장 수로 나눔): 이력 전체를 읽으므로 목록을 그린 뒤 채운다(PRF-001).
   const statText = (id) => {
     const st = pkgStats?.get(id);
     return st?.seconds ? ` · ${t('pkg.studyTime', { time: fmtDuration(st.seconds) })}` : '';
   };
+  // 카드 막대: 암송률(쓰기 1 : 말하기 2 가중 평균) — 읽기 전에는 빈 막대 자리를 먼저 그려 카드 높이가 바뀌지 않게 한다.
   const paintRates = (el, id) => {
     const st = pkgStats?.get(id);
     el.setAttribute('aria-busy', String(!st));
-    replaceChildren(el, ...(/** @type {const} */ (['write', 'speak'])).map((kind) => {
-      const rate = st ? st.rates[kind].rate : 0;
-      return h('div', { class: `pkg-rate ${kind}` },
-        h('span', { class: 'pkg-rate-label', 'aria-hidden': 'true' }, t(`pkg.rate.${kind}`)),
-        h('span', { class: 'pkg-rate-track', role: 'meter', 'aria-label': t(`eval.rate.${kind}`), 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(rate), 'aria-valuetext': st ? `${rate}%` : t('pkg.rateLoading') },
-          h('span', { class: 'pkg-rate-fill', style: `width: ${rate}%` })),
-        h('span', { class: 'pkg-rate-value', 'aria-hidden': 'true' }, st ? `${rate}%` : ''));
-    }));
+    // 번역률 = 내 번역·저장된 기계 번역이 있는 문장 / 전체 문장(SRS-STA-010)
+    // 독해율 = 책갈피까지 읽은 비율, 오른쪽에 완독 횟수(SRS-VWR-013)
+    const bars = [
+      { kind: 'read', label: t('pkg.rate.read'), rate: st?.read?.rate ?? 0, extra: st?.read?.completions ? t('pkg.completions', { n: st.read.completions }) : '' },
+      { kind: 'recite', label: t('pkg.rate.recite'), rate: st ? reciteRate(st.rates.write.rate, st.rates.speak.rate) : 0 },
+      { kind: 'translate', label: t('pkg.rate.translate'), rate: st?.translateRate ?? 0 },
+    ];
+    replaceChildren(el, ...bars.map((b) => h('div', { class: `pkg-rate ${b.kind}` },
+      h('span', { class: 'pkg-rate-label', 'aria-hidden': 'true' }, b.label),
+      h('span', { class: 'pkg-rate-track', role: 'meter', 'aria-label': b.label, 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(b.rate),
+        'aria-valuetext': st ? `${b.rate}%${b.extra ? ` · ${b.extra}` : ''}` : t('pkg.rateLoading') },
+        h('span', { class: 'pkg-rate-fill', style: `width: ${b.rate}%` })),
+      h('span', { class: 'pkg-rate-value', 'aria-hidden': 'true' }, st ? `${b.rate}%` : '', b.extra ? h('span', { class: 'pkg-rate-extra' }, b.extra) : null))));
     return el;
   };
   const statLine = (id) => h('span', { dataset: { statFor: id } }, statText(id));
@@ -218,13 +228,15 @@ function packageList(main, items, catMap) {
   const reviewBadge = (id) => paintReview(h('span', { class: 'pkg-review', dataset: { reviewFor: id } }), id);
   const rateBars = (id) => paintRates(h('div', { class: 'pkg-rates', dataset: { ratesFor: id } }), id);
   if (!pkgStats) {
-    loadHistoryAndContents().then((hist) => {
+    Promise.all([loadHistoryAndContents(), translatedCounts().catch(() => new Map()), listReading().catch(() => new Map())]).then(([hist, trCounts, readMap]) => {
       const opt = reviewSettings();
       const byPkg = new Map();
       for (const c of hist.contents) { if (!byPkg.has(c.package_id)) byPkg.set(c.package_id, new Set()); byPkg.get(c.package_id).add(c.id); }
       pkgStats = new Map(items.map((it) => [it.pkg.id, {
         ...packageSummaryStats(hist, it.pkg.id, it.doc.sentence_count || 0), pkgId: it.pkg.id, name: it.pkg.name,
         review: packageReview(hist.history, it.pkg.id, byPkg.get(it.pkg.id) || new Set(), it.doc.sentence_count || 0, opt),
+        read: readMap.get(it.doc.id) || null,
+        translateRate: it.doc.sentence_count ? Math.min(100, Math.round(((trCounts.get(it.doc.id) || 0) / it.doc.sentence_count) * 100)) : 0,
       }]));
       for (const el of main.querySelectorAll('[data-stat-for]')) el.textContent = statText(el.dataset.statFor);
       for (const el of main.querySelectorAll('[data-rates-for]')) paintRates(el, el.dataset.ratesFor);
@@ -242,11 +254,16 @@ function packageList(main, items, catMap) {
         rateBars(pkg.id),
         list ? null : categoryChips(pkg.categories, catMap, 3)),
       reviewBadge(pkg.id),
-      list ? null : h('button', { class: 'btn primary small-btn', onClick: () => openRecitationEntry({ pkg, title: doc.title }) }, icon('play', 18), t('library.study')),
+      list ? null : h('div', { class: 'pkg-actions' },
+        h('a', { class: 'btn primary small-btn', href: `#/doc/${doc.id}` }, icon('book', 18), t('library.read')),
+        h('a', { class: 'btn small-btn', href: `#/pkg/${pkg.id}/summary` }, icon('summary', 18), t('sum.button')),
+        h('button', { class: 'btn small-btn', onClick: () => openRecitationEntry({ pkg, title: doc.title }) }, icon('learn', 18), t('viewer.recitation'))),
       h('button', { class: 'icon-btn', 'aria-label': t('pkg.menu', { name: pkg.name }), onClick: () => openSheet({
         title: pkg.name,
         items: [
-          { label: t('viewer.recitation'), icon: icon('recite', 20), onSelect: () => openRecitationEntry({ pkg, title: doc.title }) },
+          { label: t('viewer.recitation'), icon: icon('learn', 20), onSelect: () => openRecitationEntry({ pkg, title: doc.title }) },
+          { label: t('translate.book'), icon: icon('translate', 20), onSelect: () => openTranslationSheet({ documentId: doc.id, title: doc.title, categories: pkg.categories || [] }) },
+          { label: t('viewer.copyAll'), icon: icon('copy', 20), onSelect: () => copyWholeText(doc.id) },
           { label: t('category.set'), icon: icon('label', 20), onSelect: async () => {
             const r = await openCategoryDialog({ title: t('category.setFor', { name: pkg.name }), selected: pkg.categories || [], hint: t('category.pkgHint') });
             if (!r) return;
@@ -275,6 +292,8 @@ function packageList(main, items, catMap) {
     const left = r.total - r.items.length;
     count.textContent = (state.q || state.category) ? `${r.total} / ${items.length}` : String(items.length);
     status.textContent = state.q || state.category ? t('pkg.found', { n: r.total }) : '';
+    // 패키지 검색어로 전체 본문에서도 찾을 수 있게(SRS-PKG-017)
+    replaceChildren(textLink, state.q.trim() ? h('a', { class: 'btn small-btn', href: `#/search/${encodeURIComponent(state.q.trim())}` }, icon('search', 16), t('ts.fromLibrary', { q: state.q.trim() })) : null);
     body.className = 'pkg-list-body' + (view() === 'list' ? ' list' : '');
     replaceChildren(body, ...(r.items.length ? r.items.map(card) : [h('p', { class: 'muted' }, t('pkg.noMatch'))]));
     pager.dataset.more = left > 0 ? '1' : '';
@@ -284,5 +303,5 @@ function packageList(main, items, catMap) {
   paint();
   return h('section', { class: 'page', 'aria-labelledby': 'pk-h' },
     h('h2', { id: 'pk-h', class: 'section-title' }, t('library.packages'), ' ', count),
-    tools, status, body, pager);
+    tools, status, textLink, body, pager);
 }

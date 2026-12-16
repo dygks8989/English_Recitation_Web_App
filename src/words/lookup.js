@@ -268,7 +268,8 @@ export function createDictionaryService(deps) {
   /**
    * 구 검색(2~50단어).
    * @param {string[]} words 원문 단어
-   * @param {{ signal?: AbortSignal, categories?: string[], tags?: (string | null)[], initial?: boolean }} [opt] tags: 단어별 문장 속 품사 태그(직역·단어별 뜻), initial: 첫 단어가 문장 첫 단어
+   * @param {{ signal?: AbortSignal, categories?: string[], tags?: (string | null)[], initial?: boolean, noTranslate?: boolean }} [opt] tags: 단어별 문장 속 품사 태그(직역·단어별 뜻), initial: 첫 단어가 문장 첫 단어,
+   *   noTranslate: 번역기를 부르지 않고 사전 직역만(이미 번역이 실패한 경우)
    * @returns {Promise<PhraseResult>}
    */
   async function lookupPhrase(words, opt = {}) {
@@ -292,10 +293,10 @@ export function createDictionaryService(deps) {
       const { entry: e, candidates: cands } = r;
       const lemma = e?.term || cands[0] || normalizeWord(w);
       const mine = deps.userEntries ? (await deps.userEntries([...new Set([lemma, ...cands, normalizeWord(w)])], opt.categories))[0] : null;
-      res.wordList.push(mine ? { surface: w, lemma, meaning: firstMeaning(mine.meaning), user: true }
+      res.wordList.push(mine ? { surface: w, lemma, meaning: firstMeaning(mine.senses?.[0]?.meanings?.[0] ?? mine.meaning), user: true }
         : { surface: w, lemma, meaning: firstMeaning(e?.senses.find((x) => x.ko)?.ko) });
     }
-    const tr = deps.getTranslator?.();
+    const tr = opt.noTranslate ? null : deps.getTranslator?.();
     if (tr?.isAvailable()) {
       try {
         const src = deps.glossary ? (await deps.glossary(res.query, opt.categories).catch(() => null))?.text || res.query : res.query;

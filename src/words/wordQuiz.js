@@ -39,6 +39,78 @@ export function meaningsOf(vocab) {
   return out;
 }
 
+/**
+ * 품사별 뜻 묶음(서술형 뜻 맞히기 채점용). 같은 품사는 하나로 합치고, 뜻은 쉼표·쌍반점으로 나눈 낱말과 괄호를 뺀 형태까지 넣는다.
+ * @param {{ senses: { pos?: string, ko?: string }[] }} vocab
+ * @returns {{ pos: string, meanings: string[] }[]}
+ */
+export function senseGroups(vocab) {
+  /** @type {Map<string, string[]>} */
+  const by = new Map();
+  for (const s of vocab.senses || []) {
+    if (!s.ko) continue;
+    const pos = s.pos || 'other';
+    if (!by.has(pos)) by.set(pos, []);
+    const list = by.get(pos);
+    const add = (x) => { const v = String(x || '').trim(); if (v && !list.includes(v)) list.push(v); };
+    add(s.ko);
+    for (const part of s.ko.split(/[,;·/，；]/)) { add(part); add(part.replace(/\([^)]*\)|\[[^\]]*\]/g, '')); }
+  }
+  return [...by].map(([pos, meanings]) => ({ pos, meanings }));
+}
+
+/** 서술형 뜻 맞히기 통과 기준(뜻 유사도 %, 사용자 요구). */
+export const MEANING_PASS = 90;
+
+/** 문자열 편집 거리(레벤슈타인). */
+function lev(a, b) {
+  const m = a.length, n = b.length;
+  if (!m) return n;
+  if (!n) return m;
+  let prev = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) {
+    const cur = [i];
+    for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[n];
+}
+
+/** 뜻 비교용 정리: 괄호 속 설명·물결표·끝 어미('-하다/-하는/-한/-다/-는/-의' 등) 차이는 무시한다. */
+const meaningCore = (s) => koKey(String(s ?? '').replace(/\([^)]*\)|\[[^\]]*\]/g, '').replace(/[~∼]/g, ''))
+  .replace(/(하다|하는|한|함|되다|되는|된|적인|적|스럽다|스러운|이다|다|는|은|인|의|게|히)$/u, '');
+
+/**
+ * 뜻 유사도(0~100): 글자 편집 거리 기반, 1 − 거리 ÷ 긴 쪽 길이. 어미 차이를 정리한 형태도 비교해 높은 쪽.
+ * @param {string} a
+ * @param {string} b
+ */
+export function meaningSimilarity(a, b) {
+  const score = (x, y) => (!x || !y ? 0 : Math.round((1 - lev(x, y) / Math.max(x.length, y.length)) * 1000) / 10);
+  return Math.max(score(koKey(a), koKey(b)), score(meaningCore(a), meaningCore(b)));
+}
+
+/**
+ * 서술형 뜻 맞히기 채점: 품사가 맞고(품사 정보가 있는 단어) 그 품사의 뜻 중 하나와 유사도 90% 이상이면 정답.
+ * @param {{ pos: string, meanings: string[] }[]} groups senseGroups 결과
+ * @param {{ pos?: string, text: string } | string} response
+ * @returns {{ correct: boolean, rate: number, posOk: boolean, needPos: boolean, best: string }}
+ */
+export function gradeMeaningAnswer(groups, response) {
+  const r = typeof response === 'string' ? { text: response } : response || { text: '' };
+  const needPos = groups.some((g) => g.pos && g.pos !== 'other');
+  let best = { rate: 0, posOk: false, best: '' };
+  for (const g of groups) {
+    const posOk = !needPos || g.pos === 'other' || g.pos === r.pos;
+    for (const m of g.meanings) {
+      const rate = meaningSimilarity(r.text, m);
+      // 품사가 맞는 쪽을 먼저, 같으면 유사도가 높은 쪽
+      if ((posOk && !best.posOk) || (posOk === best.posOk && rate > best.rate)) best = { rate, posOk, best: m };
+    }
+  }
+  return { correct: best.posOk && best.rate >= MEANING_PASS, rate: best.rate, posOk: best.posOk, needPos, best: best.best };
+}
+
 /** 대표 뜻(첫 뜻 전체). */
 export const primaryMeaning = (vocab) => (vocab.senses || []).find((s) => s.ko)?.ko || '';
 

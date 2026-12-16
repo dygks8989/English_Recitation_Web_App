@@ -28,7 +28,7 @@ test('평가 기록: 단위별 중간 저장 — 저장된 단위가 전체보�
   assert.deepEqual([e0.unfinished, e0.units, e0.scopeId, e0.unit], [false, 1, 'all', 'sentence']);
 });
 
-test('패키지 암송율: 문장별 최근 평가 점수 평균(평가 안 한 문장 0), 쓰기·말하기 따로', () => {
+test('패키지 암송률: 문장별 최근 평가 점수 평균(평가 안 한 문장 0), 쓰기·말하기 따로', () => {
   const rs = [
     rec({ package_id: 'p', eval_id: 'e1', eval_kind: 'write', ended_at: '2026-01-01', target_ids: ['a', 'b'], score: 50 }),
     rec({ package_id: 'p', eval_id: 'e2', eval_kind: 'write', ended_at: '2026-01-02', target_ids: ['a'], score: 90 }),

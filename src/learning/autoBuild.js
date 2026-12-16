@@ -9,10 +9,11 @@
  * 3. 큰 묶음 분할: k = max(⌈단어 수 ÷ bigMax⌉, ⌈작은 묶음 수 ÷ groupMax⌉). 목표 위치(단어 수 × j/k)마다 가장 가까운
  *    작은 묶음 경계를 고르고, 그 경계가 목표 크기의 25%를 넘게 벗어나면 가장 가까운 문장 경계에서 자른다(묶음이 둘로 나뉜다).
  *    나눈 뒤에도 작은 묶음이 groupMax를 넘는 부분이 있으면 k를 하나 늘려 다시 나눈다.
- * 4. 단계(큰 묶음마다, 단계 수 = 4 + 6 × 작은 묶음 수, 작은 묶음이 하나면 범위가 같은 "전체" 단계 3개를 빼 7):
- *    전체 듣기만 → 묶음마다 [문장별 듣기·해석 → 따라 읽기 2회(2회차 숨김), 묶음 보며 듣기 → 숨기고 듣기]
- *    → 전체 보며 듣기 → 숨기고 듣기 → 묶음마다 [문장별 듣고 쓰기, 묶음 듣고 쓰기] → 전체 듣고 쓰기
- *    → 묶음마다 [문장별 듣고 말하기, 묶음 듣고 말하기] → 전체 듣고 말하기.
+ * 4. 단계(큰 묶음마다, 단계 수 = 4 + 8 × 작은 묶음 수, 작은 묶음이 하나면 범위가 같은 "전체" 단계 3개를 빼 9):
+ *    전체 듣기만 → 묶음마다 [문장별 듣기(해석 보기) → 끊어 읽기 해석(구절마다 영어 → 우리말 뜻) → 듣고 따라 말하기 2회(2회차 숨김)
+ *    → 묶음 보며 듣기 → 숨기고 듣기 → 문장별 보며 듣고 안 보고 쓰기 → 묶음 듣고 쓰기]
+ *    → 전체 보며 듣기 → 숨기고 듣기 → 전체 듣고 쓰기 → 묶음마다 [문장별 듣고 말하기, 묶음 듣고 말하기] → 전체 듣고 말하기.
+ *    (쓰기는 그 묶음을 다 들은 바로 뒤에 한다 — 사용자 요구)
  */
 import { newComposition, newStep, CONTENT_LIMITS } from './compose.js';
 import { normalizeSettings } from './stepTypes.js';
@@ -22,7 +23,7 @@ export const AUTO_LIMITS = Object.freeze({
   bigMax: 1000, bigMin: 500, bigTop: 1500,
   smallMax: 160, smallMin: 80, smallTop: 300,
   shortMin: 40,
-  groupMax: 16, // 4 + 6 × 16 = 100단계(CONTENT_LIMITS.steps)
+  groupMax: 12, // 4 + 8 × 12 = 100단계(CONTENT_LIMITS.steps)
   tolerance: 0.25,
   rate: 1.0,
 });
@@ -196,7 +197,7 @@ function clampInt(v, lo, hi, d) {
 }
 
 /** 큰 묶음 하나의 단계 수(작은 묶음이 하나면 같은 범위의 큰 묶음 단계 3개를 뺀다). */
-export const autoStepCount = (groupCount) => (groupCount > 1 ? 4 + 6 * groupCount : 7);
+export const autoStepCount = (groupCount) => (groupCount > 1 ? 4 + 8 * groupCount : 9);
 
 /**
  * 큰 묶음 하나의 단계 목록.
@@ -220,14 +221,14 @@ export function autoSteps(big, opt) {
   return [
     mk('listen_only', all, opt.label('auto.step.listenAll'), { unit: 'bundle', showText: false }),
     ...perGroup((ids, n) => [
-      mk('see_repeat', ids, L('follow', n), { unit: 'sentence', listenFirst: true, unitRepeat: 2, translate: true }),
+      mk('see_listen', ids, L('listenSent', n), { unit: 'sentence', translate: true }),
+      mk('see_listen', ids, L('chunks', n), { unit: 'sentence', chunks: true }),
+      mk('see_repeat', ids, L('follow', n), { unit: 'sentence', unitRepeat: 2, hideLast: true, translate: true }),
       mk('see_listen', ids, L('listen', n), listenTwice),
-    ]),
-    ...(multi ? [mk('see_listen', all, opt.label('auto.step.listenAllTwice'), listenTwice)] : []),
-    ...perGroup((ids, n) => [
-      mk('write_recite', ids, L('writeSent', n), { ...evalBase, unit: 'sentence' }),
+      mk('write_recite', ids, L('writeSent', n), { ...evalBase, unit: 'sentence', preview: true }),
       mk('write_recite', ids, L('writeGroup', n), { ...evalBase, unit: 'bundle' }),
     ]),
+    ...(multi ? [mk('see_listen', all, opt.label('auto.step.listenAllTwice'), listenTwice)] : []),
     ...(multi ? [mk('write_recite', all, opt.label('auto.step.writeAll'), { ...evalBase, unit: 'bundle' })] : []),
     ...perGroup((ids, n) => [
       mk('range_recite', ids, L('speakSent', n), { ...evalBase, unit: 'sentence', record: true }),

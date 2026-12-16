@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { planAuto, autoSteps, autoStepCount, autoCompositions, balancedCuts, countWords, validateComposition, AUTO_LIMITS } from '../src/learning/index.js';
+import { chunkSentence, planAuto, autoSteps, autoStepCount, autoCompositions, balancedCuts, countWords, validateComposition, AUTO_LIMITS } from '../src/learning/index.js';
 
 // 시험 문서: n단어 문장을 만든다(단어 = w).
 let seq = 0;
@@ -69,47 +69,64 @@ test('CNT-020 ①: 큰 묶음 1,000단어 초과 → 작은 묶음 경계에서 
   assert.ok(Math.abs(plan2[0].words - 550) <= 50, String(plan2[0].words));
 });
 
-test('CNT-020 ①: 작은 묶음 16개 초과 → 단계 100개 이하가 되게 큰 묶음을 더 나눈다', () => {
+test('CNT-020 ①: 작은 묶음 12개 초과 → 단계 100개 이하가 되게 큰 묶음을 더 나눈다', () => {
   const items = [ch(1, '1'), ...Array(20).fill(0).map(() => para(sent(45)))]; // 900단어, 묶음 20개
   const plan = planAuto(items);
   assert.equal(plan.length, 2);
   assert.ok(plan.every((p) => p.groups.length <= AUTO_LIMITS.groupMax && autoStepCount(p.groups.length) <= 100));
 });
 
-test('CNT-020 ②: 단계 = 4 + 6 × 작은 묶음 수, 유형·대상·조건 순서', () => {
+test('CNT-020 ②: 단계 = 4 + 8 × 작은 묶음 수, 묶음마다 듣기 → 끊어 읽기 해석 → 따라 말하기 → 쓰기', () => {
   const items = [ch(1, '1장', 'Gal'), para(sent(50), sent(50)), para(sent(60))];
   const [big] = planAuto(items);
   const steps = autoSteps(big, { label, rate: 0.9 });
   assert.equal(steps.length, autoStepCount(2));
+  const group = ['see_listen', 'see_listen', 'see_repeat', 'see_listen', 'write_recite', 'write_recite'];
   assert.deepEqual(steps.map((s) => s.step_type), [
-    'listen_only', 'see_repeat', 'see_listen', 'see_repeat', 'see_listen', 'see_listen',
-    'write_recite', 'write_recite', 'write_recite', 'write_recite', 'write_recite',
+    'listen_only', ...group, ...group, 'see_listen', 'write_recite',
     'range_recite', 'range_recite', 'range_recite', 'range_recite', 'range_recite',
   ]);
   const [g1, g2] = big.groups.map((g) => g.sentenceIds);
   const all = [...g1, ...g2];
   assert.deepEqual(steps[0].sentence_ids, all);
-  assert.deepEqual(steps[1].sentence_ids, g1);
-  assert.deepEqual(steps[3].sentence_ids, g2);
-  assert.deepEqual(steps[5].sentence_ids, all);
-  // ② 문장별 듣기·해석 → 따라 읽기 2회(2회차 숨김)
-  const f = steps[1].settings;
-  assert.deepEqual([f.unit, f.listenFirst, f.unitRepeat, f.hideLast, f.translate, f.rate], ['sentence', true, 2, false, true, 0.9]);
-  // ③ 묶음 보며 듣기 → 숨기고 듣기
-  assert.deepEqual([steps[2].settings.unit, steps[2].settings.unitRepeat, steps[2].settings.hideLast], ['bundle', 2, true]);
+  assert.ok(steps.slice(1, 7).every((s) => JSON.stringify(s.sentence_ids) === JSON.stringify(g1)));
+  assert.ok(steps.slice(7, 13).every((s) => JSON.stringify(s.sentence_ids) === JSON.stringify(g2)));
+  assert.deepEqual(steps[13].sentence_ids, all);
+  assert.deepEqual(steps[14].sentence_ids, all);
+  // 문장별 듣기(해석 보기) → 끊어 읽기 해석 → 따라 말하기 2회(2회차 숨김)
+  assert.deepEqual([steps[1].settings.unit, steps[1].settings.translate, steps[1].settings.chunks], ['sentence', true, false]);
+  assert.deepEqual([steps[2].settings.unit, steps[2].settings.chunks], ['sentence', true]);
+  const f = steps[3].settings;
+  assert.deepEqual([f.unit, f.listenFirst, f.unitRepeat, f.hideLast, f.translate, f.rate], ['sentence', false, 2, true, true, 0.9]);
+  // 묶음 보며 듣기 → 숨기고 듣기
+  assert.deepEqual([steps[4].settings.unit, steps[4].settings.unitRepeat, steps[4].settings.hideLast], ['bundle', 2, true]);
+  // 쓰기: 문장별은 보며 듣고 안 보고 쓰기(preview), 묶음은 듣고 쓰기
+  assert.deepEqual([steps[5].settings.unit, steps[5].settings.preview], ['sentence', true]);
+  assert.deepEqual([steps[6].settings.unit, steps[6].settings.preview], ['bundle', false]);
   // 쓰기·말하기: 원문 숨김, 자동 1회 재생, 80%, 넘어가기 허용
-  for (const s of steps.slice(6)) {
+  for (const s of steps.filter((x) => x.step_type === 'write_recite' || x.step_type === 'range_recite')) {
     assert.equal(s.settings.showText, false);
     assert.equal(s.settings.hints.autoPlay, true);
     assert.equal(s.settings.passRate, 80);
     assert.equal(s.settings.allowSkip, true);
   }
-  assert.deepEqual(steps.slice(6, 10).map((s) => s.settings.unit), ['sentence', 'bundle', 'sentence', 'bundle']);
-  assert.equal(steps[1].name, 'auto.step.follow#1');
+  assert.equal(steps[3].name, 'auto.step.follow#1');
   const single = autoSteps(planAuto([ch(1, '1'), para(sent(50))])[0], { label });
-  assert.equal(single[1].name, 'auto.step.followOne', '묶음이 하나면 번호 없음');
+  assert.equal(single[3].name, 'auto.step.followOne', '묶음이 하나면 번호 없음');
   assert.equal(single.length, autoStepCount(1));
-  assert.deepEqual(single.map((s) => s.step_type), ['listen_only', 'see_repeat', 'see_listen', 'write_recite', 'write_recite', 'range_recite', 'range_recite'], '같은 범위의 전체 단계는 뺀다');
+  assert.deepEqual(single.map((s) => s.step_type), ['listen_only', ...group, 'range_recite', 'range_recite'], '같은 범위의 전체 단계는 뺀다');
+});
+
+test('CNT-020: 끊어 읽기 구절 나누기', () => {
+  assert.deepEqual(chunkSentence('But the Advocate, the Holy Spirit, whom the Father will send in my name, will teach you all things.'),
+    ['But the Advocate,', 'the Holy Spirit,', 'whom the Father will send', 'in my name,', 'will teach you all things.']);
+  assert.deepEqual(chunkSentence('I love you.'), ['I love you.']);
+  assert.deepEqual(chunkSentence(''), []);
+  // 관사·소유격 바로 뒤에서는 끊지 않고, 이어 붙이면 원문 그대로
+  const s = 'Four score and seven years ago our fathers brought forth on this continent, a new nation, conceived in Liberty.';
+  const c = chunkSentence(s);
+  assert.equal(c.join(' '), s);
+  assert.ok(c.every((x) => !/\b(our|the|a)$/.test(x)), c.join(' / '));
 });
 
 test('CNT-020: 콘텐츠 이름·완료 상태·검증 통과·묶음 정보', () => {

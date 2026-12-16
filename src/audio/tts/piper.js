@@ -9,7 +9,7 @@
  */
 import { KeyedError } from '../../data/index.js';
 import { cacheKey, dbAudioCache } from './cache.js';
-import { beginTtsWait } from './activity.js';
+import { beginTtsWait, loadEstimateMs, recordLoadMs } from './activity.js';
 import { pcmToWav, wavDurationMs } from './wav.js';
 import { listInstalledModels, readModelFile } from '../models/manager.js';
 import { findModel } from '../models/catalog.js';
@@ -107,13 +107,16 @@ export function createPiperProvider(deps = {}) {
   }
 
   let modelReady = false; // loadedId 모델 적재가 끝났는지(대기 표시 "모델 불러오는 중" 판단)
+  /** 진행 중 모델 적재의 시작 시각(미리 적재 중이던 모델을 기다릴 때 남은 시간 계산용). */
+  let loadStartedAt = 0;
   function ensureModel(modelId) {
     if (loadedId === modelId && loadedModel) return loadedModel;
     loadedId = modelId;
     modelReady = false;
+    const t0 = loadStartedAt = performance.now();
     const p = readModel(modelId).then((m) => call({ type: 'load', modelId, onnx: m.onnx, config: m.config }).then(() => undefined));
     loadedModel = p;
-    p.then(() => { if (loadedModel === p) modelReady = true; }, () => { if (loadedId === modelId) { loadedModel = null; loadedId = null; } });
+    p.then(() => { recordLoadMs(`tts:${modelId}`, performance.now() - t0); if (loadedModel === p) modelReady = true; }, () => { if (loadedId === modelId) { loadedModel = null; loadedId = null; } });
     return p;
   }
 
@@ -153,7 +156,7 @@ export function createPiperProvider(deps = {}) {
     const job = (async () => {
       const hit = await cache.get(key).catch(() => null);
       if (hit) return hit;
-      if (!(loadedId === model.modelId && modelReady)) notify({ phase: 'load' });
+      if (!(loadedId === model.modelId && modelReady)) notify({ phase: 'load', startedAt: loadedId === model.modelId && loadStartedAt ? loadStartedAt : performance.now(), estimateMs: loadEstimateMs(`tts:${model.modelId}`) });
       await ensureModel(model.modelId);
       notify({ phase: 'synth', startedAt: performance.now(), estimateMs: text.length * msPerChar, chunkDone: 0, chunkTotal: 0 });
       const r = await call({ type: 'synth', text, rate });

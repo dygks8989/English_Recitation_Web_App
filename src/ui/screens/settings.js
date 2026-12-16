@@ -18,6 +18,7 @@ import { dictCacheCount, clearDictCache } from '../../words/index.js';
 import { runBackup, pickAndRestore, lastBackupText } from '../components/backupUi.js';
 import { BACKUP_REMIND_DAYS } from '../../data/index.js';
 import { logSection, onlineUsageLines } from '../components/logSettings.js';
+import { openTutorial } from '../components/tutorial.js';
 
 /**
  * 라디오 그룹(세그먼트) 생성.
@@ -127,6 +128,7 @@ export async function renderSettings(main, focus, again = false) {
         [5, 10, 15, 20, 30, 45, 60].map((n) => h('option', { value: n, selected: n === Number(getSetting('learning.dailyGoalMin')) }, t('settings.minutesN', { n })))),
       h('span', { class: 'small muted' }, t('settings.dailyGoalHint'))),
     toggle('learning.autoNextStep', 'settings.autoNextStep'),
+    toggle('learning.voiceGuide', 'settings.voiceGuide', t('settings.voiceGuideHint')),
     h('h3', { class: 'settings-sub' }, t('settings.review')),
     h('span', { class: 'small muted' }, t('settings.reviewHint')),
     numSelect('set-rv-rate', 'settings.reviewRate', 'learning.reviewRate', [60, 70, 75, 80, 85, 90, 95, 100], (n) => `${n}%`),
@@ -238,13 +240,18 @@ export async function renderSettings(main, focus, again = false) {
     ...(await onlineUsageLines()),
     h('div', { class: 'row' }, h('span', { class: 'small', style: 'flex: 1' }, t('settings.dictCache', { n: cacheN })),
       h('button', { class: 'btn', style: 'min-height: 36px', disabled: !cacheN, onClick: async () => { await clearDictCache(); toast(t('settings.dictCacheCleared')); rerender(); } }, t('settings.dictCacheClear'))),
-    h('a', { class: 'row', href: '#/words/dict', style: 'gap: 8px; min-height: 44px; color: inherit; text-decoration: none' },
-      h('span', { style: 'flex: 1' }, h('span', { style: 'display: block' }, t('udict.title')), h('span', { class: 'small muted' }, t('udict.settingsHint'))),
-      icon('chevron', 20)),
     h('p', { class: 'small muted', style: 'margin: 0' }, t('settings.dictSource')));
 
   // ---------- 로그(SRS-MNT-004) ----------
   const logGroup = await logSection();
+
+  // ---------- 도움말: 첫 실행 튜토리얼 다시 보기 ----------
+  const helpGroup = h('section', { class: 'card', style: 'display: flex; flex-direction: column; gap: 8px', 'aria-labelledby': 'g-help' },
+    h('h2', { id: 'g-help', style: 'margin: 0; font-size: 16px' }, t('settings.help')),
+    h('button', { class: 'row', style: 'gap: 8px; min-height: 44px; background: none; border: 0; padding: 0; color: inherit; text-align: left; font: inherit; cursor: pointer', onClick: () => openTutorial() },
+      h('span', { style: 'flex: 1' }, h('span', { style: 'display: block' }, t('settings.tutorial')),
+        h('span', { class: 'small muted' }, t('settings.tutorialMeta'))),
+      icon('chevron', 20)));
 
   // ---------- 정보: 오픈 소스 라이선스(SRS-MNT-005) ----------
   const aboutGroup = h('section', { class: 'card', style: 'display: flex; flex-direction: column; gap: 8px', 'aria-labelledby': 'g-about' },
@@ -259,9 +266,9 @@ export async function renderSettings(main, focus, again = false) {
     // 긴 설정 화면: 맨 위에 그룹 바로 가기(가로로 넘기는 칩)를 둔다.
     h('nav', { class: 'settings-jump', 'aria-label': t('settings.jump') },
       [['display', 'settings.display'], ['voice', 'settings.voice'], ['viewer', 'settings.viewer'], ['learning', 'settings.learning'], ['backup', 'settings.backup'],
-        ['storage', 'storage.title'], ['document', 'settings.document'], ['dictionary', 'settings.dictionary'], ['log', 'settings.log'], ['about', 'settings.about']]
+        ['storage', 'storage.title'], ['document', 'settings.document'], ['dictionary', 'settings.dictionary'], ['log', 'settings.log'], ['help', 'settings.help'], ['about', 'settings.about']]
         .map(([id, key]) => h('button', { class: 'toggle-chip', onClick: () => main.querySelector(`#g-${id}`)?.closest('section')?.scrollIntoView({ block: 'start', behavior: 'smooth' }) }, t(key)))),
-    h('div', { class: 'page' }, display, voice, viewer, learning, backupGroup, storageGroup, docGroup, dictGroup, logGroup, aboutGroup),
+    h('div', { class: 'page' }, display, voice, viewer, learning, backupGroup, storageGroup, docGroup, dictGroup, logGroup, helpGroup, aboutGroup),
   );
   if (focus && !again) main.querySelector(`#g-${CSS.escape(focus)}`)?.closest('section')?.scrollIntoView({ block: 'start' });
 }

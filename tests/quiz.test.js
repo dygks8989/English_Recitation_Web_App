@@ -160,8 +160,15 @@ test('CNT-016 ②③: 뜻·단어 맞히기 문항 생성·채점(단어장 단�
   const qe = generateQuiz({ types: ['meaning'], count: 5, difficulty: 'mid', seed: 1 }, ctx).items.find((q) => q.payload.term === 'endure');
   assert.equal(qe.payload.format, 'input');
   assert.equal(quizAnswer(qe, () => ''), '견디다, 오래가다');
-  assert.equal(gradeQuizItem(qe, '오래 가다', () => '').correct, true);
-  assert.equal(gradeQuizItem(qe, '견디', () => '').correct, false);
+  // 서술형: 품사 일치 + 뜻 유사도 90% 이상(사용자 요구)
+  assert.deepEqual(qe.payload.senses, [{ pos: 'verb', meanings: ['견디다, 오래가다', '견디다', '오래가다'] }]);
+  assert.equal(gradeQuizItem(qe, { pos: 'verb', text: '오래 가다' }, () => '').correct, true);
+  assert.equal(gradeQuizItem(qe, { pos: 'noun', text: '오래 가다' }, () => '').correct, false, '품사가 틀리면 오답');
+  assert.equal(gradeQuizItem(qe, '오래 가다', () => '').correct, false, '품사를 고르지 않으면 오답');
+  const g1 = gradeQuizItem(qe, { pos: 'verb', text: '견디어' }, () => '');
+  assert.equal(g1.correct, false);
+  assert.ok(g1.rate > 50 && g1.rate < 90, String(g1.rate));
+  assert.equal(gradeQuizItem(qe, { pos: 'verb', text: '견디는' }, () => '').correct, true, '어미 차이(-다/-는)는 같은 뜻');
   const qw = generateQuiz({ types: ['word'], count: 5, difficulty: 'low', seed: 1 }, ctx).items.find((q) => q.payload.term === 'bring forth');
   assert.equal(gradeQuizItem(qw, ' Bring  Forth ', () => '').correct, true);
   assert.deepEqual(wordClue(qw), { first: 'b', lengths: [5, 5] });

@@ -14,7 +14,7 @@
  */
 
 /** 학습 방식 필터 값(단계 유형 9종 + 퀴즈 + 단어 학습). */
-export const STAT_METHODS = Object.freeze(['see_listen', 'listen_only', 'see_repeat', 'listen_repeat', 'chain_speak', 'range_recite', 'first_word', 'write_recite', 'fill_blank', 'quiz', 'word']);
+export const STAT_METHODS = Object.freeze(['see_listen', 'listen_only', 'see_repeat', 'listen_repeat', 'chain_speak', 'range_recite', 'first_word', 'write_recite', 'fill_blank', 'quiz', 'word', 'read']);
 /** 집계 단위. */
 export const STAT_UNITS = Object.freeze(['day', 'week', 'month']);
 /** 기간 프리셋(일, STA-008). */

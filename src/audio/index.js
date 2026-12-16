@@ -22,8 +22,9 @@ export { createWebSpeechSTT, mapSpeechError } from './stt/webspeech.js';
 
 export { createPiperProvider, PIPER_ID, warmPiperEngine } from './tts/piper.js';
 export { cacheKey, normalizeText, textHash } from './tts/cache.js';
-export { beginTtsWait, currentTtsWait, onTtsWait, estimateFraction } from './tts/activity.js';
+export { beginTtsWait, currentTtsWait, onTtsWait, estimateFraction, waitRemainingMs } from './tts/activity.js';
 export { shortVoiceName } from './tts/voiceInfo.js';
+export { speakKorean, hasKoreanVoice, readMs } from './tts/korean.js';
 export { buildAudioInventory, listAudioInventory, deleteAudio, audioUsage, audioKind } from './manage.js';
 
 export { createMp3Service, createMp3Encoder, mp3FileName, rangeFileName, safeFilePart, MP3_KBPS, MP3_GAP, MP3_REPEAT, MP3_MAX_SENTENCES } from './mp3/export.js';

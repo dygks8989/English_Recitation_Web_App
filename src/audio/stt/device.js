@@ -10,6 +10,7 @@ import { toMono, resample, parseWav, speechSegments, STT_RATE } from './engine/a
 import { listInstalledModels, readModelFile } from '../models/manager.js';
 import { findModel } from '../models/catalog.js';
 import { createRecorder } from '../recorder.js';
+import { beginTtsWait, loadEstimateMs, recordLoadMs } from '../tts/activity.js';
 
 export const DEVICE_STT_ID = 'device';
 
@@ -26,14 +27,23 @@ export const STT_BIAS_WEIGHT = 10;
 
 /** 구간 이음에서 겹침으로 볼 최소 연속 단어 수(3이면 "we can not dedicate / we can not consecrate" 같은 실제 반복을 자른다). */
 export const SEGMENT_OVERLAP_MIN = 4;
-/** 겹침을 찾는 범위: 앞 결과의 끝·다음 구간의 앞 단어 수. */
+/** 겹침을 찾는 범위: 앞 결과의 끝 단어 수. */
 const SEGMENT_OVERLAP_WINDOW = 30;
+/**
+ * 다음 구간에서 겹침이 시작할 수 있는 가장 뒤 위치(단어). 지어낸 말은 다음 구간이 실제로 다시 말한 첫머리와 겹치므로
+ * 다음 구간 앞쪽(0~4번째 단어)에서 시작하는 겹침만 인정한다. 제한이 없으면 글에 되풀이되는 구절("but he would not do so
+ * / … escape, but he would not go")을 겹침으로 오인해 앞 문장 끝을 잘라 버린다(실측: LibriSpeech 72문장에서 6단어 누락 1건).
+ */
+export const SEGMENT_OVERLAP_NEXT_MAX = 4;
+// 실측(LibriSpeech 72문장을 4·6문장씩 한 녹음으로 이어 전체 경로 실행, 잡음 0.02, 원문 참고 10, scratchpad exp/rep4.mjs):
+// 고치기 전 tiny WER 4.1%·누락 1건(6단어) / base 2.6%·누락 1건·중복 1건 → 다음 구간 앞부분 제한 + 반복 지우기 + 12초 분할 후
+// tiny 3.3%·base 1.9%(긴 녹음 2.3%), 누락·중복 0건.
 
 /**
  * 구간 인식 결과를 잇는다. 구간 끝의 쉼에서 모델이 녹음에 없는 말을 지어내고(원문 참고 시 원문의 다음 부분),
  * 다음 구간이 실제 음성을 다시 인식하면 같은 구절이 두 번 들어간다. 앞 결과의 끝 범위와 다음 구간의 앞 범위에
  * 같은 단어가 SEGMENT_OVERLAP_MIN개 이상 이어지면 앞 결과를 그 구절 시작에서 자르고 다음 구간을 그대로 붙인다
- * (여러 곳이면 가장 긴 것, 같으면 앞 결과에서 가장 앞).
+ * (여러 곳이면 가장 긴 것, 같으면 앞 결과에서 가장 앞). 다음 구간 쪽 겹침은 앞부분(SEGMENT_OVERLAP_NEXT_MAX)에서 시작해야 한다.
  * @param {string} prev 지금까지 이은 글
  * @param {string} next 다음 구간 결과
  * @returns {string}
@@ -48,13 +58,53 @@ export function joinSegments(prev, next) {
   const kb = b.map(key);
   let best = null;
   for (let i = Math.max(0, a.length - SEGMENT_OVERLAP_WINDOW); i < a.length; i++) {
-    for (let j = 0; j < Math.min(b.length, SEGMENT_OVERLAP_WINDOW); j++) {
+    for (let j = 0; j <= Math.min(b.length - 1, SEGMENT_OVERLAP_NEXT_MAX); j++) {
       let k = 0;
       while (i + k < a.length && j + k < b.length && ka[i + k] && ka[i + k] === kb[j + k]) k++;
       if (k >= SEGMENT_OVERLAP_MIN && (!best || k > best.k)) best = { i, k };
     }
   }
+  // 짧은 겹침(2~3단어)은 앞 결과의 끝과 다음 구간의 시작이 정확히 같을 때만 자른다(구간 끝에서 원문 다음 말을 지어낸 경우).
+  if (!best) {
+    for (let k = Math.min(SEGMENT_OVERLAP_MIN - 1, a.length, b.length); k >= 2; k--) {
+      if (ka.slice(a.length - k).every((w, x) => w && w === kb[x])) { best = { i: a.length - k, k }; break; }
+    }
+  }
   return [...(best ? a.slice(0, best.i) : a), ...b].join(' ');
+}
+
+/**
+ * 바로 이어 반복된 말 지우기(인식 결과 정리). 모델이 같은 구절을 두 번 내거나(디코더 반복), 구간 이음에서 겹친 1~3단어를 거른다.
+ * - 원문이 있으면: 바로 이어 반복된 1~4단어 구절이 원문에 그렇게(반복해서) 나오지 않으면 두 번째를 지운다.
+ * - 원문이 없으면: 2단어 이상 구절이 세 번 이상 이어질 때만 하나만 남긴다(실제 반복 말하기는 보존).
+ * @param {string} text 인식 결과
+ * @param {string} [reference] 원문
+ * @returns {string}
+ */
+export function removeRepeats(text, reference) {
+  const words = String(text || '').trim().split(/\s+/).filter(Boolean);
+  if (words.length < 2) return words.join(' ');
+  const key = (w) => w.toLowerCase().replace(/[‘’ʼ]/g, "'").replace(/[^a-z0-9']/g, '');
+  const ref = reference ? ` ${String(reference).toLowerCase().replace(/[‘’ʼ]/g, "'").replace(/[^a-z0-9' ]+/g, ' ').split(/\s+/).filter(Boolean).join(' ')} ` : null;
+  const out = [];
+  for (const w of words) {
+    out.push(w);
+    // 방금 넣은 단어로 끝나는 반복(X X)을 찾는다. 긴 구절부터.
+    for (let k = Math.min(4, Math.floor(out.length / 2)); k >= 1; k--) {
+      const ks = out.slice(out.length - 2 * k).map(key);
+      if (ks.some((x) => !x)) continue;
+      const x1 = ks.slice(0, k).join(' '), x2 = ks.slice(k).join(' ');
+      if (x1 !== x2) continue;
+      if (ref) {
+        if (ref.includes(` ${x1} ${x1} `)) continue; // 원문에도 반복되어 있으면 둔다
+        out.splice(out.length - k, k);
+        break;
+      }
+      // 원문 없음: 세 번째 반복일 때만(X X X → X)
+      if (k >= 2 && out.length >= 3 * k && out.slice(out.length - 3 * k, out.length - 2 * k).map(key).join(' ') === x1) { out.splice(out.length - 2 * k, 2 * k); break; }
+    }
+  }
+  return out.join(' ');
 }
 
 /** 인식 엔진 파일(같은 출처). 모델 설치 직후 미리 받아 서비스 워커에 캐시한다(오프라인 대비). */
@@ -142,10 +192,15 @@ export function createDeviceSTT(deps = {}) {
     });
   }
 
+  /** 모델 적재 시작 시각(0 = 적재 끝남). 남은 시간 표시용. */
+  let loadStartedAt = 0;
+  /** 녹음 1초당 인식 시간(ms, 최근 값의 이동 평균). 기본값은 기준 기기 추정치. */
+  let msPerSec = 400;
   function ensureModel(id) {
     if (loadedId === id && loaded) return loaded;
     loadedId = id;
-    loaded = readModel(id).then((m) => call({ type: 'load', modelId: id, ...m }).then(() => undefined));
+    const t0 = loadStartedAt = Date.now();
+    loaded = readModel(id).then((m) => call({ type: 'load', modelId: id, ...m }).then(() => { recordLoadMs(`stt:${id}`, Date.now() - t0); loadStartedAt = 0; }));
     loaded.catch(() => { if (loadedId === id) { loaded = null; loadedId = null; } });
     return loaded;
   }
@@ -200,6 +255,8 @@ export function createDeviceSTT(deps = {}) {
       const arm = (ms) => { clearTimeout(timer); timer = setTimeout(() => fail(new KeyedError('error.stt.timeout')), ms); };
       const timeout = new Promise((_, reject) => { fail = reject; });
       arm(timeoutMs);
+      // 대기 표시(남은 시간): 모델 적재 → 인식. 화면 공용 표시(ui/components/ttsActivity.js)가 구독한다.
+      const wait = beginTtsWait({ kind: 'stt' });
       try {
         return await Promise.race([timeout, (async () => {
           const pcm = await decode(blob).catch((e) => { throw Object.assign(new KeyedError('error.stt.deviceFailed'), { cause: `decode: ${e?.message || e}` }); });
@@ -208,7 +265,11 @@ export function createDeviceSTT(deps = {}) {
           // 앞뒤 무음을 자르고 긴 쉼에서 나눠 구간마다 인식한다(앞 무음이 길면 Moonshine이 빈 결과를 낸다).
           const segs = speechSegments(pcm);
           if (!segs.length) return { text: '', confidence: null, note: `device: no speech (${(pcm.length / STT_RATE).toFixed(1)}s)` };
-          await ensureModel(model.id);
+          const sec = segs.reduce((n, x) => n + x.length, 0) / STT_RATE;
+          const ready = ensureModel(model.id);
+          if (loadStartedAt) wait.update({ phase: 'load', startedAt: performance.now() - (Date.now() - loadStartedAt), estimateMs: loadEstimateMs(`stt:${model.id}`, 4000) });
+          await ready;
+          wait.update({ phase: 'recog', startedAt: performance.now(), estimateMs: Math.max(300, sec * msPerSec), chunkDone: 0, chunkTotal: segs.length });
           let text = '';
           let ms = 0;
           for (const seg of segs) {
@@ -216,7 +277,10 @@ export function createDeviceSTT(deps = {}) {
             const r = await call({ type: 'recognize', pcm: seg, bias });
             ms += r.ms;
             if (r.text.trim()) text = joinSegments(text, r.text);
+            wait.update({ chunkDone: wait.job.chunkDone + 1 });
           }
+          text = removeRepeats(text, opt.reference);
+          if (sec >= 1 && ms > 0) msPerSec = Math.round(msPerSec * 0.5 + (ms / sec) * 0.5);
           stats.count++; stats.lastMs = ms;
           return { text, confidence: null, note: text ? '' : `device: empty (${segs.length} seg)` };
         })()]);
@@ -226,6 +290,7 @@ export function createDeviceSTT(deps = {}) {
         throw err;
       } finally {
         clearTimeout(timer);
+        wait.end();
       }
     },
   };

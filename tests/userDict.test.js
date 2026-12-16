@@ -49,8 +49,19 @@ test('TC-DIC-009 ④: 입력 검증(빈 값·길이·카테고리 수·없는 �
   const many = Array.from({ length: USER_DICT_LIMITS.categories + 1 }, (_, i) => `c:${i}`);
   assert.throws(() => cleanEntry({ term: 'a', meaning: 'x', categories: many }), { key: 'udict.err.cats' });
   const c = cleanEntry({ term: ' Set  off ', meaning: ' 상계하다 ', pos: 'verb', categories: ['p:accounting', 'p:accounting', 'gone'] }, new Set(['p:accounting']));
-  assert.deepEqual(c, { term: 'Set off', term_key: 'set off', meaning: '상계하다', note: '', pos: 'verb', categories: ['p:accounting'] });
+  assert.deepEqual(c, { term: 'Set off', term_key: 'set off', meaning: '상계하다', note: '', pos: 'verb', senses: [{ pos: 'verb', meanings: ['상계하다'] }], categories: ['p:accounting'] });
   assert.equal(cleanEntry({ term: 'a', meaning: 'x', pos: 'bogus' }).pos, '');
+});
+
+test('TC-DIC-009 ⑥: 한 단어에 여러 품사, 품사별 여러 뜻(괄호 안 쉼표 유지·같은 품사 합침)·대표 뜻', async () => {
+  const c = cleanEntry({ term: 'advocate', senses: [{ pos: 'noun', meanings: '보혜사(성령, 위로자), 변호자' }, { pos: 'verb', meanings: '옹호하다; 지지하다' }, { pos: 'noun', meanings: '변호자, 대변자' }, { pos: 'adverb', meanings: ' ' }] });
+  assert.deepEqual(c.senses, [{ pos: 'noun', meanings: ['보혜사(성령, 위로자)', '변호자', '대변자'] }, { pos: 'verb', meanings: ['옹호하다', '지지하다'] }]);
+  assert.equal(c.pos, 'noun');
+  assert.equal(c.meaning, '보혜사(성령, 위로자), 변호자, 대변자, 옹호하다, 지지하다');
+  const many = Array.from({ length: USER_DICT_LIMITS.meanings + 1 }, (_, i) => `뜻${i}`).join(',');
+  assert.throws(() => cleanEntry({ term: 'a', senses: [{ pos: 'noun', meanings: many }] }), { key: 'udict.err.senses' });
+  const r = await glossaryText('My Advocate will come.', undefined, { list: [{ id: '1', ...c, term_key: 'advocate', updated_at: '' }] });
+  assert.equal(r.text, 'My 보혜사 will come.');
 });
 
 const data = new DictData(async (path) => JSON.parse(await readFile(new URL(`../vendor/dict/${path}`, import.meta.url), 'utf8')));

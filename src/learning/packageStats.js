@@ -1,9 +1,9 @@
 /**
- * 패키지별 평가·학습 시간·암송율·자주 틀리는 문장(순수 함수 + 저장소 읽기).
+ * 패키지별 평가·학습 시간·암송률·자주 틀리는 문장(순수 함수 + 저장소 읽기).
  *
  * - 평가(전체 쓰기·말하기 암송)는 콘텐츠 없이 패키지 단위로 하고, 이력 레코드에 package_id·eval_id·eval_kind를 둔다
  *   (content_id null, method = write_recite | range_recite). 한 번의 평가 = 같은 eval_id 레코드 묶음.
- * - 패키지 암송율(쓰기·말하기 각각) = 패키지 문장마다 그 방식의 가장 최근 평가 점수의 평균(평가하지 않은 문장 = 0).
+ * - 패키지 암송률(쓰기·말하기 각각) = 패키지 문장마다 그 방식의 가장 최근 평가 점수의 평균(평가하지 않은 문장 = 0).
  *   지금 문서에 없는 문장(삭제·병합)은 세지 않는다.
  * - 학습 시간 = 패키지 콘텐츠의 이력 + 패키지 평가·복습 이력의 active_seconds 합.
  * - 자주 틀리는 문장 = 패키지 문장에 대한 쓰기·말하기 시도(연습 제외) 중 통과하지 못한 횟수가 1 이상인 문장.
@@ -44,7 +44,7 @@ export function evalSessions(records, packageId) {
 }
 
 /**
- * 패키지 암송율(쓰기·말하기).
+ * 패키지 암송률(쓰기·말하기).
  * @param {any[]} records 학습 이력
  * @param {string} packageId
  * @param {string[] | number} sentenceIds 패키지 문서의 현재 문장 ID. 수만 주면(목록 화면 요약) 문장 수로 나누고 문장 존재는 확인하지 않는다.
@@ -145,7 +145,7 @@ export async function loadHistoryAndContents() {
 }
 
 /**
- * 패키지 요약: 학습 시간·암송율.
+ * 패키지 요약: 학습 시간·암송률.
  * @param {{ history: any[], contents: any[] }} data loadPackageData·loadHistoryAndContents 결과
  * @param {string} packageId
  * @param {string[] | number} sentenceIds 문장 ID(또는 문장 수, packageRates 참고)

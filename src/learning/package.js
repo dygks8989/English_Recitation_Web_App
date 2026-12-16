@@ -38,9 +38,10 @@ export const PKG_MIN_SCHEMA = 8;
 export const PKG_DATA_STORES = Object.freeze([
   S.documents, S.chapters, S.paragraphs, S.sentences, S.sentenceRevisions, S.packages,
   S.contents, S.contentSentences, S.contentSteps, S.stepSentences, S.quizzes, S.audio, S.fileMeta, S.sentenceNotes,
+  S.translations, S.reading, S.summaries,
 ]);
 /** 나중에 추가된 저장소: 이전 패키지에 없으면 빈 목록으로 본다. */
-const PKG_OPTIONAL_STORES = Object.freeze([S.sentenceNotes]);
+const PKG_OPTIONAL_STORES = Object.freeze([S.sentenceNotes, S.translations, S.reading, S.summaries]);
 /** history.json에 담는 저장소. */
 export const PKG_HISTORY_STORES = Object.freeze([S.learningHistory, S.writingAttempts, S.speechAttempts, S.quizResults]);
 /** 가져오기 임시 디렉터리(OPFS). */
@@ -55,6 +56,9 @@ const REQUIRED = {
   [S.paragraphs]: [['id', 'string'], ['document_id', 'string']],
   [S.sentences]: [['id', 'string'], ['document_id', 'string'], ['text', 'string']],
   [S.sentenceNotes]: [['sentence_id', 'string'], ['document_id', 'string']],
+  [S.translations]: [['sentence_id', 'string'], ['document_id', 'string']],
+  [S.reading]: [['document_id', 'string']],
+  [S.summaries]: [['package_id', 'string'], ['text', 'string']],
   [S.sentenceRevisions]: [['id', 'string'], ['sentence_id', 'string']],
   [S.packages]: [['id', 'string'], ['document_id', 'string'], ['name', 'string']],
   [S.contents]: [['id', 'string'], ['package_id', 'string'], ['name', 'string']],
@@ -99,9 +103,10 @@ async function readPackageInTx(tx, packageId, opt = {}) {
   if (!pkg) return null;
   const doc = await promisify(os(S.documents).get(pkg.document_id));
   if (!doc) return null;
-  const [chapters, paragraphs, sentences, contents, audio, notes] = await Promise.all([
+  const [chapters, paragraphs, sentences, contents, audio, notes, translations, reading, summary] = await Promise.all([
     byIndex(S.chapters, 'document_id', doc.id), byIndex(S.paragraphs, 'document_id', doc.id), byIndex(S.sentences, 'document_id', doc.id),
     byIndex(S.contents, 'package_id', pkg.id), byIndex(S.audio, 'document_id', doc.id), byIndex(S.sentenceNotes, 'document_id', doc.id),
+    byIndex(S.translations, 'document_id', doc.id), promisify(os(S.reading).get(doc.id)), promisify(os(S.summaries).get(pkg.id)),
   ]);
   const sentIds = new Set(sentences.map((s) => s.id));
   const revisions = (await promisify(os(S.sentenceRevisions).getAll())).filter((r) => sentIds.has(r.sentence_id));
@@ -140,6 +145,7 @@ async function readPackageInTx(tx, packageId, opt = {}) {
       [S.documents]: [doc], [S.chapters]: chapters, [S.paragraphs]: paragraphs, [S.sentences]: sentences, [S.sentenceRevisions]: revisions,
       [S.packages]: [pkg], [S.contents]: contents, [S.contentSentences]: contentSentences, [S.contentSteps]: steps,
       [S.stepSentences]: stepSentences, [S.quizzes]: quizzes, [S.audio]: audio, [S.fileMeta]: fileMeta, [S.sentenceNotes]: notes,
+      [S.translations]: translations, [S.reading]: reading ? [reading] : [], [S.summaries]: summary ? [summary] : [],
     },
     history,
     original,
@@ -200,6 +206,9 @@ async function removePackageInTx(tx, rec) {
   del(S.quizzes, d[S.quizzes]);
   del(S.audio, d[S.audio]);
   del(S.sentenceNotes, d[S.sentenceNotes] || [], (r) => r.sentence_id);
+  del(S.translations, d[S.translations] || [], (r) => r.sentence_id);
+  del(S.reading, d[S.reading] || [], (r) => r.document_id);
+  del(S.summaries, d[S.summaries] || [], (r) => r.package_id);
   for (const m of [...d[S.fileMeta], ...(rec.original ? [rec.original] : [])]) {
     os(S.fileMeta).delete(m.id);
     paths.push(m.opfs_path);
@@ -424,6 +433,9 @@ export function checkPackage(input) {
     }
     const sent = new Set(st[S.sentences].map((s) => s.id));
     if ((st[S.sentenceNotes] || []).some((r) => r.document_id !== doc.id || !sent.has(r.sentence_id))) add('pkg.chk.ref', { from: 'sentence_notes', to: 'sentences' });
+    if ((st[S.translations] || []).some((r) => r.document_id !== doc.id || !sent.has(r.sentence_id))) add('pkg.chk.ref', { from: 'translations', to: 'sentences' });
+    if ((st[S.reading] || []).some((r) => r.document_id !== doc.id || (r.bookmark && !sent.has(r.bookmark.sentence_id)))) add('pkg.chk.ref', { from: 'reading', to: 'sentences' });
+    if ((st[S.summaries] || []).some((r) => r.package_id !== pkg.id)) add('pkg.chk.ref', { from: 'summaries', to: 'packages' });
     const contents = new Set(st[S.contents].map((c) => c.id));
     const steps = new Set(st[S.contentSteps].map((s) => s.id));
     if (st[S.sentenceRevisions].some((r) => !sent.has(r.sentence_id))) add('pkg.chk.ref', { from: 'sentence_revisions', to: 'sentences' });

@@ -397,6 +397,10 @@ export async function renderStructure(main, documentId, focusId) {
         { label: t('struct.gapBlankBefore'), icon: mark(2), disabled: first, onSelect: () => setGap(2) },
         { label: t('struct.indent'), icon: x.s.indent ? icon('check', 20) : h('span', { style: 'width: 20px; display: inline-block' }),
           onSelect: () => { apply(() => S.setIndent(m, id, !x.s.indent)); sel = new Set(); render(); } },
+        first
+          ? { label: t('struct.joinPrev'), icon: icon('up', 20), disabled: m.items[m.items.indexOf(x.para) - 1]?.kind !== 'para',
+            onSelect: () => { apply(() => S.joinParagraphWithPrevious(m, id)); sel = new Set(); render(); focusSentence(id); } }
+          : { label: t('struct.newPara'), icon: icon('plus', 20), onSelect: () => { apply(() => S.splitParagraphAt(m, id)); sel = new Set(); render(); focusSentence(id); } },
         { label: t('struct.addTextAfter'), icon: icon('plus', 20), onSelect: () => addTextDialog(id) },
       ],
     });

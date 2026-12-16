@@ -83,6 +83,9 @@ const SPLIT_GAP_FRAMES = 50;
 const PAD = 4800;
 const MIN_VOICED_FRAMES = 8;
 const MIN_SPEECH_RMS = 0.004;
+/** 긴 구간을 나눌 때 조각 최소 길이(1.2초)와 최대 길이(12초). */
+const SUB_MIN_FRAMES = 60;
+const MAX_SEG_FRAMES = 600;
 
 /**
  * 녹음에서 말소리 구간만 잘라 낸다(기기 내 인식 전처리).
@@ -115,6 +118,28 @@ export function speechSegments(pcm) {
     const last = runs[runs.length - 1];
     if (last && f - last[1] < SPLIT_GAP_FRAMES) { last[1] = f + 1; last[2]++; } else runs.push([f, f + 1, 1]);
   }
-  return runs.filter((r) => r[2] >= MIN_VOICED_FRAMES)
-    .map(([a, b]) => pcm.subarray(Math.max(0, a * FRAME - PAD), Math.min(pcm.length, b * FRAME + PAD)));
+  const kept = runs.filter((r) => r[2] >= MIN_VOICED_FRAMES);
+  // 쉼 없이 긴 구간(MAX_SEG_FRAMES 초과)은 그 안에서 가장 조용한 0.2초에서 나눈다(긴 입력에서 모델이 일찍 끝내는 것 방지).
+  // 나눈 자리에는 여유를 붙이지 않아 옆 조각과 소리가 겹치지 않는다.
+  // (짧은 쉼마다 나누는 방식은 실측에서 WER이 나빠져 쓰지 않는다: base 2.6% → 4.3%)
+  /** @type {[number, number, number, number][]} [시작, 끝, 앞 여유, 뒤 여유] 프레임 */
+  const pieces = [];
+  for (const [a, b] of kept) splitLong(a, b, true, true);
+  /** 너무 긴 조각은 MAX_SEG_FRAMES 안쪽의 가장 조용한 0.2초에서 나눈다. */
+  function splitLong(s0, e0, first, last) {
+    let s = s0;
+    while (e0 - s > MAX_SEG_FRAMES) {
+      let best = s + Math.floor(MAX_SEG_FRAMES / 2), bestV = Infinity;
+      for (let f = s + SUB_MIN_FRAMES; f + 10 <= Math.min(e0 - SUB_MIN_FRAMES, s + MAX_SEG_FRAMES); f++) {
+        let v = 0;
+        for (let x = 0; x < 10; x++) v += rms[f + x];
+        if (v < bestV) { bestV = v; best = f + 5; }
+      }
+      pieces.push([s, best, s === s0 && first ? 1 : 0, 0]);
+      s = best;
+    }
+    pieces.push([s, e0, s === s0 && first ? 1 : 0, last ? 1 : 0]);
+  }
+  const padF = PAD / FRAME;
+  return pieces.map(([a, b, fa, fb]) => pcm.subarray(Math.max(0, Math.round((a - (fa ? padF : 0)) * FRAME)), Math.min(pcm.length, Math.round((b + (fb ? padF : 0)) * FRAME))));
 }

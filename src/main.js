@@ -24,6 +24,10 @@ import { renderDataErase } from './ui/screens/dataErase.js';
 import { renderLicenses } from './ui/screens/licenses.js';
 import { renderReviewStudy } from './ui/screens/review.js';
 import { renderStats } from './ui/screens/stats.js';
+import { renderGrowth } from './ui/screens/growth.js';
+import { renderHighlights } from './ui/screens/highlights.js';
+import { renderTextSearch } from './ui/screens/textSearch.js';
+import { renderSummary } from './ui/screens/summary.js';
 import { renderContentList } from './ui/screens/contentList.js';
 import { renderEvalRun, renderEvalDetail, renderPractice } from './ui/screens/pkgEval.js';
 import { renderLearnList } from './ui/screens/learnList.js';
@@ -148,7 +152,12 @@ async function main() {
     // 0.27.0에서 없앤 복습 탭: 예전 주소·바로가기는 홈으로
     { pattern: '/review', render: () => { location.replace('#/'); } },
     { pattern: '/review/study', render: () => { shell.setTab(null); return renderReviewStudy(el); } },
-    { pattern: '/stats', render: () => { shell.setTab('stats'); return renderStats(el); } },
+    { pattern: '/stats', render: () => { shell.setTab('stats'); return renderGrowth(el); } },
+    { pattern: '/stats/detail', render: () => { shell.setTab('stats'); return renderStats(el); } },
+    { pattern: '/pkg/:id/summary', render: (p) => { shell.setTab(null); return renderSummary(el, p.id); } },
+    { pattern: '/search', render: () => { shell.setTab(null); return renderTextSearch(el); } },
+    { pattern: '/search/:q', render: (p) => { shell.setTab(null); return renderTextSearch(el, p.q); } },
+    { pattern: '/highlights', render: () => { shell.setTab('highlights'); return renderHighlights(el); } },
   ], {
     beforeLeave: async () => { await flushAll(); window.scrollTo(0, 0); },
   });

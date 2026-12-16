@@ -14,7 +14,7 @@ import {
   QUIZ_TYPES, QUIZ_LIMITS, QUIZ_RULES, generateQuiz, regenerateQuizItem, manualQuizItem, buildQuizItem, quizCandidates, allocate,
   moveItem, addQuizItems, sentenceWords, blankTokens, quizAnswer, seededRandom, formatRanges, quizTarget,
 } from '../../learning/index.js';
-import { listVocabulary, listLabels, selectQuizWords, meaningsOf } from '../../words/index.js';
+import { listVocabulary, listLabels, selectQuizWords, meaningsOf, packageWordPool } from '../../words/index.js';
 import { labelChip } from '../components/vocabUi.js';
 import { icon } from '../components/icons.js';
 import { openSheet, toast, confirmDialog, errMsg } from '../components/feedback.js';
@@ -94,7 +94,15 @@ export function mountQuizEditor(p) {
   let vocabItems = /** @type {any[]} */ ([]);
   let vocabLabels = /** @type {any[]} */ ([]);
   const loadVocab = async () => { [vocabItems, vocabLabels] = await Promise.all([listVocabulary(), listLabels()]); };
-  const pool = () => vocabItems.map((x) => x.vocab);
+  /** 패키지 본문 단어(단어장에 없어도 출제, 난이도별로 한 번 만든다). */
+  let pkgWords = /** @type {any[]} */ ([]);
+  const pkgWordsBy = new Map();
+  const loadPkgWords = async (difficulty) => {
+    if (!pkgWordsBy.has(difficulty)) pkgWordsBy.set(difficulty, packageWordPool(docSentences.map((x) => x.text), { difficulty }).catch(() => []));
+    pkgWords = await pkgWordsBy.get(difficulty);
+    return pkgWords;
+  };
+  const pool = () => [...vocabItems.map((x) => x.vocab), ...pkgWords];
   const quizCtx = (targetIds = allIds, vocab = pool()) => ({ docSentences, targetIds, vocab, vocabPool: pool() });
   const countEl = h('span', { class: 'muted' });
   const list = h('ol', { class: 'steps', 'aria-labelledby': 'qz-h' });
@@ -164,8 +172,17 @@ export function mountQuizEditor(p) {
     if (comp.quizzes.length >= QUIZ_LIMITS.perContent) { toast(t('quiz.limit', { max: QUIZ_LIMITS.perContent })); return; }
     await loadVocab();
     const opt = { types: ['blank'], count: 10, difficulty: 'mid', blankForm: 'scatter', answerMode: 'write', from: 0, to: docSentences.length - 1,
-      labels: /** @type {string[]} */ ([]), labelMode: 'or' };
-    const wordTargets = () => selectQuizWords(vocabItems, { labels: opt.labels, mode: /** @type {any} */ (opt.labelMode), count: 'all', order: 'date' });
+      labels: /** @type {string[]} */ ([]), labelMode: 'or', wordSource: vocabItems.length ? 'vocab' : 'package' };
+    // 단어 출처: 단어장(레이블로 고르기) 또는 이 패키지 본문 단어
+    const wordTargets = () => (opt.wordSource === 'package' ? pkgWords
+      : selectQuizWords(vocabItems, { labels: opt.labels, mode: /** @type {any} */ (opt.labelMode), count: 'all', order: 'date' }));
+    let pkgLoading = false;
+    const ensurePkgWords = () => {
+      if (opt.wordSource !== 'package' || pkgLoading) return;
+      if (pkgWordsBy.has(opt.difficulty)) { pkgWordsBy.get(opt.difficulty).then((w) => { if (pkgWords !== w) { pkgWords = w; paintForm(); } }); return; }
+      pkgLoading = true;
+      loadPkgWords(opt.difficulty).finally(() => { pkgLoading = false; paintForm(); });
+    };
     /** @type {any[]} */
     let preview = [];
     const form = h('div', { class: 'field', style: 'gap: 14px' });
@@ -188,13 +205,17 @@ export function mountQuizEditor(p) {
           }))),
         opt.types.some((x) => QUIZ_TYPES.find((y) => y.id === x).wordBased) ? h('fieldset', { class: 'chips-field' },
           h('legend', { class: 'label' }, t('quiz.gen.words')),
-          vocabLabels.length ? h('div', { class: 'chip-row' }, vocabLabels.map((l) => h('button', {
+          segmented(t('quiz.gen.words'), [{ value: 'vocab', label: t('quiz.src.vocab') }, { value: 'package', label: t('quiz.src.package') }], opt.wordSource,
+            (v) => { opt.wordSource = v; paintForm(); }),
+          opt.wordSource === 'package' ? h('p', { class: 'small muted', style: 'margin: 0' },
+            pkgLoading ? t('quiz.src.loading') : t('quiz.src.pkgCount', { n: pkgWords.length })) : null,
+          opt.wordSource === 'vocab' && vocabLabels.length ? h('div', { class: 'chip-row' }, vocabLabels.map((l) => h('button', {
             type: 'button', class: 'toggle-chip label-filter', 'aria-pressed': String(opt.labels.includes(l.id)), onClick: () => {
               opt.labels = opt.labels.includes(l.id) ? opt.labels.filter((y) => y !== l.id) : [...opt.labels, l.id]; paintForm();
             } }, labelChip(l)))) : null,
-          opt.labels.length > 1 ? segmented(t('wqz.labelMode'), [{ value: 'or', label: t('wqz.mode.or') }, { value: 'and', label: t('wqz.mode.and') }], opt.labelMode,
+          opt.wordSource === 'vocab' && opt.labels.length > 1 ? segmented(t('wqz.labelMode'), [{ value: 'or', label: t('wqz.mode.or') }, { value: 'and', label: t('wqz.mode.and') }], opt.labelMode,
             (v) => { opt.labelMode = v; paintForm(); }) : null,
-          h('p', { class: 'small muted', style: 'margin: 0' }, vocabItems.length ? t('quiz.gen.wordCount', { n: wordTargets().filter((v) => meaningsOf(v).length).length }) : t('quiz.gen.noVocab'))) : null,
+          opt.wordSource === 'package' ? null : h('p', { class: 'small muted', style: 'margin: 0' }, vocabItems.length ? t('quiz.gen.wordCount', { n: wordTargets().filter((v) => meaningsOf(v).length).length }) : t('quiz.gen.noVocab'))) : null,
         h('div', { class: 'cond-grid' },
           h('div', { class: 'field' }, h('label', { for: 'qg-from' }, t('editor.rangeFrom')), sel('qg-from', opt.from, (v) => { opt.from = v; })),
           h('div', { class: 'field' }, h('label', { for: 'qg-to' }, t('editor.rangeTo')), sel('qg-to', opt.to, (v) => { opt.to = v; })),
@@ -210,7 +231,8 @@ export function mountQuizEditor(p) {
         h('p', { class: 'small muted', style: 'margin: 0' }, opt.types.length
           ? t('quiz.gen.alloc', { list: opt.types.map((x, i) => `${t(`quiz.type.${x}`)} ${alloc[i]}`).join(' · '), rule: ruleText(opt) })
           : t('quiz.gen.noType')),
-        h('button', { class: 'btn', disabled: !opt.types.length, onClick: generate }, t('quiz.gen.run', { count: opt.count })));
+        h('button', { class: 'btn', disabled: !opt.types.length || pkgLoading, onClick: generate }, t('quiz.gen.run', { count: opt.count })));
+      if (opt.types.some((x) => QUIZ_TYPES.find((y) => y.id === x).wordBased)) ensurePkgWords();
     }
 
     function generate() {

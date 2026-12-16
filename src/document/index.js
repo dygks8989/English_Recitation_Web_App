@@ -12,8 +12,27 @@ export { splitSentences, ABBREVIATIONS } from './segment.js';
 export { extractFile, summarize, DocError, extOf, SUPPORTED, IMAGE_PDF } from './extract/index.js';
 export { detectHeadings, matchPattern, looksLikeTitle } from './headings.js';
 export * as structure from './structure.js';
-export { listNotes, updateNotes, HIGHLIGHT_COLORS, NOTE_MAX } from './notes.js';
-export { searchSentences, searchRegex, QUERY_MAX } from './search.js';
+export { listNotes, updateNotes, listHighlightSets, removeHighlightSet, HIGHLIGHT_COLORS, NOTE_MAX } from './notes.js';
+export {
+  listTranslations, translatedCounts, pickTranslation, saveMachineTranslations, saveUserTranslation,
+  buildTranslationText, buildPlainText, USER_TRANSLATION_MAX,
+} from './translations.js';
+import { reconcileTranslationsInTx } from './translations.js';
+export { readRate, isFinished, getReading, listReading, setBookmark, getSummary, saveSummary, summaryIds, SUMMARY_MAX } from './reading.js';
+export { searchSentences, searchRegex, matchSentences, QUERY_MAX } from './search.js';
+import { searchRegex as _searchRegex, matchSentences as _matchSentences } from './search.js';
+
+/**
+ * 모든 패키지 본문에서 찾기(SRS-PKG-017). 문장 저장소를 커서로 한 번 훑는다(휴지통·병합 문장 제외).
+ * @param {string} query
+ * @param {{ wholeWord?: boolean, caseSensitive?: boolean, limit?: number }} [opt]
+ */
+export async function searchAllText(query, opt = {}) {
+  const re = _searchRegex(query, opt);
+  if (!re) return { hits: [], perDoc: new Map(), total: 0 };
+  const rows = await transaction([STORES.sentences], 'readonly', (tx) => promisify(tx.objectStore(STORES.sentences).getAll()));
+  return _matchSentences(rows.filter((s) => !s.deleted_at && !s.merged_into), re, opt.limit ?? 300);
+}
 
 /** 입력·메타 필드 길이 제한(SRS-DOC-001, SRS-DOC-006). */
 export const LIMITS = Object.freeze({
@@ -357,7 +376,17 @@ export async function saveStructure(model, saved) {
   const revisions = model.revisions.splice(0);
   if (!changes.length && !revisions.length) return 0;
   const store = { chapters: STORES.chapters, paragraphs: STORES.paragraphs, sentences: STORES.sentences };
-  await transaction([STORES.documents, STORES.chapters, STORES.paragraphs, STORES.sentences, STORES.sentenceRevisions, STORES.sentenceNotes, ...REF_STORES], 'readwrite', async (tx) => {
+  // 번역: 글이 바뀐 문장은 기계 번역을 지우고, 휴지통·병합·영구 삭제로 빠진 문장은 번역 레코드를 지운다(번역률 = 레코드 수).
+  const trChanged = new Map();
+  const trRemoved = [];
+  for (const [op, kind, r] of changes) {
+    if (kind !== 'sentences') continue;
+    if (op === 'delete') trRemoved.push(r);
+    else if (r.deleted_at || r.merged_into) trRemoved.push(r.id);
+    else trChanged.set(r.id, r.text);
+  }
+  await transaction([STORES.documents, STORES.chapters, STORES.paragraphs, STORES.sentences, STORES.sentenceRevisions, STORES.sentenceNotes, STORES.translations, ...REF_STORES], 'readwrite', async (tx) => {
+    await reconcileTranslationsInTx(tx, trChanged, trRemoved);
     for (const [op, kind, r] of changes) {
       if (op === 'put') tx.objectStore(store[kind]).put(r);
       else {

@@ -5,9 +5,14 @@ import { s } from '../../core/dom.js';
 
 const PATHS = {
   library: 'M4 5h6v14H4zM14 5h6v14h-6z',
+  // 학습 콘텐츠: 학사모(암송·퀴즈·평가를 묶는 "학습")
+  learn: 'M2 9l10-5 10 5-10 5zM6 11v5c3 2.5 9 2.5 12 0v-5M22 9v6',
+  // 책갈피·요약 정리·하이라이트 묶음
+  bookmark: 'M6 3h12v18l-6-4-6 4z',
+  summary: 'M5 3h10l4 4v14H5zM14 3v5h5M8 12h8M8 16h5',
   words: 'M6 3h12v18l-6-4-6 4z',
   review: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5',
-  stats: 'M5 20V10M12 20V4M19 20v-7',
+  stats: 'M3 17l6-6 4 4 8-8M15 7h6v6',
   settings: 'M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1',
   back: 'M15 5l-7 7 7 7',
   toc: 'M4 6h16M8 12h12M8 18h12M4 12h.01M4 18h.01',
@@ -33,6 +38,7 @@ const PATHS = {
   label: 'M3 12V4h8l10 10-8 8zM7.5 7.5h.01',
   enter: 'M20 5v7a3 3 0 0 1-3 3H5M9 11l-4 4 4 4',
   highlight: 'M15 4l5 5-9 9H6v-5zM12 7l5 5M4 21h8',
+  highlights: 'M15 4l5 5-9 9H6v-5zM12 7l5 5M4 21h8',
   note: 'M5 4h14v11l-5 5H5zM14 20v-5h5M8 9h8M8 13h4',
   copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
   merge: 'M4 6h5c3 0 4 6 7 6h4M4 18h5c3 0 4-6 7-6M17 9l3 3-3 3',

@@ -14,7 +14,42 @@ import { POS_KEYS } from './provider.js';
 import { wordTokens, lemmaCandidates } from './lemma.js';
 
 /** 입력 한도. */
-export const USER_DICT_LIMITS = Object.freeze({ term: 100, meaning: 500, note: 1000, categories: 20, entries: 20000 });
+export const USER_DICT_LIMITS = Object.freeze({ term: 100, meaning: 500, note: 1000, categories: 20, entries: 20000, senses: 10, meanings: 20 });
+
+/**
+ * 뜻 목록 정리(SRS-DIC-009 ⑤): 품사별 뜻 [{ pos, meanings[] }]. 뜻 칸은 쉼표·세미콜론·줄바꿈으로 여러 뜻을 나눈다
+ * (괄호 안 쉼표는 나누지 않음). 같은 품사는 하나로 합치고 빈 뜻·중복 뜻은 뺀다.
+ * 입력에 senses가 없으면 이전 형식(meaning + pos)을 뜻 하나로 본다.
+ * @param {any} input
+ * @returns {{ pos: string, meanings: string[] }[]}
+ */
+export function normalizeSenses(input) {
+  const split = (v) => {
+    if (Array.isArray(v)) return v.flatMap(split);
+    const out = [];
+    let depth = 0, cur = '';
+    for (const ch of String(v ?? '')) {
+      if ('(（['.includes(ch)) depth++;
+      else if (')）]'.includes(ch)) depth = Math.max(0, depth - 1);
+      if (!depth && /[,;\n，；]/.test(ch)) { out.push(cur); cur = ''; } else cur += ch;
+    }
+    out.push(cur);
+    return out.map((x) => x.trim()).filter(Boolean);
+  };
+  const raw = Array.isArray(input.senses) && input.senses.length ? input.senses
+    : [{ pos: input.pos, meanings: input.meaning == null ? [] : [String(input.meaning).trim()] }];
+  const byPos = new Map();
+  for (const sn of raw) {
+    const pos = POS_KEYS.includes(sn?.pos) ? sn.pos : '';
+    const list = byPos.get(pos) || [];
+    for (const m of (Array.isArray(input.senses) && input.senses.length ? split(sn?.meanings) : (sn?.meanings || []).filter(Boolean))) if (!list.includes(m)) list.push(m);
+    byPos.set(pos, list);
+  }
+  return [...byPos].filter(([, ms]) => ms.length).map(([pos, meanings]) => ({ pos, meanings }));
+}
+
+/** 뜻 목록을 한 줄 글로(검색·이전 형식 meaning 필드). 첫 뜻이 대표 뜻이다(glossMeaning). */
+export const sensesText = (senses) => senses.flatMap((x) => x.meanings).join(', ');
 
 /**
  * 표제어 키(대소문자·따옴표·문장부호·공백 무시).
@@ -52,17 +87,19 @@ export function rankEntries(list, cats) {
  */
 export function cleanEntry(input, validCats) {
   const term = String(input.term || '').trim().replace(/\s+/g, ' ');
-  const meaning = String(input.meaning || '').trim();
+  const senses = normalizeSenses(input);
+  const meaning = sensesText(senses);
   const note = String(input.note || '').trim();
   if (!termKey(term)) throw new KeyedError('udict.err.term');
   if (term.length > USER_DICT_LIMITS.term) throw new KeyedError('udict.err.long', { field: 'term', max: USER_DICT_LIMITS.term });
   if (!meaning) throw new KeyedError('udict.err.meaning');
+  if (senses.length > USER_DICT_LIMITS.senses || senses.some((x) => x.meanings.length > USER_DICT_LIMITS.meanings)) throw new KeyedError('udict.err.senses', { max: USER_DICT_LIMITS.meanings });
   if (meaning.length > USER_DICT_LIMITS.meaning) throw new KeyedError('udict.err.long', { field: 'meaning', max: USER_DICT_LIMITS.meaning });
   if (note.length > USER_DICT_LIMITS.note) throw new KeyedError('udict.err.long', { field: 'note', max: USER_DICT_LIMITS.note });
   const categories = [...new Set((input.categories || []).filter((c) => typeof c === 'string' && (!validCats || validCats.has(c))))];
   if (categories.length > USER_DICT_LIMITS.categories) throw new KeyedError('udict.err.cats', { max: USER_DICT_LIMITS.categories });
-  const pos = POS_KEYS.includes(input.pos) ? input.pos : '';
-  return { term, term_key: termKey(term), meaning, note, pos, categories };
+  // pos·meaning은 대표(첫 품사·모든 뜻 한 줄)로 함께 둔다(이전 형식 읽기·검색·기계 번역 대표 뜻).
+  return { term, term_key: termKey(term), meaning, note, pos: senses[0]?.pos || '', senses, categories };
 }
 
 /** @type {any[] | null} 메모리 사본(검색마다 저장소를 읽지 않게). 쓰기 때 비운다. */
@@ -76,7 +113,7 @@ export async function listUserDict() {
 
 /**
  * 항목 저장(새로 만들기·고치기).
- * @param {{ id?: string, term: string, meaning: string, pos?: string, note?: string, categories?: string[] }} input
+ * @param {{ id?: string, term: string, meaning?: string, pos?: string, senses?: { pos: string, meanings: string[] | string }[], note?: string, categories?: string[] }} input
  * @param {Set<string>} [validCats]
  */
 export async function saveUserEntry(input, validCats) {
@@ -140,13 +177,24 @@ export async function termsInText(text, cats, opt = {}) {
 }
 
 /**
+ * 항목의 품사별 뜻(이전 형식 항목은 meaning·pos로 만든다).
+ * @param {any} e
+ * @returns {{ pos: string, meanings: string[] }[]}
+ */
+export const entrySenses = (e) => (Array.isArray(e?.senses) && e.senses.length ? e.senses : normalizeSenses({ meaning: e?.meaning, pos: e?.pos }));
+
+/**
  * 기계 번역용 대표 뜻: 첫 뜻 하나(쉼표·세미콜론·빗금·가운뎃점 앞), 괄호 보충은 뺀다.
  * @param {string} meaning
  */
 export function glossMeaning(meaning) {
-  const first = String(meaning || '').split(/[;,/·\n]/)[0] || '';
-  return first.replace(/\s*[(（][^)）]*[)）]/g, '').trim();
+  // 괄호 보충을 먼저 빼야 괄호 안 쉼표에서 잘리지 않는다("보혜사(성령, 위로자), 변호자" → "보혜사").
+  const plain = String(meaning || '').replace(/\s*[(（][^)）]*[)）]/g, '');
+  return (plain.split(/[;,/·\n]/)[0] || '').trim();
 }
+
+/** 항목의 기계 번역 대표 뜻 = 첫 품사의 첫 뜻. */
+export const entryGloss = (e) => glossMeaning(entrySenses(e)[0]?.meanings[0] || e?.meaning || '');
 
 /**
  * 내 사전을 기계 번역에 우선 적용하기 위한 원문 치환(SRS-DIC-009).
@@ -160,7 +208,7 @@ export function glossMeaning(meaning) {
  * @returns {Promise<{ text: string, applied: { term: string, meaning: string }[] }>}
  */
 export async function glossaryText(text, cats, opt = {}) {
-  const all = rankEntries((opt.list || await listUserDict()).filter((e) => appliesTo(e, cats) && glossMeaning(e.meaning)), cats);
+  const all = rankEntries((opt.list || await listUserDict()).filter((e) => appliesTo(e, cats) && entryGloss(e)), cats);
   if (!all.length || !text) return { text, applied: [] };
   const byKey = new Map();
   for (const e of all) if (!byKey.has(e.term_key)) byKey.set(e.term_key, e);
@@ -172,14 +220,14 @@ export async function glossaryText(text, cats, opt = {}) {
   for (const e of multi) {
     const pat = e.term_key.split(' ').map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/'/g, "['’]")).join('[\\s-]+');
     const re = new RegExp(`(?<![\\p{L}\\p{N}])${pat}(?![\\p{L}\\p{N}])`, 'giu');
-    for (const m of text.matchAll(re)) if (free(m.index, m.index + m[0].length)) spans.push({ s: m.index, e: m.index + m[0].length, mean: glossMeaning(e.meaning), term: e.term });
+    for (const m of text.matchAll(re)) if (free(m.index, m.index + m[0].length)) spans.push({ s: m.index, e: m.index + m[0].length, mean: entryGloss(e), term: e.term });
   }
   // 한 단어 항목: 토큰마다 원문 형태 → 원형 후보 순으로 찾는다
   for (const tk of wordTokens(text)) {
     if (!free(tk.start, tk.end)) continue;
     const keys = [termKey(tk.text), ...(opt.lemmaDict ? lemmaCandidates(tk.text, opt.lemmaDict) : [])];
     const e = keys.map((k) => byKey.get(k)).find((x) => x && !x.term_key.includes(' '));
-    if (e) spans.push({ s: tk.start, e: tk.end, mean: glossMeaning(e.meaning), term: e.term });
+    if (e) spans.push({ s: tk.start, e: tk.end, mean: entryGloss(e), term: e.term });
   }
   if (!spans.length) return { text, applied: [] };
   spans.sort((a, b) => a.s - b.s);

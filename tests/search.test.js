@@ -33,3 +33,18 @@ test('10,000문장 검색 1초 이내(SRS-VWR-008 ②, Node 기준 참고값)', 
   assert.equal(r.length, 10000);
   assert.ok(performance.now() - t0 < 1000);
 });
+
+test('PKG-019: 전체 본문 검색 — 문서별 일치 문장 수, 결과 한도, 단어 전체 일치', async () => {
+  const { matchSentences, searchRegex } = await import('../src/document/search.js');
+  const rows = [
+    { id: 'a', document_id: 'D1', text: 'The nation was born.', order_no: 0 },
+    { id: 'b', document_id: 'D1', text: 'A nation, a nation!', order_no: 1 },
+    { id: 'c', document_id: 'D2', text: 'International nations.', order_no: 0 },
+  ];
+  const r = matchSentences(rows, searchRegex('nation', { wholeWord: true }), 1);
+  assert.equal(r.total, 2);
+  assert.deepEqual([...r.perDoc], [['D1', 2]]);
+  assert.equal(r.hits.length, 1);
+  assert.deepEqual(r.hits[0].ranges, [[4, 10]]);
+  assert.equal(matchSentences(rows, searchRegex('nation')).total, 3);
+});

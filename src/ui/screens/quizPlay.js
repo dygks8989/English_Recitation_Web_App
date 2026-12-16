@@ -237,6 +237,9 @@ export async function renderQuizPlay(main, contentId, from) {
       h('div', { class: 'cue-actions' }, h('button', { class: 'btn', onClick: () => { stt?.abort(); stt = null; speakFallback = true; paint(); } }, t('quiz.writeInstead')))];
   }
 
+  /** 서술형 뜻 맞히기에서 고르는 품사. */
+  const MEANING_POS = ['noun', 'verb', 'adjective', 'adverb', 'preposition', 'conjunction', 'pronoun', 'interjection', 'phrase'];
+
   /** 뜻·단어 맞히기(SRS-WQZ-005/006과 같은 규칙). */
   function wordView(q, res) {
     const p = q.payload;
@@ -251,7 +254,7 @@ export async function renderQuizPlay(main, contentId, from) {
           class: 'wq-choice' + (res ? (c === q.answer ? ' ok' : c === res.response ? ' bad' : '') : ''), disabled: !!res,
           onClick: () => check(q, c) }, h('span', { class: 'chip-no' }, i + 1), c)))];
       }
-      return [head, ...wordInput(q, res, 'ko')];
+      return [head, ...(p.senses?.length ? meaningInput(q, res) : wordInput(q, res, 'ko'))];
     }
     const clue = wordClue(q);
     const clueText = clue.lengths ? (clue.first ? `${clue.first}… · ` : '') + clue.lengths.map((n) => t('quiz.clueLetters', { n })).join(' + ') : '';
@@ -261,6 +264,30 @@ export async function renderQuizPlay(main, contentId, from) {
       clueText ? h('p', { class: 'small', style: 'margin: 0' }, t('quiz.clueWord', { clue: clueText })) : null,
       h('div', { class: 'cue-actions' }, listen(t('wqz.hintListen')))),
     ...wordInput(q, res, 'en')];
+  }
+
+  /** 서술형 뜻 맞히기: 품사 고르기 + 뜻 쓰기(품사 일치 + 뜻 유사도 90% 이상이면 정답). */
+  function meaningInput(q, res) {
+    const d = res ? res.response : drafts.get(q.id) || { pos: '', text: '' };
+    const draft = { pos: d?.pos || '', text: typeof d === 'string' ? d : d?.text || '' };
+    const save = () => drafts.set(q.id, { ...draft });
+    const posRow = h('div', { class: 'chip-row pos-pick', role: 'radiogroup', 'aria-label': t('quiz.posPick') }, MEANING_POS.map((pos) => h('button', {
+      type: 'button', role: 'radio', class: 'toggle-chip', 'aria-checked': String(draft.pos === pos), 'aria-pressed': String(draft.pos === pos), disabled: !!res,
+      onClick: () => { activity(); draft.pos = pos; save(); posRow.querySelectorAll('button').forEach((b) => { const on = b.dataset.pos === pos; b.setAttribute('aria-checked', String(on)); b.setAttribute('aria-pressed', String(on)); }); },
+      dataset: { pos } }, t(`dict.pos.${pos}`))));
+    const input = h('input', { id: 'quiz-word', class: 'input wq-input', type: 'text', lang: 'ko', autocomplete: 'off', spellcheck: 'false',
+      'aria-label': t('eval.inputLabel'), placeholder: t('wqz.ph.meaning'), readOnly: !!res,
+      onInput: (e) => { activity(); draft.text = e.target.value; save(); },
+      onKeydown: (e) => { if (e.key === 'Enter' && !e.isComposing && !res) { e.preventDefault(); submit(); } } });
+    input.value = draft.text;
+    const submit = () => {
+      if (!draft.pos) { toast(t('quiz.posFirst')); return; }
+      if (!input.value.trim()) { toast(t('eval.typeFirst')); return; }
+      check(q, { pos: draft.pos, text: input.value });
+    };
+    return [h('p', { class: 'small muted', style: 'margin: 0' }, t('quiz.meaningRule')), posRow,
+      h('div', { class: 'row', style: 'gap: 8px' }, input, res ? null : h('button', { class: 'btn primary', onClick: submit }, t('blank.check'))),
+      () => { if (!res) input.focus(); }];
   }
 
   function wordInput(q, res, lang) {
@@ -274,6 +301,16 @@ export async function renderQuizPlay(main, contentId, from) {
       () => { if (!res) input.focus(); }];
   }
 
+  /** 서술형 뜻 맞히기 결과: 품사 일치 여부·가장 가까운 뜻과 유사도, 품사별 정답. */
+  function meaningAnswer(q, res) {
+    const d = res.detail || {};
+    return h('div', { class: 'meaning-answer' },
+      h('p', { class: 'small', style: 'margin: 0' }, t(d.posOk ? 'quiz.posOk' : 'quiz.posBad', { pos: t(`dict.pos.${res.response?.pos || 'other'}`) }),
+        ' · ', t('quiz.meaningSim', { rate: res.rate ?? 0, best: d.best || '' })),
+      h('ul', { class: 'ud-senses-view' }, q.payload.senses.map((g) => h('li', null, h('span', { class: 'pos-tag' }, t(`dict.pos.${g.pos}`)), ' ',
+        g.meanings[0]))));
+  }
+
   /** 채점 결과(정답·오답 즉시 표시). */
   function feedback(q, res) {
     const showDiff = (q.quiz_type === 'dictation' || q.quiz_type === 'next_sentence') && res.detail?.ops;
@@ -281,8 +318,9 @@ export async function renderQuizPlay(main, contentId, from) {
       h('div', { class: 'row', style: 'align-items: center; gap: 10px' },
         h('span', { class: 'fb-icon', 'aria-hidden': 'true' }, res.correct ? '✓' : '✕'),
         h('strong', { style: 'flex: 1' }, t(res.correct ? 'quiz.correct' : 'quiz.wrong')),
-        res.rate != null ? h('span', { class: 'small muted' }, t(q.quiz_type === 'blank' ? 'quiz.blankRate' : 'quiz.rateOf', { rate: res.rate })) : null),
+        res.rate != null && q.quiz_type !== 'meaning' ? h('span', { class: 'small muted' }, t(q.quiz_type === 'blank' ? 'quiz.blankRate' : 'quiz.rateOf', { rate: res.rate })) : null),
       showDiff ? renderDiff(res.detail, q.answer_mode === 'speak' && !speakFallback ? 'speak' : 'write')
+        : q.payload?.senses?.length && q.payload.format === 'input' ? meaningAnswer(q, res)
         : h('p', { class: 'blank-original', lang: 'en', style: 'margin: 0' }, h('span', { class: 'small muted', lang: 'ko' }, t('quiz.answerIs'), ' '), q.answer),
       h('div', { class: 'cue-actions' },
         q.payload?.vocabulary_id ? h('button', { class: 'btn', onClick: () => speakTerm(q.payload.term) }, icon('volume', 18), t('wqz.listen'))

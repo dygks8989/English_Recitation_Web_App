@@ -71,7 +71,7 @@ export const MODEL_CATALOG = Object.freeze([
       { url: `${MOONSHINE}/onnx/decoder_model_merged_quantized.onnx`, size: 20243286, sha256: 'eed87831c3a6103534aae7d47a5d485025c659a1323901513961c39fe8a1a367' },
       { url: `${MOONSHINE}/tokenizer.json`, size: 3761754, sha256: '7b913404bdd039af4756783218af4440bc07fb7d6d8258d677e34f95b3ec416f' },
     ],
-    engine: { kind: 'moonshine', tokenizer: 'sentencepiece', start: [1], eos: 2, maxTokens: 194, tokensPerSec: 6.5 },
+    engine: { kind: 'moonshine', tokenizer: 'sentencepiece', start: [1], eos: 2, maxTokens: 194, tokensPerSec: 9 },
     rank: 1, noteKey: 'voiceModel.note.sttTiny',
   },
   // Moonshine base(q8, 67MB): 실제 사람 음성(LibriSpeech 표본 73문장, 8분) WER 8.7%(tiny 10.0%, Whisper base.en 9.8%),
@@ -84,7 +84,7 @@ export const MODEL_CATALOG = Object.freeze([
       { url: `${MOONSHINE_BASE}/onnx/decoder_model_merged_quantized.onnx`, size: 42498870, sha256: 'cc9f3cd6698a369c6008b41aa60aa3fb3322e7f03c9bdf19d8e6b7200afca4f3' },
       { url: `${MOONSHINE_BASE}/tokenizer.json`, size: 3761754, sha256: '7b913404bdd039af4756783218af4440bc07fb7d6d8258d677e34f95b3ec416f' },
     ],
-    engine: { kind: 'moonshine', tokenizer: 'sentencepiece', start: [1], eos: 2, maxTokens: 194, tokensPerSec: 6.5 },
+    engine: { kind: 'moonshine', tokenizer: 'sentencepiece', start: [1], eos: 2, maxTokens: 194, tokensPerSec: 9 },
     rank: 2, noteKey: 'voiceModel.note.sttBase',
   },
 ]);

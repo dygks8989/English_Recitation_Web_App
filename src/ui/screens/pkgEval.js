@@ -1,9 +1,9 @@
 /**
  * 패키지 평가·복습(학습 모드의 "평가"·"복습" 탭).
- * - 평가 탭: 패키지 학습 시간, 쓰기·말하기 암송율(패키지 암송율), 범위(문서 전체·장·절)와 단위(한 문장씩·작은 묶음씩·큰 묶음씩)를 골라
+ * - 평가 탭: 패키지 학습 시간, 쓰기·말하기 암송률(패키지 암송률), 범위(문서 전체·장·절)와 단위(한 문장씩·작은 묶음씩·큰 묶음씩)를 골라
  *   전체 쓰기 암송·전체 말하기 암송 평가, 지난 평가 기록(평가마다 문장별 결과 보기).
  * - 복습 탭(SRS-STA-006/011): 복습 일정(암송 완료 패키지의 마지막 학습일·다음 복습일, packageReview.js),
- *   암송율이 기준보다 낮은 작은 묶음(묶음 하나만 쓰기·말하기 평가, #/pkg/:id/eval/:kind/g/:첫 문장 ID),
+ *   암송률이 기준보다 낮은 작은 묶음(묶음 하나만 쓰기·말하기 평가, #/pkg/:id/eval/:kind/g/:첫 문장 ID),
  *   자주 틀리는 문장(취약 문장 표시, SRS-STA-005)을 골라 보기 → 듣기 → 말하기 → 쓰기 순으로 연습.
  * 평가·연습은 평가형 부품(studyEval.js mountEval)을 콘텐츠 없이 붙여 쓰고, 이력은 package_id(평가는 eval_id·eval_kind)와 함께
  * addHistory로 저장해 숙련도·통계에도 반영한다.
@@ -16,7 +16,7 @@ import { loadPackageText, loadDocument, structure } from '../../document/index.j
 import {
   defaultSettings, ActivityClock, buildHistoryRecords, addHistory, listAttempts,
   EVAL_METHOD, EVAL_UNITS, evalGroups, compareTexts, evalSessions, wrongSentences, evalScopes, loadPackageData, packageSummaryStats,
-  packageReview, reviewOptions, smallGroupScopes, groupRates, getMastery,
+  packageReview, reviewOptions, smallGroupScopes, groupRates, getMastery, reciteRate,
 } from '../../learning/index.js';
 import { getTTSProvider } from '../../audio/index.js';
 import { appBar } from '../components/shell.js';
@@ -47,7 +47,7 @@ export function fmtDuration(sec) {
 }
 
 /**
- * 패키지 요약 카드(학습 시간·쓰기/말하기 암송율).
+ * 패키지 요약 카드(학습 시간·쓰기/말하기 암송률).
  * @param {{ seconds: number, rates: ReturnType<typeof import('../../learning/index.js').packageRates> }} st
  */
 export function packageStatsCard(st) {
@@ -57,11 +57,13 @@ export function packageStatsCard(st) {
     h('span', { class: 'small muted' }, t('eval.covered', { n: st.rates[kind].covered, total: st.rates[kind].total })));
   return h('section', { class: 'card pkg-stats', 'aria-label': t('eval.summary') },
     h('div', { class: 'pkg-stat' }, h('span', { class: 'small muted' }, t('eval.time')), h('strong', null, fmtDuration(st.seconds))),
+    h('div', { class: 'pkg-stat' }, h('span', { class: 'small muted' }, t('eval.rate.recite')),
+      h('strong', null, `${reciteRate(st.rates.write.rate, st.rates.speak.rate)}%`), h('span', { class: 'small muted' }, t('eval.rate.reciteHint'))),
     rate('write'), rate('speak'));
 }
 
 /**
- * 복습 설정(설정 > 학습 > 복습): 암송 완료 기준 암송율, 처음 간격·기간, 이후 간격.
+ * 복습 설정(설정 > 학습 > 복습): 암송 완료 기준 암송률, 처음 간격·기간, 이후 간격.
  * @returns {ReturnType<typeof reviewOptions>}
  */
 export function reviewSettings() {
@@ -140,7 +142,7 @@ export function evalTab(p) {
 const GROUP_LIST_MAX = 50;
 
 /**
- * 복습 탭 본문: 복습 일정 → 복습할 묶음(암송율 낮은 작은 묶음) → 자주 틀리는 문장 연습.
+ * 복습 탭 본문: 복습 일정 → 복습할 묶음(암송률 낮은 작은 묶음) → 자주 틀리는 문장 연습.
  * @param {{ packageId: string, data: Awaited<ReturnType<typeof loadPackageData>>, sentences: { id: string, text: string }[],
  *   groups: ReturnType<typeof smallGroupScopes>, mastery: Map<string, any> }} p
  */
@@ -161,7 +163,7 @@ export function reviewTab(p) {
       : t('review.planNotYet', { goal: opt.rate, rate: rv.rate })),
     rv.due ? h('p', { class: 'small', style: 'margin: 0' }, t('review.howTo')) : null);
 
-  // 2) 복습할 묶음: 평가한 묶음 중 암송율이 기준보다 낮은 것(낮은 순). 모든 묶음은 접어서 문서 순으로.
+  // 2) 복습할 묶음: 평가한 묶음 중 암송률이 기준보다 낮은 것(낮은 순). 모든 묶음은 접어서 문서 순으로.
   const rates = groupRates(p.data.history, p.packageId, p.groups);
   const groupItem = (g) => {
     const r = rates.get(g.id);

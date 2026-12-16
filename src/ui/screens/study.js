@@ -15,11 +15,12 @@ import { h, replaceChildren } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { navigate } from '../../core/router.js';
 import { AutoSaver, getSetting, saveFile, opfsAvailable, now, applyRecordingRetention } from '../../data/index.js';
-import { getTTSProvider, createRecorder } from '../../audio/index.js';
+import { getTTSProvider, createRecorder, speakKorean, hasKoreanVoice } from '../../audio/index.js';
+import { translateSentences, getDictionary } from '../../words/index.js';
 import { loadPackageText } from '../../document/index.js';
-import { translateSentences, TRANSLATE_MAX_TEXTS } from '../../words/index.js';
+import { translateStored, trSourceLabel } from '../components/sentenceTr.js';
 import {
-  loadComposition, getStepType, StepRunner, ActivityClock, buildHistoryRecords, addHistory, saveProgress, stepBlanksFor, blankItemId,
+  loadComposition, getStepType, StepRunner, chunkSentence, ActivityClock, buildHistoryRecords, addHistory, saveProgress, stepBlanksFor, blankItemId,
 } from '../../learning/index.js';
 import { icon } from '../components/icons.js';
 import { toast, openSheet, celebrate } from '../components/feedback.js';
@@ -91,9 +92,8 @@ export async function renderStudy(main, contentId, from) {
   const evalHost = h('div', { class: 'eval' });
 
   // ---------- 해석 표시(번역은 단계마다 한 번, 문장 ID별로 기억) ----------
-  /** @type {Map<string, string>} */
+  /** @type {Map<string, import('../components/sentenceTr.js').ShownTranslation>} */
   const trText = new Map();
-  let trProvider = '';
   let trFailed = false;
   let trBusy = false;
   /** 사용자가 "해석 보기"를 켰는지(기본 끔, 기기에 기억). */
@@ -104,32 +104,109 @@ export async function renderStudy(main, contentId, from) {
     if (!todo.length) return;
     trBusy = true;
     try {
-      for (let i = 0; i < todo.length; i += TRANSLATE_MAX_TEXTS) {
-        const part = todo.slice(i, i + TRANSLATE_MAX_TEXTS);
-        const r = await translateSentences(part.map((x) => x.text), ctx.pkg.categories || []).catch(() => ({ texts: null, error: 'unavailable' }));
-        if (!r.texts) { trFailed = true; toast(t(r.error === 'quota' ? 'translate.quota' : 'translate.unavailable'), 5000); break; }
-        trProvider = r.provider;
-        part.forEach((x, k) => trText.set(x.id, r.texts[k] || ''));
-        paint();
-      }
+      // 뷰어와 같은 규칙: 내 번역 → 저장된 기계 번역 → 새 번역(저장)
+      const r = await translateStored(ctx.doc.id, todo, ctx.pkg.categories || [], { onPart: (m) => { for (const [k, v] of m) trText.set(k, v); paint(); } });
+      if (r.error) { trFailed = true; toast(t(r.error === 'quota' ? 'translate.quota' : 'translate.unavailable'), 5000); }
     } finally { trBusy = false; paint(); }
   }
   /** 문장 아래 해석(원문이 보일 때만). */
   function trNote(x) {
-    const text = trText.get(x.id);
-    if (text == null) return trBusy ? h('span', { class: 's-tr', lang: 'ko' }, h('span', { class: 's-tr-text muted' }, t('study.translating'))) : null;
-    return h('span', { class: 's-tr', lang: 'ko', role: 'note' }, h('span', { class: 's-tr-text' }, text), ' ',
-      trProvider ? h('span', { class: 's-tr-src' }, t(`translate.provider.${trProvider}`)) : null);
+    const tr = trText.get(x.id);
+    if (tr == null) return trBusy ? h('span', { class: 's-tr', lang: 'ko' }, h('span', { class: 's-tr-text muted' }, t('study.translating'))) : null;
+    return h('span', { class: 's-tr' + (tr.source === 'user' ? ' mine' : ''), lang: 'ko', role: 'note' }, h('span', { class: 's-tr-text' }, tr.text), ' ',
+      h('span', { class: 's-tr-src' }, trSourceLabel(tr)));
   }
 
   // ---------- 재생기·녹음기 ----------
   const recorder = createRecorder();
+  /** 영어 한 번 읽기(선택한 음성 공급자). */
+  const speakEnglish = (text, rate) => {
+    const provider = getTTSProvider(getSetting('voice.provider'));
+    if (!provider) { toast(t('player.noEngine')); return { done: Promise.reject(new Error('no engine')), cancel() {} }; }
+    return provider.speak(text, { locale: getSetting('voice.locale'), voiceId: getSetting('voice.voiceName') || undefined, rate, volume: getSetting('voice.volume') });
+  };
+
+  // ---------- 끊어 읽기 해석(조건 chunks): 구절마다 영어 → 우리말 뜻, 끝으로 문장 전체 ----------
+  /** @type {Map<string, Promise<{ chunks: string[], ko: string[] }>>} 문장 글 → 구절·뜻 */
+  const chunkInfo = new Map();
+  /** 지금 강의 위치(화면 표시용). */
+  let lecture = { text: '', k: -1, ko: false, preparing: false };
+  function prepareChunks(text) {
+    if (!chunkInfo.has(text)) {
+      chunkInfo.set(text, (async () => {
+        const chunks = chunkSentence(text);
+        const cats = ctx.pkg.categories || [];
+        const r = await translateSentences(chunks, cats).catch(() => null);
+        if (r?.texts) return { chunks, ko: r.texts };
+        // 번역기를 못 쓰면(오프라인·동의 안 함) 내장 사전으로 구절을 직역한다(숙어 반영, 내 사전 우선).
+        const dict = getDictionary();
+        const ko = [];
+        for (const c of chunks) {
+          const words = c.split(/\s+/).map((w) => w.replace(/^[^A-Za-z0-9']+|[^A-Za-z0-9']+$/g, '')).filter(Boolean);
+          const res = words.length >= 2 ? await dict.lookupPhrase(words, { categories: cats, noTranslate: true }).catch(() => null)
+            : words.length ? await dict.lookupWord(words[0], { categories: cats }).catch(() => null) : null;
+          ko.push(res?.literal?.text || res?.entry?.senses?.find((x) => x.ko)?.ko || '');
+        }
+        return { chunks, ko };
+      })());
+    }
+    return chunkInfo.get(text);
+  }
+  /** 한 문장 강의를 하나의 재생 핸들로 묶는다(실행기는 문장 하나를 재생하는 것으로 본다. 멈추면 그 문장 처음부터). */
+  function speakLecture(text, rate) {
+    let cancelled = false;
+    let cur = null;
+    const step = async (h1) => { cur = h1; try { await h1.done; } catch { /* 계속 */ } if (cancelled) throw new Error('cancel'); };
+    const done = (async () => {
+      lecture = { text, k: -1, ko: false, preparing: true };
+      paint();
+      const info = await prepareChunks(text);
+      if (cancelled) return;
+      for (let k = 0; k < info.chunks.length; k++) {
+        lecture = { text, k, ko: false, preparing: false };
+        paint();
+        await step(speakEnglish(info.chunks[k], rate));
+        if (!info.ko[k]) continue;
+        lecture = { text, k, ko: true, preparing: false };
+        paint();
+        await step(speakKorean(info.ko[k], { volume: getSetting('voice.volume') }));
+      }
+      // 끝으로 문장 전체를 한 번 이어서 듣는다.
+      lecture = { text, k: -2, ko: false, preparing: false };
+      paint();
+      await step(speakEnglish(text, rate));
+    })().catch(() => {}).finally(() => { if (lecture.text === text) lecture = { text: '', k: -1, ko: false, preparing: false }; });
+    return { done, cancel: () => { cancelled = true; cur?.cancel(); } };
+  }
+  /** 강의 중인 문장 표시: 구절을 / 로 나누고 지금 구절을 강조, 들은 구절 아래에 뜻. */
+  function lectureView(x) {
+    const info = lecture.text === x.text ? lecture : null;
+    const p = chunkInfo.get(x.text);
+    const box = h('div', { class: 'lecture', lang: 'en' }, h('span', { class: 's' }, x.text));
+    if (!info && !p) return box;
+    // 구절·뜻은 비동기로 준비되므로, 준비된 뒤 이 상자만 채운다.
+    p?.then((d) => {
+      replaceChildren(box, h('ol', { class: 'chunks' }, d.chunks.map((c, k) => {
+        const now = lecture.text === x.text && lecture.k === k;
+        const heard = lecture.text === x.text && (lecture.k > k || lecture.k === -2 || (now && lecture.ko));
+        return h('li', { class: 'chunk' + (now ? ' now' : '') + (lecture.text === x.text && lecture.k === -2 ? ' whole' : '') },
+          h('span', { class: 'chunk-en' }, c),
+          heard && d.ko[k] ? h('span', { class: 'chunk-ko', lang: 'ko' }, d.ko[k]) : null);
+      })));
+      // 지금 구절이 조작 막대에 가리면 보이게 스크롤한다.
+      const now = box.querySelector('.chunk.now');
+      if (now) {
+        const r = now.getBoundingClientRect();
+        const bottom = window.innerHeight - (controls.parentElement?.offsetHeight || 0) - 16;
+        if (r.bottom > bottom || r.top < 0) now.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }
+    });
+    return box;
+  }
+
   const runner = new StepRunner({
-    speak: (text, rate) => {
-      const provider = getTTSProvider(getSetting('voice.provider'));
-      if (!provider) { toast(t('player.noEngine')); return { done: Promise.reject(new Error('no engine')), cancel() {} }; }
-      return provider.speak(text, { locale: getSetting('voice.locale'), voiceId: getSetting('voice.voiceName') || undefined, rate, volume: getSetting('voice.volume') });
-    },
+    speak: (text, rate) => (steps[stepIndex]?.settings.chunks && getStepType(steps[stepIndex].step_type).fields.includes('chunks')
+      ? speakLecture(text, rate) : speakEnglish(text, rate)),
     recorder: recorder.supported ? {
       start: () => (recordOn ? recorder.start() : Promise.reject(Object.assign(new Error('off'), { off: true }))),
       stop: () => recorder.stop(),
@@ -181,6 +258,8 @@ export async function renderStudy(main, contentId, from) {
   function goStep(i, unit = 0, autoStart = true) {
     if (i < 0 || i >= steps.length) return;
     clearTimeout(autoTimer);
+    guide?.cancel();
+    guide = null;
     followAt = -1;
     runner.dispose();
     evalCtl?.dispose();
@@ -198,9 +277,34 @@ export async function renderStudy(main, contentId, from) {
     const type = getStepType(s.step_type);
     recordOn = type.fields.includes('record') && !!s.settings.record && recorder.supported;
     const ev = evalKind(s);
+    // 단계 시작 안내 음성(설정 learning.voiceGuide, 한국어 음성이 있을 때만): 안내가 끝나면 시작한다.
+    const guideText = autoStart && unit === 0 && getSetting('learning.voiceGuide') && hasKoreanVoice() && stepSentences(s).length && type.runnable
+      ? voiceGuideText(s, type, ev) : '';
+    const begin = (fn) => {
+      if (!guideText) { fn(); return; }
+      const g = speakKorean(guideText, { volume: getSetting('voice.volume') });
+      guide = g;
+      g.done.then(() => { if (guide !== g) return; guide = null; fn(); paint(); });
+    };
     if (ev && stepSentences(s).length) {
       runner.load({ ...s, step_type: 'see_listen' }, [], 0);
-      evalCtl = mountEval({
+      begin(() => mountStepEval(s, i, ev, unit));
+    } else if (type.runnable && stepSentences(s).length) {
+      // 녹음 여부는 학습 화면의 토글(recordOn)이 정하므로 실행기에는 항상 녹음 시도로 넘긴다.
+      runner.load({ ...s, settings: { ...s.settings, record: true } }, stepSentences(s), unit);
+      ensureTranslations(s);
+      if (autoStart) begin(() => runner.start());
+    } else {
+      runner.load({ ...s, step_type: 'see_listen' }, [], 0);
+    }
+    savePosition(true);
+    paintStrip();
+    paint();
+  }
+
+  /** 평가형 단계 화면을 붙인다. */
+  function mountStepEval(s, i, ev, unit) {
+    evalCtl = mountEval({
         host: evalHost, kind: ev, step: s, sentences: stepSentences(s), unitIndex: unit,
         blanks: ev === 'blank' ? stepSentences(s).map((x) => ({ quizId: blankItemId(s.id, x.id), ...stepBlanksFor(s, x) })) : undefined,
         onActivity: () => userInput(),
@@ -210,17 +314,38 @@ export async function renderStudy(main, contentId, from) {
         onComplete: (attempts, recs) => { recordings = recs; evalDone = true; completeStep(attempts); },
         onFallbackWrite: () => { const u = evalCtl?.session.state.unit || 0; writeFallback.add(s.id); evalCtl = null; goStep(i, u); },
       });
-    } else if (type.runnable && stepSentences(s).length) {
-      // 녹음 여부는 학습 화면의 토글(recordOn)이 정하므로 실행기에는 항상 녹음 시도로 넘긴다.
-      runner.load({ ...s, settings: { ...s.settings, record: true } }, stepSentences(s), unit);
-      ensureTranslations(s);
-      if (autoStart) runner.start();
-    } else {
-      runner.load({ ...s, step_type: 'see_listen' }, [], 0);
-    }
-    savePosition(true);
-    paintStrip();
-    paint();
+  }
+
+  /** @type {{ done: Promise<void>, cancel: () => void } | null} 재생 중인 단계 안내 음성 */
+  let guide = null;
+  /** 안내 음성 재생 중 표시(건너뛰기 버튼). */
+  const guideStatus = () => h('div', { class: 'guide-voice' },
+    h('span', { class: 'study-now-msg' }, icon('volume', 18), ' ', t('study.guideSpeaking')),
+    h('button', { class: 'btn', onClick: () => { userInput(); skipGuide(); } }, t('study.guideSkip')));
+  /** 안내 건너뛰기: 바로 시작한다. */
+  function skipGuide() {
+    if (!guide) return;
+    const g = guide;
+    g.cancel(); // done이 풀리면서 begin의 시작 함수가 불린다
+  }
+
+  /**
+   * 단계 시작 안내 음성 문장(짧게: 무엇을 하는지).
+   * @param {any} s
+   * @param {any} type
+   * @param {string|null} ev 평가 방식
+   */
+  function voiceGuideText(s, type, ev) {
+    const st = s.settings;
+    const bundle = st.unit === 'bundle' && s.sentence_ids.length > 1;
+    if (ev === 'write') return t(st.preview ? 'vg.writePreview' : bundle ? 'vg.writeBundle' : 'vg.write');
+    if (ev === 'speak') return t(bundle ? 'vg.speakBundle' : 'vg.speak');
+    if (ev === 'blank') return t('vg.blank');
+    if (st.chunks && type.fields.includes('chunks')) return t('vg.chunks');
+    if (type.wait) return t(st.showText ? (st.hideLast && st.unitRepeat > 1 ? 'vg.followHide' : 'vg.follow') : 'vg.followHidden');
+    if (!st.showText) return t('vg.listenHidden');
+    if (st.hideLast && st.unitRepeat > 1) return t(bundle ? 'vg.listenBundleHide' : 'vg.listenHide');
+    return t(bundle ? 'vg.listenBundle' : 'vg.listen');
   }
 
   /** @param {any[]} [attempts] 평가형 단계의 시도 */
@@ -334,7 +459,9 @@ export async function renderStudy(main, contentId, from) {
     const scope = t(st.unit === 'bundle' && count > 1 ? 'study.guide.scopeBundle' : 'study.guide.scopeSentence');
     const times = n > 1 ? t('study.guide.times', { n }) : t('study.guide.once');
     let text;
-    if (type.wait) {
+    if (st.chunks && type.fields.includes('chunks')) {
+      text = t('study.guide.chunks');
+    } else if (type.wait) {
       text = t('study.guide.follow', { scope, first: st.listenFirst ? t('study.guide.first') : '', times })
         + (st.showText ? '' : ' ' + t('study.guide.noText'))
         + (st.showText && st.hideLast && n > 1 ? ' ' + t('study.guide.lastHidden') : '')
@@ -418,7 +545,7 @@ export async function renderStudy(main, contentId, from) {
       progressFill.style.width = `${Math.round((pr.pos / pr.total) * 100)}%`;
       progressText.textContent = t('study.sentencePos', { m: pr.pos, total: pr.total })
         + (es && es.repeats !== 1 ? ' · ' + (es.repeats === 0 ? t('study.repeatInf', { r: es.repeat + 1 }) : t('study.repeatPos', { r: es.repeat + 1, total: es.repeats })) : '');
-      replaceChildren(statusBox, evalDone ? doneBox(last) : '');
+      replaceChildren(statusBox, evalDone ? doneBox(last) : guide ? guideStatus() : '');
       if (evalKind(s) !== type.evaluate && !evalDone) replaceChildren(statusBox, h('p', { class: 'note' }, t('eval.substituted')));
       replaceChildren(extras);
       controls.hidden = true;
@@ -445,6 +572,13 @@ export async function renderStudy(main, contentId, from) {
       // 문장별 단위는 지금 문장 하나만 보인다(여러 문장을 한꺼번에 늘어놓지 않는다).
       // 묶음 단위는 모든 문장을 조금 작은 글씨로 보이고, 음성이 읽는 문장을 파란 글자로 표시하며 화면이 따라간다.
       const bundle = s.settings.unit === 'bundle' && sents.length > 1;
+      if (s.settings.chunks && type.fields.includes('chunks') && !bundle) {
+        const x = sents[Math.min(st.sentence, sents.length - 1)];
+        const nextX = sents[st.sentence + 1];
+        if (nextX && st.phase === 'playing') prepareChunks(nextX.text); // 다음 문장 구절 뜻을 미리 준비
+        replaceChildren(textBox, lectureView(x),
+          lecture.preparing && lecture.text === x.text ? h('p', { class: 'small muted' }, t('study.lecturePreparing')) : null);
+      } else {
       const trOn = s.settings.translate && trShow && !trFailed;
       const reading = st.phase !== 'done' && st.phase !== 'idle';
       const shown = bundle ? sents.map((x, i) => [x, i]) : [[sents[Math.min(st.sentence, sents.length - 1)], st.sentence]];
@@ -461,6 +595,7 @@ export async function renderStudy(main, contentId, from) {
             ensureTranslations(s);
           } }, t(trShow ? 'study.trHide' : 'study.trShow'))) : null);
       if (bundle) followReading(reading ? st.sentence : -1);
+      }
     } else {
       // 숨김: 현재 문장 외 텍스트는 DOM에 넣지 않는다.
       const cur = sents[st.sentence];
@@ -483,6 +618,7 @@ export async function renderStudy(main, contentId, from) {
     // 상태(재생·대기·완료) — 지금 무엇을 하는지 회차와 함께 알린다
     const pl = passInfo(type, st);
     if (!runnable) replaceChildren(statusBox);
+    else if (guide) replaceChildren(statusBox, guideStatus());
     else if (st.phase === 'waiting') {
       replaceChildren(statusBox, h('div', { class: 'wait' },
         h('div', { class: 'count' }, (st.remainingMs / 1000).toFixed(1), h('span', null, t('study.sec'))),
@@ -544,6 +680,9 @@ export async function renderStudy(main, contentId, from) {
   return () => {
     clearTimeout(autoTimer);
     document.removeEventListener('keydown', onKey);
+    const g = guide;
+    guide = null;
+    g?.cancel();
     runner.dispose();
     evalCtl?.dispose();
     recordUrls.forEach((u) => URL.revokeObjectURL(u));

@@ -171,15 +171,16 @@ export function mountEval(p) {
   async function speakTexts(texts) {
     stopAudio();
     const provider = getTTSProvider(getSetting('voice.provider'));
-    if (!provider) { toast(t('player.noEngine')); return; }
+    if (!provider) { toast(t('player.noEngine')); return true; }
     const opt = { locale: getSetting('voice.locale'), voiceId: getSetting('voice.voiceName') || undefined, rate: settings.rate, volume: getSetting('voice.volume') };
     for (const text of texts) {
       const handle = provider.speak(text, opt);
       tts = handle;
       try { await handle.done; } catch { /* 재생 오류: 다음 문장 */ }
-      if (tts !== handle) return; // 중단됨
+      if (tts !== handle) return false; // 중단됨
     }
     tts = null;
+    return true;
   }
   const playTargets = () => { p.onActivity(); playCount++; speakTexts(session.targets.map((s) => s.text)); paint(); };
   /** 내 녹음 재생 버튼들(재생 중이면 '정지'로 바뀐다). */
@@ -424,7 +425,8 @@ export function mountEval(p) {
     const range = targets.length > 1 ? t('eval.sentRange', { a: p.sentences.indexOf(targets[0]) + 1, b: p.sentences.indexOf(targets.at(-1)) + 1 })
       : t('eval.sentOne', { n: p.sentences.indexOf(targets[0]) + 1 });
     let body;
-    if (peeking) body = h('p', { class: 'study-sentences', lang: 'en' }, targets.map((s) => s.text).join(' '));
+    if (previewing) body = h('p', { class: 'study-sentences preview', lang: 'en' }, targets.map((s) => s.text).join(' '));
+    else if (peeking) body = h('p', { class: 'study-sentences', lang: 'en' }, targets.map((s) => s.text).join(' '));
     else if (st.practice?.blanks) body = h('p', { class: 'study-sentences cue', lang: 'en' }, st.practice.cues.join(' '));
     else if (settings.hints.firstWord) {
       body = h('p', { class: 'study-sentences cue', lang: 'en' }, targets.map((s) => {
@@ -435,9 +437,10 @@ export function mountEval(p) {
     // 편집에서 정한 단서만 준다: 음성 1회 듣기(hints.listenOnce), 원문 보기(showText = 원문 보기 허용).
     const listenOnce = settings.hints.listenOnce || settings.hints.autoPlay;
     return h('section', { class: 'study-text eval-cue', 'aria-label': t('study.text') },
-      h('div', { class: 'small muted' }, range, ' · ', st.practice ? t('eval.practiceMode') : t(kind === 'speak' ? 'eval.speakHint' : 'eval.writeHint')),
+      h('div', { class: 'small muted' }, range, ' · ', previewing ? t('eval.previewHint') : st.practice ? t('eval.practiceMode') : t(kind === 'speak' ? 'eval.speakHint' : 'eval.writeHint')),
       body,
-      h('div', { class: 'cue-actions' },
+      previewing ? h('div', { class: 'cue-actions' },
+        h('button', { class: 'btn primary', onClick: () => { p.onActivity(); endPreview(); } }, t('eval.previewSkip'))) : h('div', { class: 'cue-actions' },
         listenOnce ? h('button', { class: 'btn', disabled: listenUsed, onClick: () => { listenUsed = true; playTargets(); } }, icon('play', 18), t(listenUsed ? 'eval.listenUsed' : 'eval.listenOnce')) : null,
         settings.showText ? h('button', { class: 'btn', 'aria-pressed': String(peeking), onClick: () => { p.onActivity(); peeking = !peeking; if (peeking) peekCount = p.onPeek(); paint(); } },
           icon('eye', 18), t(peeking ? 'study.hide' : 'study.peek'), peekCount ? ` (${peekCount})` : '') : null));
@@ -586,15 +589,32 @@ export function mountEval(p) {
 
   /** 단위가 시작되면 음성을 자동으로 1회 들려준다(hints.autoPlay, 다시 쓰기·연습에서는 다시 틀지 않음). */
   let autoPlayedKey = '';
+  /**
+   * 보며 듣고 안 보고 쓰기(settings.preview, 쓰기 암송): 단위가 시작되면 원문을 보이며 음성을 1회 들려주고,
+   * 다 들으면(또는 "바로 쓰기") 원문을 숨기고 쓰기 칸을 연다. 미리 본 원문은 원문 보기 횟수에 넣지 않는다.
+   */
+  let previewing = false;
+  const usePreview = kind === 'write' && !!settings.preview;
+  function endPreview() {
+    if (!previewing) return;
+    previewing = false;
+    stopAudio();
+    paint();
+    host.querySelector('#eval-write')?.focus();
+  }
   function maybeAutoPlay() {
     const st = session.state;
-    if (!settings.hints.autoPlay || st.phase !== 'input' || st.practice) return;
+    if (!(settings.hints.autoPlay || usePreview) || st.phase !== 'input' || st.practice) return;
     const key = `${st.unit}:${st.repeat}`;
     if (key === autoPlayedKey) return;
     autoPlayedKey = key;
     listenUsed = true;
     playCount++;
-    speakTexts(session.targets.map((x) => x.text));
+    previewing = usePreview;
+    speakTexts(session.targets.map((x) => x.text)).then((done) => {
+      if (disposed || autoPlayedKey !== key) return;
+      if (done) endPreview();
+    });
   }
 
   function paint() {
@@ -602,7 +622,7 @@ export function mountEval(p) {
     maybeAutoPlay();
     const st = session.state;
     const parts = [cueBox()];
-    if (st.phase === 'input') { if (kind !== 'blank') parts.push(kind === 'write' ? writeInput() : speakInput()); }
+    if (st.phase === 'input') { if (kind !== 'blank' && !previewing) parts.push(kind === 'write' ? writeInput() : speakInput()); }
     else if (st.phase === 'result') parts.push(kind === 'blank' ? blankResultBox() : resultBox());
     replaceChildren(host, parts);
     if (kind === 'blank' && st.phase === 'input' && !host.contains(document.activeElement)) blankViews[0]?.focus(0);

@@ -12,6 +12,7 @@ import {
 } from '../../learning/index.js';
 import { appBar } from '../components/shell.js';
 import { icon } from '../components/icons.js';
+import { growthSwitch } from './growth.js';
 
 /** 화면 간 유지(메모리). */
 const filter = {
@@ -192,6 +193,6 @@ export async function renderStats(main) {
     replaceChildren(body, tiles, chartSec, listSec);
   }
 
-  replaceChildren(main, appBar({ title: t('nav.stats'), root: true }), h('div', { class: 'page stack stats-page' }, filtersBox, body));
+  replaceChildren(main, appBar({ title: t('nav.stats'), root: true }), h('div', { class: 'page stack stats-page' }, growthSwitch('detail'), filtersBox, body));
   await refresh();
 }

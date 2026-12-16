@@ -110,9 +110,14 @@ test('ITF-006: 기기 내 인식 전처리 — 앞뒤 무음 제거·긴 쉼에�
   const one = speechSegments(cat(noise(6), tone(2), noise(3)));
   assert.equal(one.length, 1);
   assert.ok(Math.abs(one[0].length / 16000 - 2.6) < 0.05, `구간 길이 ${one[0].length / 16000}`);
-  // 1초 넘는 쉼 → 두 구간, 짧은 쉼(0.5초)은 한 구간
+  // 1초 넘는 쉼 → 두 구간
   assert.equal(speechSegments(cat(tone(1.5), noise(2), tone(1.5))).length, 2);
+  // 짧은 쉼(0.5초)은 한 구간
   assert.equal(speechSegments(cat(tone(1.5), noise(0.5), tone(1.5))).length, 1);
+  // 쉼 없이 긴 구간은 12초 안쪽에서 나눈다
+  const longSegs = speechSegments(tone(30));
+  assert.ok(longSegs.length >= 3 && longSegs.every((x) => x.length / 16000 <= 12.01), longSegs.map((x) => x.length / 16000).join());
+  assert.equal(longSegs.reduce((n, x) => n + x.length, 0), tone(30).length, '나눈 조각끼리 겹치지 않음');
   // 쉼 없이 말만 있는 녹음도 통째로 남는다
   assert.equal(speechSegments(tone(1.2))[0].length, tone(1.2).length);
   // 무음(잡음)만 · 딸깍 소리(0.1초)만이면 구간 없음
@@ -232,8 +237,29 @@ test('ITF-006: 구간 이음 — 구간 끝에서 지어낸 말이 다음 구간
     'the Spirit you received does not make you slaves So that you live in fear again'),
   'are the children of God the Spirit you received does not make you slaves So that you live in fear again');
   assert.equal(joinSegments('we can not dedicate', 'we can not consecrate'), 'we can not dedicate we can not consecrate', '3단어 반복은 실제 반복으로 둔다');
+  // 글에 되풀이되는 구절이 다음 구간 중간에 나오면 겹침이 아니다(앞 문장 끝을 자르지 않음, 실측 누락 사례)
+  assert.equal(joinSegments('I begged Ruggedo long ago to send him away, but he would not do so.', 'I also offered to help your brother to escape, but he would not go.'),
+    'I begged Ruggedo long ago to send him away, but he would not do so. I also offered to help your brother to escape, but he would not go.');
+  // 구간 끝에서 지어낸 2~3단어가 다음 구간 첫머리와 같으면 자른다
+  assert.equal(joinSegments('four score and seven years ago', 'years ago our fathers'), 'four score and seven years ago our fathers');
   assert.equal(joinSegments('', 'four score'), 'four score');
   assert.equal(joinSegments('four score', ''), 'four score');
+});
+
+test('ITF-006: 인식 결과의 바로 이은 반복 지우기(원문 기준)·디코더 반복 루프 감지', async () => {
+  const { removeRepeats } = await import('../src/audio/stt/device.js');
+  const { loopCut } = await import('../src/audio/stt/engine/seq2seq.js');
+  const ref = 'now stand aside the twenties. so so it was, he said';
+  assert.equal(removeRepeats('Now stand aside. The 20s, the 20s,', ref), 'Now stand aside. The 20s,');
+  assert.equal(removeRepeats('we are we are met on a great', 'we are met on a great battle-field'), 'we are met on a great');
+  assert.equal(removeRepeats('the the nation', 'the nation'), 'the nation');
+  assert.equal(removeRepeats('so so it was', ref), 'so so it was', '원문에도 반복이면 둔다');
+  // 원문이 없으면 세 번 이상 이어진 2단어 이상 구절만 하나로
+  assert.equal(removeRepeats('very very good'), 'very very good');
+  assert.equal(removeRepeats('go on go on go on now'), 'go on now');
+  assert.equal(loopCut([5, 1, 2, 1, 2, 1, 2]), 3);
+  assert.equal(loopCut([1, 2, 3, 1, 2, 3]), -1, '두 번 반복은 루프가 아님');
+  assert.equal(loopCut([7, 7, 7]), -1, '한 토큰 반복은 보지 않음');
 });
 
 test('ITF-006: 원문 참고 인식 — 공급자가 구간마다 원문·앞 구간 결과를 워커에 넘긴다', async () => {

@@ -6,7 +6,7 @@
 import { PRESET_CATEGORIES, categoryNameKey } from './categoryPresets.js';
 
 export const DB_NAME = 'recitation';
-export const DB_VERSION = 13;
+export const DB_VERSION = 14;
 
 /** 저장소 이름 상수. 데이터 사전(SRS 5장) 엔터티와 1:1. */
 export const STORES = Object.freeze({
@@ -42,6 +42,9 @@ export const STORES = Object.freeze({
   categories: 'categories',
   userDict: 'user_dict',
   sentenceNotes: 'sentence_notes',
+  translations: 'translations',
+  reading: 'reading',
+  summaries: 'summaries',
 });
 
 /**
@@ -178,6 +181,12 @@ function upgrade(db, oldVersion, tx) {
   if (to(13)) {
     // 패키지 평가·패키지 복습 이력(콘텐츠 없음, package_id): 패키지 삭제·내보내기·요약에서 찾는다.
     tx.objectStore(STORES.learningHistory).createIndex('package_id', 'package_id');
+  }
+  if (to(14)) {
+    // 문장 번역(내 번역·저장한 기계 번역, SRS-VWR-011), 읽기 상태(책갈피·완독 횟수, SRS-VWR-013), 요약 정리(SRS-PKG-016).
+    db.createObjectStore(STORES.translations, { keyPath: 'sentence_id' }).createIndex('document_id', 'document_id');
+    db.createObjectStore(STORES.reading, { keyPath: 'document_id' });
+    db.createObjectStore(STORES.summaries, { keyPath: 'package_id' });
   }
 }
 

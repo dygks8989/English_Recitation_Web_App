@@ -293,3 +293,20 @@ test('TXT-012 ④: 문단 삭제 = 문장은 휴지통, 문단 제거, 나뉜 �
   assert.equal(S.deleteParagraph(m2, 'e'), 0, '빈 문단도 지운다');
   assert.ok(!m2.items.some((it) => it.id === 'e'));
 });
+
+test('TXT-007: 문장에서 새 문단으로 시작·앞 문단에 붙이기', () => {
+  const m = S.fromStructure('doc', [{ block_type: 'paragraph', text: '', sentences: ['One.', 'Two.', 'Three.'] }]);
+  const [a, b] = ids(m);
+  const paras = () => m.items.map((it) => it.sentences.map((s) => s.text).join(' '));
+  assert.equal(S.splitParagraphAt(m, a), null);
+  S.setGap(m, b, 2);
+  assert.ok(S.splitParagraphAt(m, b));
+  assert.deepEqual(paras(), ['One.', 'Two. Three.']);
+  assert.equal(m.items[1].sentences[0].gap, 0);
+  const r = S.toRecords(m);
+  assert.equal(r.paragraphs.length, 2);
+  assert.equal(r.sentences.find((s) => s.id === b).paragraph_id, m.items[1].id);
+  assert.equal(S.joinParagraphWithPrevious(m, a), false);
+  assert.ok(S.joinParagraphWithPrevious(m, b));
+  assert.deepEqual(paras(), ['One. Two. Three.']);
+});

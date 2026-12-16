@@ -14,6 +14,23 @@
  * 종료 토큰이 최댓값이면 비교 없이 멈춘다(음성이 끝났는데 원문의 다음 단어를 지어내지 않게).
  */
 
+/**
+ * 디코더 반복 루프 감지: 출력 끝이 같은 토큰 구절(2~LOOP_MAX_TOKENS개)의 세 번 연속 반복이면 루프로 보고
+ * 한 번만 남긴 길이를 돌려준다(없으면 -1). 탐욕 디코딩은 무음·잡음에서 같은 구절을 상한까지 되풀이하곤 한다.
+ * @param {number[]} ids
+ * @returns {number} 잘라 낼 길이(-1 = 루프 아님)
+ */
+export function loopCut(ids) {
+  const n = ids.length;
+  for (let k = 2; k <= LOOP_MAX_TOKENS && 3 * k <= n; k++) {
+    let same = true;
+    for (let x = 0; x < k && same; x++) same = ids[n - 1 - x] === ids[n - 1 - x - k] && ids[n - 1 - x] === ids[n - 1 - x - 2 * k];
+    if (same) return n - 2 * k;
+  }
+  return -1;
+}
+const LOOP_MAX_TOKENS = 16;
+
 /** 한 단어 건너뛴 원문 단어(그다음 단어)의 가산점 비율(다음 단어 = 1). */
 export const SKIP_RATIO = 0.5;
 
@@ -93,6 +110,8 @@ export async function greedyDecode(ort, { encoder, decoder }, o) {
     if (!wordBias || !startsWord(raw)) {
       out.push(raw);
       o.bias?.push(raw);
+      const cut = loopCut(out);
+      if (cut >= 0) { out.length = cut; break; }
       st = await run(st, [raw]);
       continue;
     }
@@ -123,6 +142,8 @@ export async function greedyDecode(ort, { encoder, decoder }, o) {
     }
     for (const id of best.ids) { out.push(id); o.bias.push(id); }
     st = best.st;
+    const cut = loopCut(out);
+    if (cut >= 0) { out.length = cut; break; }
   }
   return out;
 }

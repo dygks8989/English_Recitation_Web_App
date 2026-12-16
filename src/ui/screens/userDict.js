@@ -11,7 +11,8 @@ import { appBar } from '../components/shell.js';
 import { icon } from '../components/icons.js';
 import { toast, confirmDialog, promptDialog, openSheet } from '../components/feedback.js';
 import { categoryChips } from '../components/categoryUi.js';
-import { openUserEntryEditor } from '../components/userDictUi.js';
+import { openUserEntryEditor, sensesView } from '../components/userDictUi.js';
+import { wordsSwitch } from './words.js';
 
 /** 목록 상태(다시 그려도 유지). '' = 전체, '_all' = 공통(카테고리 없음). */
 const view = { q: '', cat: '' };
@@ -38,7 +39,7 @@ export async function renderUserDict(main) {
     count.textContent = t('udict.count', { n: shown.length, total: entries.length });
     replaceChildren(list, ...shown.map((e) => h('li', null, h('button', { class: 'card udict-row', onClick: async () => { if (await openUserEntryEditor({ entry: e })) rerender(); } },
       h('span', { class: 'udict-term', lang: 'en' }, e.term),
-      h('span', { class: 'udict-mean' }, e.meaning),
+      h('span', { class: 'udict-mean' }, sensesView(e)),
       categoryChips(e.categories, map, 3) || h('span', { class: 'chip plain cat-chip' }, t('udict.allPackages'))))));
   }
   const search = h('input', { class: 'input', type: 'search', value: view.q, placeholder: t('udict.searchPh'), 'aria-label': t('udict.search'),
@@ -80,10 +81,11 @@ export async function renderUserDict(main) {
     });
   }
 
-  replaceChildren(main, appBar({ title: t('udict.title'), back: '#/words', actions: [
+  replaceChildren(main, appBar({ title: t('wbk.title'), root: true, actions: [
       h('button', { class: 'icon-btn', 'aria-label': t('category.manage'), onClick: manageCategories }, icon('label')),
     ] }),
     h('div', { class: 'page stack' },
+      wordsSwitch('dict'),
       h('p', { class: 'small muted', style: 'margin: 0' }, t('udict.intro')),
       h('div', { class: 'row', style: 'gap: 8px' }, search, filter),
       count,

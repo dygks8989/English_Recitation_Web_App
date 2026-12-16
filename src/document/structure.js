@@ -527,6 +527,44 @@ export function setGap(m, id, gap) {
 }
 
 /**
+ * 이 문장부터 새 문단으로 나눈다(구조 편집 "새 문단으로 시작"). 문단 첫 문장이면 아무것도 하지 않는다.
+ * 뒤쪽 문장 뒤에 복원될 휴지통 문장도 새 문단으로 따라간다.
+ * @param {StructModel} m
+ * @param {string} id
+ * @returns {string|null} 새 문단 ID
+ */
+export function splitParagraphAt(m, id) {
+  const x = findSentence(m, id);
+  if (!x || x.index === 0) return null;
+  const k = m.items.indexOf(x.para);
+  const rest = x.para.sentences.splice(x.index);
+  rest[0].gap = 0;
+  const para = { kind: 'para', id: uid(), block_type: x.para.block_type, sentences: rest };
+  m.items.splice(k + 1, 0, /** @type {ParaItem} */ (para));
+  const moved = new Set(rest.map((s) => s.id));
+  for (const t of m.trash) if (t.paragraph_id === x.para.id && moved.has(t.after_id)) t.paragraph_id = para.id;
+  return para.id;
+}
+
+/**
+ * 문단 첫 문장의 문단을 바로 앞 문단에 붙인다(사이에 장·절이 있으면 하지 않는다).
+ * @param {StructModel} m
+ * @param {string} id 문단 첫 문장 ID
+ * @returns {boolean}
+ */
+export function joinParagraphWithPrevious(m, id) {
+  const x = findSentence(m, id);
+  if (!x || x.index !== 0) return false;
+  const k = m.items.indexOf(x.para);
+  const prev = m.items[k - 1];
+  if (!prev || prev.kind !== 'para') return false;
+  prev.sentences.push(...x.para.sentences);
+  m.items.splice(k, 1);
+  for (const t of m.trash) if (t.paragraph_id === x.para.id) t.paragraph_id = prev.id;
+  return true;
+}
+
+/**
  * 문장 앞 들여쓰기(문단 첫 줄 들여쓰기와 별개로 문장마다 켠다).
  * @param {StructModel} m
  * @param {string} id

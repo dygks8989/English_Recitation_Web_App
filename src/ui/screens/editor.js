@@ -284,7 +284,9 @@ export async function renderEditor(main, contentId) {
       f.includes('unitRepeat') && num('c-urep', t('cond.unitRepeat'), st.unitRepeat, { min: 1, max: 5 }, (v) => { s.settings.unitRepeat = v; }),
       f.includes('listenFirst') && h('div', { class: 'wide' }, check(t('cond.listenFirst'), st.listenFirst, (v) => { s.settings.listenFirst = v; })),
       f.includes('hideLast') && h('div', { class: 'wide' }, check(t('cond.hideLast'), st.hideLast, (v) => { s.settings.hideLast = v; })),
-      f.includes('translate') && h('div', { class: 'wide' }, check(t('cond.translate'), st.translate, (v) => { s.settings.translate = v; })));
+      f.includes('translate') && h('div', { class: 'wide' }, check(t('cond.translate'), st.translate, (v) => { s.settings.translate = v; })),
+      f.includes('chunks') && h('div', { class: 'wide' }, check(t('cond.chunks'), st.chunks, (v) => { s.settings.chunks = v; })),
+      f.includes('preview') && h('div', { class: 'wide' }, check(t('cond.preview'), st.preview, (v) => { s.settings.preview = v; })));
 
     let untrack = () => {};
     const close = () => { if (!scrim.isConnected) return; untrack(); scrim.remove(); document.removeEventListener('keydown', onKey); renderSteps(s.id); if (!list.contains(document.activeElement)) /** @type {any} */ (prevFocus)?.focus?.(); };

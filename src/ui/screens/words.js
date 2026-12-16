@@ -103,10 +103,10 @@ export async function renderWords(main) {
   paintList();
   replaceChildren(main, appBar({ title: t('wbk.title'), root: true, actions: [
       items.length ? h('a', { class: 'btn small-btn primary', href: '#/words/study', onClick: () => presetWordStudy(view.labels, view.mode) }, icon('play', 16), t('wqz.title')) : null,
-      h('a', { class: 'icon-btn', href: '#/words/dict', 'aria-label': t('udict.title') }, icon('book')),
       h('a', { class: 'icon-btn', href: '#/words/labels', 'aria-label': t('wbk.labels') }, icon('label')),
     ] }),
     h('div', { class: 'page vocab-page' },
+      wordsSwitch('words'),
       search,
       labels.length ? h('div', { class: 'stack', style: 'gap: 8px' }, filterRow, modeRow)
         : h('p', { class: 'small muted', style: 'margin: 0' }, t('wbk.noLabelsHint'), ' ', h('a', { class: 'btn small-btn', href: '#/words/labels' }, t('wbk.labelsManage'))),
@@ -114,4 +114,14 @@ export async function renderWords(main) {
       listEl),
     selBar,
   );
+}
+
+/**
+ * 단어장 탭 위쪽 전환(단어장 / 내 사전, SRS-DIC-009 ⑥): 내 사전도 단어장 탭 안에서 카테고리별로 보고 찾고 고친다.
+ * @param {'words'|'dict'} cur
+ */
+export function wordsSwitch(cur) {
+  return h('nav', { class: 'segmented words-switch', 'aria-label': t('wbk.switch') },
+    [['words', '#/words', 'wbk.title'], ['dict', '#/words/dict', 'udict.title']].map(([id, href, key]) =>
+      h('a', { href, dataset: { replace: '' }, 'aria-current': cur === id ? 'page' : null }, t(key))));
 }

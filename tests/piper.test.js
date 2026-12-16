@@ -134,9 +134,18 @@ test('AUD-005: 일시정지 후 재개는 같은 오디오를 그 위치부터 �
 });
 
 test('VCE-007: 합성 대기 상태 — 모델 적재 → 합성 → 끝, 캐시 적중은 적재·합성 단계 없음, 미리 합성을 기다리면 이어서 알림', async () => {
-  const { beginTtsWait, currentTtsWait, onTtsWait, estimateFraction } = await import('../src/audio/tts/activity.js');
-  // 진행률: 조각 진행과 예상 시간 중 큰 값, 95% 상한, 합성 전 단계는 0
-  assert.equal(estimateFraction({ phase: 'load', startedAt: 0, estimateMs: 100, chunkDone: 0, chunkTotal: 0 }, 50), 0);
+  const { beginTtsWait, currentTtsWait, onTtsWait, estimateFraction, waitRemainingMs, loadEstimateMs, recordLoadMs } = await import('../src/audio/tts/activity.js');
+  // 진행률: 조각 진행과 예상 시간 중 큰 값, 95% 상한, 준비 단계는 0(모델 적재도 예상 시간 기준)
+  assert.equal(estimateFraction({ phase: 'prepare', startedAt: 0, estimateMs: 100, chunkDone: 0, chunkTotal: 0 }, 50), 0);
+  assert.equal(estimateFraction({ phase: 'load', startedAt: 0, estimateMs: 100, chunkDone: 0, chunkTotal: 0 }, 50), 0.5);
+  // 남은 시간: 예상 - 경과(넘기면 0), 모르면 null, 조각 진행이 느리면 늘려 잡는다
+  assert.equal(waitRemainingMs({ phase: 'synth', startedAt: 0, estimateMs: 3000, chunkDone: 0, chunkTotal: 0 }, 1000), 2000);
+  assert.equal(waitRemainingMs({ phase: 'synth', startedAt: 0, estimateMs: 3000, chunkDone: 0, chunkTotal: 0 }, 5000), 0);
+  assert.equal(waitRemainingMs({ phase: 'load', startedAt: 0, estimateMs: 0, chunkDone: 0, chunkTotal: 0 }, 10), null);
+  assert.equal(waitRemainingMs({ phase: 'recog', startedAt: 0, estimateMs: 1000, chunkDone: 1, chunkTotal: 4 }, 1000), 3000);
+  assert.equal(loadEstimateMs('tts:x', 4000), 4000);
+  recordLoadMs('tts:x', 2000); recordLoadMs('tts:x', 1000);
+  assert.equal(loadEstimateMs('tts:x'), 1500);
   assert.equal(estimateFraction({ phase: 'synth', startedAt: 0, estimateMs: 1000, chunkDone: 0, chunkTotal: 0 }, 400), 0.4);
   assert.equal(estimateFraction({ phase: 'synth', startedAt: 0, estimateMs: 1000, chunkDone: 2, chunkTotal: 3 }, 100), 2 / 3);
   assert.equal(estimateFraction({ phase: 'synth', startedAt: 0, estimateMs: 100, chunkDone: 0, chunkTotal: 0 }, 5000), 0.95);

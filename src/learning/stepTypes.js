@@ -16,6 +16,8 @@
  * - listenFirst: 따라 읽기 유형에서 대기 없이 한 번 먼저 듣는다(단위 재생 회차에 1회 더해진다).
  * - allowSkip: 평가형에서 통과 기준 미달이어도 다음 단위로 넘어갈 수 있다(미통과로 기록).
  * - hints.autoPlay: 평가형에서 단위가 시작되면 음성을 자동으로 1회 들려준다(1회 듣기 단서를 쓴 것으로 친다).
+ * - chunks: 듣기 유형에서 문장을 의미 단위(끊어 읽기)로 나눠 "영어 구절 → 우리말 뜻"을 차례로 들려준다(강의식 해석).
+ * - preview: 쓰기 암송에서 단위가 시작되면 원문을 보이며 1회 듣고, 다 들으면 원문을 숨기고 쓴다(보며 듣고 안 보고 쓰기).
  */
 
 /** 조건 기본값(SRS-CNT-009, 파라미터 P-10/P-11/P-13). repeat 0 = 무한. */
@@ -37,13 +39,15 @@ export const BASE_SETTINGS = Object.freeze({
   translate: false,
   listenFirst: false,
   allowSkip: false,
+  chunks: false,
+  preview: false,
 });
 
-/** 조건 항목 15종(hints 안의 자동 재생까지 16개 조건, SRS-CNT-009). */
+/** 조건 항목 17종(hints 안의 자동 재생까지 18개 조건, SRS-CNT-009). */
 export const SETTING_FIELDS = Object.freeze(['repeat', 'rate', 'gapMs', 'unit', 'passRate', 'blanks', 'showText', 'waitFactor', 'record', 'hints',
-  'unitRepeat', 'hideLast', 'translate', 'listenFirst', 'allowSkip']);
+  'unitRepeat', 'hideLast', 'translate', 'listenFirst', 'allowSkip', 'chunks', 'preview']);
 
-const LISTEN = ['repeat', 'rate', 'gapMs', 'unit', 'showText', 'unitRepeat', 'hideLast', 'translate'];
+const LISTEN = ['repeat', 'rate', 'gapMs', 'unit', 'showText', 'unitRepeat', 'hideLast', 'translate', 'chunks'];
 // 녹음은 암송(말하기 평가) 유형에만 둔다. 그냥 따라 읽는 단계에는 녹음이 없다.
 const FOLLOW = ['repeat', 'rate', 'gapMs', 'unit', 'showText', 'waitFactor', 'unitRepeat', 'hideLast', 'translate', 'listenFirst'];
 const SPEAK = ['repeat', 'rate', 'unit', 'passRate', 'showText', 'record', 'hints', 'allowSkip'];
@@ -62,7 +66,7 @@ export const STEP_TYPES = Object.freeze([
   { id: 'chain_speak', no: 5, group: 'follow', showText: false, wait: true, autoAdvance: true, evaluate: null, runnable: true, fields: FOLLOW, defaults: { showText: false } },
   { id: 'range_recite', no: 6, group: 'recite', showText: false, wait: false, autoAdvance: true, evaluate: 'speak', runnable: true, fields: SPEAK, defaults: { unit: 'bundle', showText: false, record: true } },
   { id: 'first_word', no: 7, group: 'recite', showText: false, wait: false, autoAdvance: true, evaluate: 'speak', runnable: true, fields: SPEAK, defaults: { showText: false, record: true, hints: { firstWord: true, listenOnce: false } } },
-  { id: 'write_recite', no: 8, group: 'recite', showText: false, wait: false, autoAdvance: true, evaluate: 'write', runnable: true, fields: ['repeat', 'rate', 'unit', 'passRate', 'showText', 'hints', 'allowSkip'], defaults: { showText: false } },
+  { id: 'write_recite', no: 8, group: 'recite', showText: false, wait: false, autoAdvance: true, evaluate: 'write', runnable: true, fields: ['repeat', 'rate', 'unit', 'passRate', 'showText', 'hints', 'allowSkip', 'preview'], defaults: { showText: false } },
   { id: 'fill_blank', no: 9, group: 'recite', showText: true, wait: false, autoAdvance: true, evaluate: 'blank', runnable: true, fields: ['repeat', 'unit', 'passRate', 'blanks', 'showText'], defaults: {} },
 ]);
 
@@ -130,5 +134,7 @@ export function normalizeSettings(typeId, s = {}) {
     translate: typeof s.translate === 'boolean' ? s.translate : d.translate,
     listenFirst: typeof s.listenFirst === 'boolean' ? s.listenFirst : d.listenFirst,
     allowSkip: typeof s.allowSkip === 'boolean' ? s.allowSkip : d.allowSkip,
+    chunks: typeof s.chunks === 'boolean' ? s.chunks : d.chunks,
+    preview: typeof s.preview === 'boolean' ? s.preview : d.preview,
   };
 }

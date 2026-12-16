@@ -9,8 +9,10 @@
  * - sentence_order: payload { order: 섞인 문장 순번 } (sentence_ids = 원문 순서) — 완전 일치 시 정답
  * - next_sentence: sentence_ids [제시, 정답], payload { clue: 'first'|'count'|'none' }, answer_mode write|speak
  *   — 쓰기 WRT-006·말하기 SPK-009 일치율 ≥ 통과 기준
- * - meaning·word: sentence_ids [], payload { vocabulary_id, term, meanings, format: 'input'|'choice', choices, clue }
- *   — 출제 시점의 표제어·뜻을 복사해 둔다(단어를 지워도 문항은 남는다). 채점은 단어 학습과 같은 규칙(SRS-WQZ-008)
+ * - meaning·word: sentence_ids [], payload { vocabulary_id, term, meanings, format: 'input'|'choice', choices, clue, senses? }
+ *   — 출제 시점의 표제어·뜻을 복사해 둔다(단어를 지워도 문항은 남는다). 채점은 단어 학습과 같은 규칙(SRS-WQZ-008).
+ *   서술형 뜻(format input + senses[{pos, meanings}])은 품사 일치 + 뜻 유사도 90% 이상이면 정답(응답 { pos, text }).
+ *   vocabulary_id가 'pkgw:원형'이면 단어장이 아닌 패키지 본문 단어(packageWordPool)다.
  *
  * 자동 생성 처리 로직(CNT-017):
  * 1. 유형별 출제 가능 대상(후보)을 만든다. 같은 유형 안에서 후보는 한 번만 쓴다.
@@ -24,7 +26,7 @@
 import { newId } from '../data/index.js';
 import { generateBlanks, blankTokens, blankAnswer, blankCorrect, seededRandom, shuffled } from './blanks.js';
 import { compareTexts } from './compare.js';
-import { meaningsOf, meaningChoices, gradeWordAnswer } from '../words/index.js';
+import { meaningsOf, meaningChoices, gradeWordAnswer, senseGroups, gradeMeaningAnswer } from '../words/index.js';
 
 /** 문항 유형 7종(SRS-CNT-016). wordBased: 단어장 단어 대상(S6). */
 export const QUIZ_TYPES = Object.freeze([
@@ -193,7 +195,9 @@ export function buildQuizItem(type, ids, difficulty, ctx, rand, opt = {}) {
       item.sentence_ids = [];
       const choices = type === 'meaning' && (opt.meaningFormat || QUIZ_RULES.meaning[difficulty]) === 'choice' ? meaningChoices(v, ctx.vocabPool || ctx.vocab || [], rand) : null;
       item.payload = { vocabulary_id: v.id, term: v.display, phonetic: v.phonetic || '', meanings: meaningsOf(v), format: choices ? 'choice' : 'input', choices,
-        clue: type === 'word' ? QUIZ_RULES.word[difficulty] : null };
+        clue: type === 'word' ? QUIZ_RULES.word[difficulty] : null,
+        // 서술형 뜻 맞히기: 품사별 뜻(품사 일치 + 뜻 유사도 90% 채점)
+        senses: type === 'meaning' && !choices ? senseGroups(v) : undefined };
       break;
     }
     default: throw new Error('unsupported quiz type ' + type);
@@ -275,6 +279,12 @@ export function regenerateQuizItem(item, ctx, exclude = []) {
 export function gradeQuizItem(item, response, text, opt = {}) {
   if (isWordType(item.quiz_type)) {
     const p = item.payload;
+    // 서술형 뜻 맞히기(품사별 뜻이 있는 문항): 품사 일치 + 뜻 유사도 ≥ 90%
+    if (item.quiz_type === 'meaning' && p.format === 'input' && p.senses?.length) {
+      const g = gradeMeaningAnswer(p.senses, response);
+      return { correct: g.correct, rate: g.rate, detail: { posOk: g.posOk, needPos: g.needPos, best: g.best } };
+    }
+    if (response && typeof response === 'object') response = response.text;
     return { correct: gradeWordAnswer({ type: item.quiz_type, format: p.format, meanings: p.meanings, answer: quizAnswer(item, text), term: p.term }, String(response ?? '')), rate: null };
   }
   const s0 = text(item.sentence_ids[0]);
