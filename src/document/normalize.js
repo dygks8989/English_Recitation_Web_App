@@ -67,3 +67,61 @@ export function splitParagraphs(text) {
     .map((block) => joinBlockLines(block.split('\n')))
     .filter((p) => p.length > 0);
 }
+
+const HEAD_TERMINAL = /[.!?,;:]["'”’)\]]*$/;
+const PATTERN_LINE = /^(?:part|chapter|chap\.|section|sec\.|book|prologue|epilogue|introduction|preface|appendix|제\s*\d+\s*[장절])\b/i;
+
+/**
+ * 줄이 문단 블록 안에 붙어 있는 제목 줄인지(SRS-TXT-007, v0.30.0): 빈 줄 없이 본문 바로 위·사이에 쓴 소제목을 떼어 낸다.
+ * 짧고(70자·10단어 이하) 종결부호·하이픈으로 끝나지 않으며, 앞 줄은 문장이 끝났고(첫 줄이면 무관) 다음 줄은 대문자·숫자·따옴표로
+ * 시작해야 한다. 하드 줄바꿈 문단의 마지막 줄과 헷갈리지 않게 블록의 다른 줄보다 뚜렷이 짧아야 한다(가장 긴 줄의 60% 이하,
+ * 다른 줄이 모두 짧은 시·목록은 떼지 않음). Chapter·Part 같은 장 표시로 시작하면 길이 비교 없이 뗀다.
+ * @param {string[]} lines 블록의 줄(빈 줄 없음)
+ * @param {number} j
+ */
+function isHeadingLine(lines, j) {
+  const line = lines[j];
+  const next = lines[j + 1];
+  if (!next || line.length > 70 || line.split(/\s+/).length > 10) return false;
+  if (HEAD_TERMINAL.test(line) || /-$/.test(line) || !/[A-Za-z가-힣]/.test(line) || /^[a-z]/.test(line)) return false;
+  if (!/^[A-Z0-9"“'‘(가-힣]/.test(next)) return false;
+  if (j > 0 && !/[.!?]["'”’)\]]*$/.test(lines[j - 1])) return false;
+  if (PATTERN_LINE.test(line)) return true;
+  const longest = Math.max(...lines.filter((_, k) => k !== j).map((l) => l.length));
+  return longest >= 50 && line.length <= longest * 0.6;
+}
+
+/**
+ * 원문을 문단으로 나누고 문단마다 제목 인식 단서를 붙인다(SRS-TXT-003·007). splitParagraphs와 같되,
+ * 블록 안에 붙은 제목 줄을 따로 떼고(split), 앞 빈 줄 수(gapBefore)를 센다.
+ * @param {string} text 공백 정리된 원문
+ * @returns {{ text: string, gapBefore: number, split: boolean }[]}
+ */
+export function splitParagraphBlocks(text) {
+  const out = [];
+  let gap = 0;
+  let block = [];
+  const flush = () => {
+    if (!block.length) return;
+    let start = 0;
+    let first = true;
+    for (let j = 0; j < block.length - 1; j++) {
+      if (!isHeadingLine(block, j)) continue;
+      if (j > start) { out.push({ text: joinBlockLines(block.slice(start, j)), gapBefore: first ? gap : 0, split: false }); first = false; }
+      out.push({ text: block[j], gapBefore: first ? gap : 0, split: true });
+      first = false;
+      start = j + 1;
+    }
+    const rest = joinBlockLines(block.slice(start));
+    if (rest) out.push({ text: rest, gapBefore: first ? gap : 0, split: false });
+    block = [];
+    gap = 0;
+  };
+  for (const line of text.split('\n')) {
+    if (line.trim()) { block.push(line.trim()); continue; }
+    if (block.length) flush();
+    gap++;
+  }
+  flush();
+  return out.filter((p) => p.text.length > 0);
+}

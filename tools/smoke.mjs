@@ -1131,6 +1131,30 @@ try {
   if (trCalls.length !== nTr) fail('VWR-011: 번역 캐시 미사용');
   await page.locator('.selbar').getByRole('button', { name: '번역' }).click();
   await page.locator('.selbar').getByRole('button', { name: '선택 해제' }).click();
+  // 4-2b) 요약 정리(PKG-016): 원문은 뷰어와 같은 본문(.reader, 뷰어 글자 크기), 문장 고르기 → 번역(저장본 재사용)·넣기, 단어 두 번 누르기 → 사전
+  {
+    const sumPkg = await page.evaluate(async () => { const D = await import('/src/document/index.js'); return (await D.getPackageByDocument(location.hash.split('/')[2])).id; });
+    await page.goto(base + `#/pkg/${sumPkg}/summary`);
+    await page.locator('.sum-source .reader .s').first().waitFor();
+    const sumSize = await page.locator('.sum-source').evaluate((e) => getComputedStyle(e.querySelector('.reader')).fontSize);
+    const want = await page.evaluate(() => import('/src/data/index.js').then((d) => d.getSetting('viewer.fontSize') + 'px'));
+    if (sumSize !== want) fail(`PKG-016: 요약 정리 원문 글자 크기 ${sumSize} ≠ 뷰어 ${want}`);
+    const nTr2 = trCalls.length;
+    await page.locator('.sum-source .reader .s').nth(1).click();
+    await page.locator('.sum-tools').getByRole('button', { name: '번역' }).click();
+    await page.locator('.sum-source .s-tr', { hasText: '[번역] Now we are' }).waitFor();
+    if (trCalls.length !== nTr2) fail('PKG-016: 요약 정리 번역이 저장 번역을 다시 쓰지 않음');
+    await page.locator('.sum-source .reader .s').nth(0).click();
+    await page.locator('.sum-tools').getByRole('button', { name: '넣기' }).click();
+    if (!(await page.locator('#sum-text').inputValue()).startsWith('Four score')) fail('PKG-016: 고른 문장 넣기');
+    await page.locator('.sum-source .reader .s').nth(2).dblclick();
+    await dsheet.waitFor();
+    await page.screenshot({ path: `${OUT}/03d-summary.png` });
+    await page.keyboard.press('Escape');
+    await dsheet.waitFor({ state: 'detached' });
+    await page.locator('#sum-text').fill('');
+    await page.waitForTimeout(1200); // 자동 저장(빈 글)
+  }
   // 4-3) 패키지 카테고리(PKG-015)·내 사전(DIC-009): 서재 카드 메뉴 → 카테고리 "역사" 지정
   await page.goto(base + '#/');
   await page.getByRole('button', { name: 'The Gettysburg Address 메뉴' }).click();
@@ -2557,7 +2581,7 @@ try {
     if (autoC.length !== 3 || autoC.some((c) => c.status !== 'done') || autoC.map((c) => c.steps.length).join() !== '19,51,51') fail('CNT-020: 저장 ' + JSON.stringify(autoC.map((c) => [c.status, c.steps.length])));
     await page.goto(base + `#/pkg/${autoPkg}/learn`);
     await page.getByText('Chapter 2 Faith (2/2)').waitFor();
-    // 3단계: 듣고 따라 말하기(문장마다 원문·해석 → 따라 읽기 → 원문 숨기고 따라 읽기)
+    // 3단계: 듣고 따라 말하기(문장마다 원문·해석을 보며 따라 읽기 2번)
     // 재생 순서를 세려고 가짜 브라우저 음성으로 바꾼다(앞 시험에서 기기 내 음성을 골랐을 수 있다).
     const prevVoice = await page.evaluate(() => import('/src/data/index.js').then(async (d) => { const v = [d.getSetting('voice.provider'), d.getSetting('voice.voiceName')]; await d.setSetting('voice.provider', 'webspeech'); await d.setSetting('voice.voiceName', ''); return v; }));
     await page.evaluate(() => { window.__spoken = []; window.__ttsDelay = 500; });
@@ -2572,8 +2596,8 @@ try {
     // 단계 안내(무엇을 할지 미리)와 회차 안내, 따라 말하기에는 녹음 없음
     await page.locator('.step-guide', { hasText: '따라' }).waitFor();
     if (await page.getByText('따라 읽은 음성 녹음').count()) fail('따라 말하기 단계에 녹음 토글이 있으면 안 됨');
-    await page.getByText('따라 말하기 2/2번째').first().waitFor({ timeout: 10000 });
-    if (await page.locator('.study-text').getByText('Line 1 of this part').count()) fail('CNT-020: 따라 말하기 2회차는 원문을 숨겨야 함');
+    await page.getByText('따라 말하기 2/2').first().waitFor({ timeout: 10000 });
+    if (!(await page.locator('.study-text').getByText('Line 1 of this part').count())) fail('CNT-020: 따라 말하기 2회차도 원문을 보여야 함(v0.30.0)');
     await page.screenshot({ path: `${OUT}/81-auto-follow2.png` });
     await page.waitForFunction(() => window.__spoken.filter((x) => x.startsWith('Line 1 of')).length >= 2, null, { timeout: 8000 }).catch(() => {});
     const first = await page.evaluate(() => window.__spoken.filter((x) => x.startsWith('Line 1 of')).length);

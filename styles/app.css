@@ -170,11 +170,13 @@ svg { flex-shrink: 0; }
 .sum-page { display: grid; grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); height: calc(100dvh - 56px); padding: 0 12px 12px; gap: 8px; box-sizing: border-box; }
 .sum-pane { display: flex; flex-direction: column; min-height: 0; gap: 4px; }
 .sum-pane-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; }
-.sum-source { flex: 1; min-height: 0; overflow: auto; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); font-family: var(--font-en, serif); font-size: 15px; line-height: 1.6; user-select: text; -webkit-user-select: text; }
-.sum-source h3 { font-family: var(--font-ui); font-size: 15px; margin: 8px 0 4px; }
-.sum-source p { margin: 0 0 10px; }
-.sum-s { border-radius: 3px; }
-.sum-s:hover { background: var(--surface-2); }
+.sum-source { flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--line); border-radius: 12px; display: block; }
+.sum-source.viewer { min-height: 0; }
+.sum-source .reader { padding: 4px 16px 24px; }
+.sum-source .reader .rh:first-child { margin-top: 8px; }
+.sum-tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.sum-tools .btn.small { min-height: 36px; padding: 4px 10px; gap: 4px; }
+.sum-tools[hidden] { display: none; }
 .sum-editor { flex: 1; min-height: 0; resize: none; font-family: var(--font-ui); font-size: 15px; line-height: 1.6; }
 @media (min-width: 768px) { .sum-page { grid-template-rows: none; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 /* 전체 본문 검색(SRS-PKG-019) */

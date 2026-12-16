@@ -650,8 +650,8 @@ export function redetect(m, detect) {
   paras.forEach((p, k) => {
     const h = found[k];
     if (h && p.sentences.length === 1) {
-      items.push({ kind: 'chapter', id: uid(), level: h.level, number: h.number, title: h.title });
-      n++;
+      // skip = 앞 장 번호 줄("CHAPTER 1")의 제목으로 합쳐진 줄 → 장·절 없이 문장만 휴지통으로
+      if (!h.skip) { items.push({ kind: 'chapter', id: uid(), level: h.level, number: h.number, title: h.title }); n++; }
       // 제목이 된 문장은 휴지통으로(복원 가능).
       m.trash.push({ id: p.sentences[0].id, text: p.sentences[0].text, paragraph_id: p.id, after_id: null, deleted_at: stamp() });
     } else items.push(p);

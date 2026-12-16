@@ -91,11 +91,11 @@ test('CNT-020 ②: 단계 = 3 + 8 × 작은 묶음 수, 묶음마다 [한 문장
   assert.ok(steps.slice(16).every((s) => JSON.stringify(s.sentence_ids) === JSON.stringify(all)));
   // 문장 순환: 묶음마다 앞 5단계가 같은 cycle 이름, 묶음 단계·큰 묶음 단계는 순환 없음
   assert.deepEqual(steps.map((s) => s.settings.cycle), [...Array(5).fill('g1'), null, null, null, ...Array(5).fill('g2'), null, null, null, null, null, null]);
-  // 문장 듣기(해석 보기) → 끊어 읽기 해석 → 따라 말하기 2회(2회차 숨김) → 보며 듣고 안 보고 쓰기 → 말하기
+  // 문장 듣기(해석 보기) → 끊어 읽기 해석 → 따라 말하기 2회(두 번 다 원문 보며, v0.30.0) → 보며 듣고 안 보고 쓰기 → 말하기
   assert.deepEqual([steps[0].settings.unit, steps[0].settings.translate, steps[0].settings.chunks], ['sentence', true, false]);
   assert.deepEqual([steps[1].settings.unit, steps[1].settings.chunks], ['sentence', true]);
   const f = steps[2].settings;
-  assert.deepEqual([f.unit, f.listenFirst, f.unitRepeat, f.hideLast, f.translate, f.rate], ['sentence', false, 2, true, true, 0.9]);
+  assert.deepEqual([f.unit, f.listenFirst, f.unitRepeat, f.hideLast, f.translate, f.rate], ['sentence', false, 2, false, true, 0.9]);
   assert.deepEqual([steps[3].settings.unit, steps[3].settings.preview], ['sentence', true]);
   assert.deepEqual([steps[4].settings.unit, steps[4].settings.record], ['sentence', true]);
   // 묶음 보며 듣기 → 숨기고 듣기, 묶음 쓰기·말하기
@@ -118,6 +118,15 @@ test('CNT-020 ②: 단계 = 3 + 8 × 작은 묶음 수, 묶음마다 [한 문장
 test('CNT-020: 끊어 읽기 구절 나누기', () => {
   assert.deepEqual(chunkSentence('But the Advocate, the Holy Spirit, whom the Father will send in my name, will teach you all things.'),
     ['But the Advocate, the Holy Spirit,', 'whom the Father will send in my name,', 'will teach you all things.']);
+  // v0.30.0 재검토: 긴 주어 뒤 술어에서, 여러 낱말 접속사 앞에서 끊고, 쉼표 목록·맨 앞 한 낱말·one of 사이는 끊지 않는다.
+  const cases = {
+    'The man who is standing next to the window is my uncle from Canada.': ['The man who is standing next to the window', 'is my uncle from Canada.'],
+    'I think that the book you lent me last week is one of the most interesting stories I have ever read.': ['I think that the book you lent me last week', 'is one of the most interesting stories I have ever read.'],
+    'She said that she would call me as soon as she arrived at the airport in New York.': ['She said that she would call me', 'as soon as she arrived at the airport in New York.'],
+    'Learning a new language takes time, patience, and a lot of practice.': ['Learning a new language takes time, patience, and a lot of practice.'],
+    'But, in a larger sense, we can not dedicate, we can not consecrate, we can not hallow this ground.': ['But, in a larger sense,', 'we can not dedicate,', 'we can not consecrate,', 'we can not hallow this ground.'],
+  };
+  for (const [sent, want] of Object.entries(cases)) assert.deepEqual(chunkSentence(sent), want, sent);
   // 관계사가 이어 나와도 2단어 조각("which they")을 만들지 않고, 관계사로 시작하는 조각은 뒤 절에 붙는다.
   assert.deepEqual(chunkSentence('It is for us the living, rather, to be dedicated here to the unfinished work which they who fought here have thus far so nobly advanced.'),
     ['It is for us the living, rather,', 'to be dedicated here to the unfinished work', 'which they who fought here have thus far so nobly advanced.']);

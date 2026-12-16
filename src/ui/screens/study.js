@@ -148,8 +148,9 @@ export async function renderStudy(main, contentId, from) {
   function trNote(x) {
     const tr = trText.get(x.id);
     if (tr == null) return trBusy ? h('span', { class: 's-tr', lang: 'ko' }, h('span', { class: 's-tr-text muted' }, t('study.translating'))) : null;
-    return h('span', { class: 's-tr' + (tr.source === 'user' ? ' mine' : ''), lang: 'ko', role: 'note' }, h('span', { class: 's-tr-text' }, tr.text), ' ',
-      h('span', { class: 's-tr-src' }, trSourceLabel(tr)));
+    // 학습 화면은 글자를 줄이려고 번역 출처는 내 번역일 때만 표시한다(기계 번역 출처는 뷰어·설정에서 안내).
+    return h('span', { class: 's-tr' + (tr.source === 'user' ? ' mine' : ''), lang: 'ko', role: 'note' }, h('span', { class: 's-tr-text' }, tr.text),
+      tr.source === 'user' ? [' ', h('span', { class: 's-tr-src' }, trSourceLabel(tr))] : null);
   }
 
   // ---------- 재생기·녹음기 ----------
@@ -441,8 +442,7 @@ export async function renderStudy(main, contentId, from) {
         h('li', { class: 'seg-row', 'aria-hidden': 'true' }, steps.map((x, i) => h('span', { class: 'seg' + (i === stepIndex ? ' now' : doneIds.has(x.id) ? ' done' : '') }))),
         h('li', null, h('button', { class: 'step-pick', 'aria-haspopup': 'dialog', onClick: openStepList },
           h('span', { class: 'step-pick-no' }, t('study.stepOf', { n: stepIndex + 1, total: steps.length })),
-          h('span', { class: 'step-pick-name' }, stepName(steps[stepIndex])),
-          h('span', { class: 'small muted' }, t('study.stepsDone', { done, total: steps.length })),
+          h('span', { class: 'visually-hidden' }, stepName(steps[stepIndex]) + ' · ' + t('study.stepsDone', { done, total: steps.length })),
           icon('chevron', 18))));
       return;
     }
@@ -521,8 +521,7 @@ export async function renderStudy(main, contentId, from) {
     } else if (type.wait) {
       text = t('study.guide.follow', { scope, first: st.listenFirst ? t('study.guide.first') : '', times })
         + (st.showText ? '' : ' ' + t('study.guide.noText'))
-        + (st.showText && st.hideLast && n > 1 ? ' ' + t('study.guide.lastHidden') : '')
-        + ' ' + t(type.autoAdvance ? 'study.guide.auto' : 'study.guide.manual');
+        + (st.showText && st.hideLast && n > 1 ? ' ' + t('study.guide.lastHidden') : '');
     } else {
       text = t(st.showText ? 'study.guide.listen' : 'study.guide.listenHidden', { scope, times })
         + (st.showText && st.hideLast && n > 1 ? ' ' + t('study.guide.lastHidden') : '');
@@ -542,9 +541,8 @@ export async function renderStudy(main, contentId, from) {
     const st = s.settings;
     const scope = t(st.unit === 'bundle' && count > 1 ? 'study.guide.scopeBundle' : 'study.guide.scopeSentence');
     let text = t(`study.guide.eval.${kind}`, { scope });
-    if (kind !== 'blank' && st.hints?.autoPlay) text += ' ' + t('study.guide.autoPlay');
+    // 자동 재생·넘어가기는 화면의 버튼으로 드러나므로 안내에 적지 않는다(글자 줄이기, v0.30.0).
     text += ' ' + t('study.guide.pass', { rate: st.passRate });
-    if (st.allowSkip) text += ' ' + t('study.guide.skip');
     return text;
   }
 
@@ -560,7 +558,7 @@ export async function renderStudy(main, contentId, from) {
       const k = passes.slice(0, st.pass + 1).filter(Boolean).length;
       if (!cur) return { playing: t('study.now.listenFirst'), label: '' };
       const label = total > 1 ? t('study.now.followNo', { k, n: total }) : '';
-      return { playing: t('study.now.listenThenFollow') + (label ? ` · ${label}` : ''), label };
+      return { playing: label || t('study.now.listenThenFollow'), label };
     }
     const label = passes.length > 1 ? t('study.now.listenNo', { k: st.pass + 1, n: passes.length }) : '';
     return { playing: t('study.listening') + (label ? ` · ${label}` : ''), label };

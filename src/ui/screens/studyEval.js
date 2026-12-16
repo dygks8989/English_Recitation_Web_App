@@ -22,6 +22,11 @@ import { blankSentence } from '../components/blankSentence.js';
 import { attachWordPicker } from '../components/wordPick.js';
 import { openDictionaryForPick } from '../components/dictPopup.js';
 
+/** 외부 음성 인식 안내를 이번 실행에서 이미 보였는지(처음 녹음 전에 한 번만 보인다). */
+let externalNoted = false;
+/** 마우스·키보드 기기인지(단축키 안내용). */
+const fineInput = () => typeof matchMedia === 'function' && matchMedia('(pointer: fine)').matches;
+
 /** 오류 유형 표시(색은 CSS에서 테마와 무관하게 고정, SRS-USA-006 ④). */
 const MARK = { miss: '−', extra: '+', spell: '~', order: '⇄' };
 
@@ -233,6 +238,7 @@ export function mountEval(p) {
     stopAudio();
     const provider = stt();
     if (!provider) { rec = 'error'; recErr = 'error.stt.unsupported'; paint(); return; }
+    if (provider.external) externalNoted = true; // 외부 전송 안내는 한 번만
     elapsed = 0;
     level = null;
     liveOnly = provider.mode === 'live' && liveSttBlocksRecording();
@@ -413,8 +419,8 @@ export function mountEval(p) {
     const on = level == null ? 0 : Math.round(Math.max(0, Math.min(1, (level + 60) / 50)) * bars);
     if (meterEl.childElementCount !== bars) replaceChildren(meterEl, ...Array.from({ length: bars }, () => h('span')));
     [...meterEl.children].forEach((b, i) => b.classList.toggle('on', i < on));
-    levelEl.textContent = liveOnly ? t('eval.liveListening') : level == null ? t('eval.levelNone') : t('eval.level', { db: Math.round(level) })
-      + (getSetting('learning.silenceStop') ? ' · ' + t('eval.silenceHint', { sec: getSetting('learning.silenceSec') }) : '');
+    // 입력 레벨 수치(dBFS)는 막대로 충분하므로 글자로 쓰지 않는다(글자 줄이기, v0.30.0).
+    levelEl.textContent = liveOnly ? t('eval.liveListening') : getSetting('learning.silenceStop') ? t('eval.silenceHint', { sec: getSetting('learning.silenceSec') }) : '';
   }
 
   /** 원문 숨김 영역: 단서(첫 단어·빈칸), 원문 보기, 음성. */
@@ -433,7 +439,7 @@ export function mountEval(p) {
         const words = s.text.trim().split(/\s+/);
         return [h('strong', null, words[0]), ' ', h('span', { class: 'blank', 'aria-label': t('eval.restHidden') }, words.slice(1).map((w) => '_'.repeat(Math.min(w.length, 8))).join(' ')), ' '];
       }));
-    } else body = h('p', { class: 'muted', style: 'margin: 0' }, t(kind === 'speak' ? 'eval.speakPrompt' : 'eval.writePrompt'));
+    } else body = null; // "원문은 숨겨져 있어요" 같은 설명은 단계 안내와 겹치므로 두지 않는다
     // 편집에서 정한 단서만 준다: 음성 1회 듣기(hints.listenOnce), 원문 보기(showText = 원문 보기 허용).
     const listenOnce = settings.hints.listenOnce || settings.hints.autoPlay;
     return h('section', { class: 'study-text eval-cue', 'aria-label': t('study.text') },
@@ -518,7 +524,9 @@ export function mountEval(p) {
         }, h('span', { class: 'rec-icon', 'aria-hidden': 'true' })),
         h('span')),
       h('p', { class: 'small muted', style: 'margin: 0; text-align: center' },
-        t(recording ? 'eval.recHintStop' : 'eval.recHintStart'), provider?.external ? h('span', { class: 'block' }, t('stt.externalNote')) : null,
+        // 키보드 단축키 안내는 마우스·키보드 기기에서만, 외부 음성 인식 안내는 앱을 연 뒤 처음 한 번만(글자 줄이기).
+        fineInput() ? t(recording ? 'eval.recHintStop' : 'eval.recHintStart') : null,
+        provider?.external && !externalNoted ? h('span', { class: 'block' }, t('stt.externalNote')) : null,
         provider?.mode === 'live' && liveSttBlocksRecording() ? h('span', { class: 'block' }, t('eval.liveOnlyNote')) : null));
   }
 

@@ -160,7 +160,7 @@ test('VCE-007: 합성 대기 상태 — 모델 적재 → 합성 → 끝, 캐시
       log.push(msg.type);
       setTimeout(() => {
         wk.onmessage({ data: msg.type === 'synth' ? { id: msg.id, ok: true, pcm: new Float32Array(2205), sampleRate: 22050, ms: 5 } : { id: msg.id, ok: true } });
-      }, 0);
+      }, msg.type === 'synth' ? 30 : 0); // 합성은 늦게 끝나게: 미리 합성이 재생 요청의 캐시 키 계산보다 먼저 끝나 캐시 적중이 되는 경쟁(간헐 실패)을 막는다
     } };
     return wk;
   };
@@ -168,6 +168,8 @@ test('VCE-007: 합성 대기 상태 — 모델 적재 → 합성 → 끝, 캐시
   const p = createPiperProvider({ createWorker: worker, readModel: async () => ({ onnx: new Blob([]), config: {} }),
     listInstalled: async () => models, cache: memCache(), createAudio: fakeAudio(audios) });
   await p.refresh();
+  // 앞 시험이 남긴 대기 작업(비동기로 끝남)이 currentTtsWait 첫 자리를 차지하지 않게 모두 끝날 때까지 기다린다(간헐 실패 원인).
+  for (let i = 0; i < 200 && currentTtsWait(); i++) await new Promise((r) => setTimeout(r, 5));
   const seen = [];
   const off = onTtsWait(() => { const j = currentTtsWait(); seen.push(j ? `${j.phase}:${j.chunkDone}/${j.chunkTotal}` : 'none'); });
   await new Promise((r) => { p.speak('A fairly long sentence to synthesize.', { voiceId: 'us', locale: 'en-US' }); const t = setInterval(() => { if (audios.length) { clearInterval(t); r(); } }, 1); });

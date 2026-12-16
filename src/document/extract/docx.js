@@ -74,6 +74,7 @@ function walk(nodes, styles, origin, out) {
       const level = st.level ?? (outline != null && Number(outline) < 6 ? Number(outline) + 1 : undefined);
       const isList = !!(pPr && child(pPr, 'numPr')) || st.list;
       const block = level && origin === 'body' ? { type: 'heading', level, text } : { type: isList ? 'list' : 'paragraph', text };
+      if (block.type === 'paragraph' && isEmphasized(c, pPr)) block.emph = true;
       if (origin !== 'body') block.origin = origin;
       out.push(block);
       // 문단 안 글상자 등에 든 표도 놓치지 않는다.
@@ -87,6 +88,23 @@ function walk(nodes, styles, origin, out) {
       walk(c.children, styles, origin, out);
     }
   }
+}
+
+/**
+ * 문단이 제목처럼 꾸며졌는지: 가운데 정렬이거나, 글자가 있는 런이 모두 굵게(w:b, 값 0/false 제외).
+ * 제목 스타일을 쓰지 않은 문서의 소제목 단서로 쓴다(SRS-TXT-007).
+ */
+function isEmphasized(p, pPr) {
+  const jc = pPr && attr(child(pPr, 'jc'), 'val');
+  if (jc === 'center') return true;
+  const runs = findAll(p, 'r').filter((r) => clean(textOf(r)));
+  if (!runs.length) return false;
+  return runs.every((r) => {
+    const rPr = child(r, 'rPr');
+    const b = rPr && child(rPr, 'b');
+    const v = b && attr(b, 'val');
+    return !!b && v !== '0' && v !== 'false';
+  });
 }
 
 function findAll(node, name, acc = []) {

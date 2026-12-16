@@ -189,3 +189,15 @@ test('DOC-007: 5-gram Jaccard — 5% 수정 사본은 유사, 무관 문서는 �
   const other = Array.from({ length: 400 }, (_, i) => `z${i}`).join(' ');
   assert.equal(jaccard(shingles(a), shingles(other)), 0);
 });
+
+test('TXT-007: 제목 스타일 없는 DOCX의 굵게·가운데 문단은 소제목 단서', async () => {
+  const bold = (t) => ({ raw: `<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>${t}</w:t></w:r></w:p>` });
+  const center = (t) => ({ raw: `<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:t>${t}</w:t></w:r></w:p>` });
+  const body = 'It was a bright cold day in April, and the clocks were striking thirteen as the town woke up slowly.';
+  const docx = makeDocx([center('A Short Story'), { p: body }, bold('What happened next'), { p: body }, bold('The end of it'), { p: body }]);
+  const r = await extractFile(fakeFile('a.docx', docx), opts);
+  assert.deepEqual(r.blocks.map((b) => !!b.emph), [true, false, true, false, true, false]);
+  const s = structureBlocks(r.blocks);
+  // 문장형이어도 굵게(+2)면 제목, 가운데 정렬 첫 줄도 제목
+  assert.deepEqual(s.paragraphs.map((p) => p.block_type), ['heading', 'paragraph', 'heading', 'paragraph', 'heading', 'paragraph']);
+});

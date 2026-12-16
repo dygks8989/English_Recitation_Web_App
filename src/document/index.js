@@ -2,7 +2,7 @@
  * document 모듈 공개 인터페이스: 원문 등록·구조화·조회.
  */
 import { transaction, getAll, get, newId, now, promisify, KeyedError, STORES, saveFile, log } from '../data/index.js';
-import { normalizeWhitespace, splitParagraphs } from './normalize.js';
+import { normalizeWhitespace, splitParagraphs, splitParagraphBlocks } from './normalize.js';
 import { splitSentences } from './segment.js';
 import { detectHeadings, normalizeLevels, matchPattern } from './headings.js';
 import { fromStructure, fromRecords, toRecords, chapterTree } from './structure.js';
@@ -46,8 +46,11 @@ export const LIMITS = Object.freeze({
  * @returns {{ paragraphs: StructParagraph[], sentenceCount: number, paragraphCount: number }}
  */
 export function structureText(text, opt = {}) {
-  const paragraphs = splitParagraphs(normalizeWhitespace(text)).map((p) => ({ block_type: 'paragraph', text: p, sentences: splitSentences(p) }));
-  return withCounts(opt.detect === false ? paragraphs : applyDetection(paragraphs, true));
+  if (opt.detect === false) return withCounts(splitParagraphs(normalizeWhitespace(text)).map((p) => ({ block_type: 'paragraph', text: p, sentences: splitSentences(p) })));
+  // 제목 인식 단서: 본문 위에 붙은 제목 줄은 떼어 내고(split), 앞 빈 줄 수(gapBefore)를 넘긴다.
+  const blocks = splitParagraphBlocks(normalizeWhitespace(text));
+  const paragraphs = blocks.map((b) => ({ block_type: 'paragraph', text: b.text, sentences: splitSentences(b.text) }));
+  return withCounts(applyDetection(paragraphs, true, blocks.map((b) => ({ gapBefore: b.gapBefore, split: b.split }))));
 }
 
 const withCounts = (paragraphs) => ({
@@ -60,17 +63,19 @@ const withCounts = (paragraphs) => ({
  * 문단 목록에 장·절 인식을 적용한다. 패턴 제목은 제목 문단으로 바꾸고, 장:절 표기 문단 앞에는 장·절 제목을 넣는다.
  * @param {StructParagraph[]} paragraphs
  * @param {boolean} useTitleHeuristic 원본 제목 정보가 없을 때 true
+ * @param {({ gapBefore?: number, split?: boolean, emph?: boolean } | undefined)[]} [meta] 문단별 제목 단서(앞 빈 줄 수·떼어 낸 줄·굵게/가운데)
  * @returns {StructParagraph[]}
  */
-function applyDetection(paragraphs, useTitleHeuristic) {
+function applyDetection(paragraphs, useTitleHeuristic, meta = []) {
   const plain = paragraphs.map((p) => (p.block_type === 'paragraph' ? p.text : ''));
-  const { headings, verses } = detectHeadings(plain, { useTitleHeuristic });
+  const { headings, verses } = detectHeadings(plain, { useTitleHeuristic, meta });
   const out = [];
   let chapter = null;
   paragraphs.forEach((p, i) => {
     // "Chapter 1. The Little Prince"처럼 번호 뒤 마침표로 문장이 둘로 나뉘어도, 장·절 패턴에 맞는 짧은 줄은 제목으로 본다.
     const titleLike = p.sentences.length <= 1 || (p.text.length <= 100 && !!matchPattern(p.text));
     const hd = p.block_type === 'paragraph' && titleLike ? headings[i] : null;
+    if (hd?.skip) return; // 앞 장 번호 줄의 제목으로 합쳐졌다
     if (hd) { out.push({ block_type: 'heading', level: hd.level, number: hd.number, text: hd.title, sentences: [] }); return; }
     const v = verses[i];
     if (v) {
@@ -123,6 +128,9 @@ export function structureBlocks(blocks, opt = {}) {
   const o = { includeTables: true, includeHeaderFooter: false, includeFootnotes: false, removeCandidates: true, ...opt };
   /** @type {StructParagraph[]} */
   const paragraphs = [];
+  /** 문단별 제목 단서: 굵게·가운데(emph), 쪽이 바뀐 첫 문단(gapBefore 2) */
+  const meta = [];
+  let lastPage = null;
   const sentencesOf = (t) => splitParagraphs(normalizeWhitespace(t)).flatMap(splitSentences);
   for (const b of blocks) {
     if (b.candidate && o.removeCandidates) continue;
@@ -133,23 +141,25 @@ export function structureBlocks(blocks, opt = {}) {
       for (const row of b.rows || []) {
         const cells = row.filter(Boolean);
         const sentences = cells.flatMap(sentencesOf);
-        if (sentences.length) paragraphs.push({ block_type: 'table', text: cells.join('\t'), sentences });
+        if (sentences.length) { paragraphs.push({ block_type: 'table', text: cells.join('\t'), sentences }); meta.push(undefined); }
       }
       continue;
     }
     const text = normalizeWhitespace(b.text).trim();
     if (!text) continue;
-    if (b.type === 'heading') paragraphs.push({ block_type: 'heading', level: b.level || 1, text, sentences: [] });
+    const pageBreak = b.page != null && lastPage != null && b.page !== lastPage;
+    if (b.page != null) lastPage = b.page;
+    if (b.type === 'heading') { paragraphs.push({ block_type: 'heading', level: b.level || 1, text, sentences: [] }); meta.push(undefined); }
     else {
       const sentences = sentencesOf(text);
-      if (sentences.length) paragraphs.push({ block_type: b.type === 'list' ? 'list' : 'paragraph', text, sentences });
+      if (sentences.length) { paragraphs.push({ block_type: b.type === 'list' ? 'list' : 'paragraph', text, sentences }); meta.push({ emph: !!b.emph, gapBefore: pageBreak ? 2 : 0 }); }
     }
   }
   // 원본 제목 레벨(1~6)을 1~3 위계로 맞추고, 패턴 제목(Chapter 1 등)은 항상, 텍스트 특징 제목은 원본에 제목이 없을 때만 인식한다.
   const hasHeadings = paragraphs.some((p) => p.block_type === 'heading');
   const map = normalizeLevels(paragraphs.filter((p) => p.block_type === 'heading').map((p) => p.level || 1));
   for (const p of paragraphs) if (p.block_type === 'heading') p.level = map.get(p.level || 1);
-  return withCounts(applyDetection(paragraphs, !hasHeadings));
+  return withCounts(applyDetection(paragraphs, !hasHeadings, meta));
 }
 
 /**

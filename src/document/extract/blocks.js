@@ -11,6 +11,7 @@
  *   origin?: BlockOrigin,       기본 body
  *   page?: number,              PDF 페이지(1부터)
  *   candidate?: 'pagenum'|'running'  PDF 제거 후보(쪽 번호·반복 머리글/바닥글)
+ *   emph?: boolean              원본 서식이 제목처럼 보임(문단 전체 굵게 또는 가운데 정렬, 제목 인식 단서 SRS-TXT-007)
  * }} Block
  */
 
