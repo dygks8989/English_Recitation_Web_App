@@ -1698,13 +1698,9 @@ try {
   if (!mst.v.some((v) => v.mastery > 0) || !mst.v.every((v) => v.next_review_at)) fail('STA-006: 단어 숙련도·복습일 미반영 ' + JSON.stringify(mst.v.map((v) => [v.lemma, v.mastery, v.next_review_at])));
   // 문장 재학습(#/review/study, 취약 부분 재학습이 쓰는 화면) 2회: 매번 첫 시도는 틀리고(일치율 < 80) 다시 써서 통과
   // → 2회 연속 80 미만 = 취약(STA-005). 0.27.0부터 하단 복습 탭·문장별 복습일 목록은 없다(패키지 복습은 아래 패키지 복습 탭).
-  const reviewList = await idb((db) => new Promise((res) => {
-    const ids = mst.m.map((r) => r.sentence_id);
-    db.transaction('sentences').objectStore('sentences').getAll().onsuccess = (e) => {
-      const by = new Map(e.target.result.map((x) => [x.id, x]));
-      res(ids.map((id) => by.get(id)).filter((x) => x && !x.deleted_at && !x.merged_into).slice(0, 20).map((x) => ({ id: x.id, text: x.text })));
-    };
-  }));
+  const allSents = await idb((db) => new Promise((res) => { db.transaction('sentences').objectStore('sentences').getAll().onsuccess = (e) => res(e.target.result); }));
+  const sentBy = new Map(allSents.map((x) => [x.id, x]));
+  const reviewList = mst.m.map((r) => sentBy.get(r.sentence_id)).filter((x) => x && !x.deleted_at && !x.merged_into).slice(0, 20).map((x) => ({ id: x.id, text: x.text }));
   const startStudy = (list) => page.evaluate((l) => import('/src/ui/screens/review.js').then((m) => m.startSentenceStudy(l, 'write', 'weak', '#/')), list);
   const reviewOnce = async () => {
     await page.goto(base + '#/');
@@ -2373,7 +2369,7 @@ try {
   await page.locator('.review-plan .chip', { hasText: '암송 완료' }).waitFor();
   await page.locator('.review-plan').getByText(/오늘 학습함 · 다음 복습/).waitFor();
   // 시간 경과 모의: 이 패키지 이력을 8일 전으로 당긴다 → 라이브러리 "복습 필요"·홈 복습 카드 → 복습 탭(끝나면 되돌린다)
-  const shiftPkgHistory = (days) => idb((db) => new Promise((res) => {
+  const shiftPkgHistory = (days) => idb((db, { pkgId, days }) => new Promise((res) => {
     const tx = db.transaction(['learning_history', 'contents'], 'readwrite');
     tx.objectStore('contents').getAll().onsuccess = (e) => {
       const cids = new Set(e.target.result.filter((c) => c.package_id === pkgId).map((c) => c.id));
@@ -2383,7 +2379,7 @@ try {
       };
     };
     tx.oncomplete = () => res(true);
-  }));
+  }), { pkgId, days });
   await shiftPkgHistory(-8);
   await page.goto(base + '#/');
   await page.reload();
@@ -2414,7 +2410,7 @@ try {
   await page.getByRole('button', { name: '제출' }).click();
   await page.getByRole('button', { name: '단계 완료 ›', exact: true }).click();
   await page.getByText(/평가 완료 · 이번 점수 \d+%/).waitFor();
-  const gRecs = await idb((db) => new Promise((res) => { db.transaction('learning_history').objectStore('learning_history').getAll().onsuccess = (e) => res(e.target.result.filter((r) => r.result_json?.eval_scope_id === `grp:${g1Ids[0]}`)); }));
+  const gRecs = await idb((db, scope) => new Promise((res) => { db.transaction('learning_history').objectStore('learning_history').getAll().onsuccess = (e) => res(e.target.result.filter((r) => r.result_json?.eval_scope_id === scope)); }), `grp:${g1Ids[0]}`);
   if (gRecs.length !== 1 || JSON.stringify(gRecs[0].target_ids) !== JSON.stringify(g1Ids) || gRecs[0].score >= 80) fail('STA-011: 묶음 평가 이력 ' + JSON.stringify(gRecs.map((r) => [r.target_ids.length, r.score])));
   await page.getByRole('link', { name: '복습 탭으로' }).click();
   await page.locator('#rg-h').getByText(/복습할 묶음 [1-9]/).waitFor();
