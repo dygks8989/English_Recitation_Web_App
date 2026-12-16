@@ -76,7 +76,7 @@ export async function copyText(text) {
 export function openSheet(opt) {
   const prevFocus = document.activeElement;
   let open = true;
-  const close = () => { if (!open) return; open = false; untrack(); unwatch(); scrim.remove(); document.removeEventListener('keydown', onKey); prevFocus?.focus?.(); };
+  const close = () => { if (!open) return; open = false; untrack(); unwatch(); scrim.remove(); document.removeEventListener('keydown', onKey); prevFocus?.focus?.({ preventScroll: true }); };
   const dismiss = () => { if (!open) return; close(); opt.onDismiss?.(); };
   const onKey = (e) => { if (e.key === 'Escape') dismiss(); };
   const sheet = h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': opt.title || '' },
@@ -101,6 +101,9 @@ export function openSheet(opt) {
   return close;
 }
 
+// 시트·대화상자를 닫을 때 포커스는 preventScroll로 돌려준다: 가상 키보드가 아직 화면을 줄인 상태면
+// 포커스 복귀가 본문을 스크롤시켜 읽던 위치가 바뀐다(내 번역 저장 후 위치 이동 문제).
+
 /**
  * 공통 대화상자(SRS-USA-002): 버튼 순서는 [취소][확인]으로 통일한다.
  * @param {{ title: string, body?: string | Node, confirmLabel?: string, danger?: boolean, content?: Node,
@@ -111,7 +114,7 @@ export function confirmDialog(opt) {
   return new Promise((resolve) => {
     const prevFocus = document.activeElement;
     let open = true;
-    const done = (v) => { if (!open) return; open = false; untrack(); unwatch(); scrim.remove(); document.removeEventListener('keydown', onKey); prevFocus?.focus?.(); resolve(v); };
+    const done = (v) => { if (!open) return; open = false; untrack(); unwatch(); scrim.remove(); document.removeEventListener('keydown', onKey); prevFocus?.focus?.({ preventScroll: true }); resolve(v); };
     const onKey = (e) => { if (e.key === 'Escape') done(false); };
     const ok = h('button', { class: 'btn ' + (opt.danger ? 'danger' : 'primary'), onClick: () => { if (opt.onConfirm?.() !== false) done(true); } }, opt.confirmLabel || t('common.ok'));
     const box = h('div', { class: 'dialog', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'dlg-t' },

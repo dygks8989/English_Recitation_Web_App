@@ -9,7 +9,7 @@ const {
 } = require('docx');
 
 const SRC = __dirname;
-const OUT = path.join(SRC, '..', 'SRS_영어발음암송학습웹앱_v1.38.docx');
+const OUT = path.join(SRC, '..', 'SRS_영어발음암송학습웹앱_v1.39.docx');
 const FONT = '맑은 고딕';
 const DOC_TITLE = '영어 발음·암송 학습 웹 애플리케이션';
 
@@ -120,7 +120,7 @@ const LANDSCAPE_W = 16838 - 2 * 1134; // 14570
 
 function headerFooter() {
   return {
-    headers: { default: new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [run(`${DOC_TITLE} 소프트웨어 요구사항 명세서(SRS) v1.38`, { size: 16, color: '7F7F7F' })] })] }) },
+    headers: { default: new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [run(`${DOC_TITLE} 소프트웨어 요구사항 명세서(SRS) v1.39`, { size: 16, color: '7F7F7F' })] })] }) },
     footers: { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ children: ['- ', PageNumber.CURRENT, ' -'], font: FONT, size: 18 })] })] }) },
   };
 }
@@ -132,7 +132,7 @@ front.push(para(DOC_TITLE, { size: 40, bold: true, align: AlignmentType.CENTER, 
 front.push(para('소프트웨어 요구사항 명세서', { size: 48, bold: true, align: AlignmentType.CENTER, after: 120 }));
 front.push(para('(Software Requirements Specification, SRS)', { size: 24, align: AlignmentType.CENTER, after: 1600 }));
 front.push(table(['항목', '내용'], [
-  ['문서 버전', '1.38'],
+  ['문서 버전', '1.39'],
   ['작성일', '2026-12-07'],
   ['상위 문서', '시스템 요구사항 명세서(SSRS) v1.1'],
   ['문서 목적', 'SSRS 요구사항의 소프트웨어 수준 구체화, 정량적 합격 기준 정의 및 시험평가 기준 수립'],
@@ -170,6 +170,7 @@ front.push(table(['버전', '일자', '변경 내용', '작성'], [
   ['1.35', '2026-12-13', '복습을 패키지 단위로 변경(사용자 결정): 하단 복습 탭·문장별 복습일 목록 제거(SYS-006), 암송률 80% 이상 패키지의 복습 일정(처음 30일 7일 간격, 그 뒤 30일, 설정 변경 가능)과 라이브러리 "마지막 학습 n일 전"·"복습 필요" 표시(STA-006, P-27, DEC-011), 패키지 복습 탭에 복습 일정·암송률 낮은 작은 묶음 평가·취약 문장 표시(STA-011, STA-005), 설정에 복습 그룹·음량·음소거(SYS-010)'],
   ['1.36', '2026-12-16', '사용자 요구 일괄 반영: 하단 탭을 라이브러리·단어장·하이라이트·성장·설정으로(SYS-006), 하이라이트 탭(VWR-014), 성장 탭(경험치·레벨·퀘스트·배지, STA-013), 책갈피·독해율·완독 횟수(VWR-013), 문장 번역 저장·내 번역(VWR-011), 번역본·전체 복사·번역율(VWR-015), 패키지 암송률 쓰기:말하기 1:2 가중(STA-010, STA-006, DEC-011), 읽은 시간을 학습 시간에 포함(STA-012, STA-007), 요약정리(PKG-016), 전체 본문 검색(PKG-017), 내 사전 여러 품사·뜻·단어장 안으로 이동(DIC-009), 구조 편집 새 문단 시작(TXT-016), 대기 남은 시간 표시(VCE-007), 자동 생성 단계 순서 변경(끊어 읽기 해석, 묶음마다 쓰기, 단계 수 4+8n, 작은 묶음 최대 12개, CNT-020, P-34), 단계 조건 17종(끊어 읽기 해석·먼저 보며 듣기, CNT-009), 단계 음성 안내(LRN-011), 뜻 서술형 채점(품사 일치+유사도 90%)·패키지 본문 단어 출제(CNT-016), 첫 실행 튜토리얼(USA-008), 기기 내 인식 구간 이음 규칙 보완(ITF-006 ⑥), 데이터 사전 SentenceTranslation·ReadingState·PackageSummary(DB v14), 설정 그룹 도움말(SYS-010)', '개발팀'],
   ['1.37', '2026-12-16', '사용자 요구 반영: 암송률을 말하기 기준으로(말하기 평가가 없으면 쓰기 × 80%, STA-006/010/011, DEC-011), 자동 생성 순서를 작은 묶음마다 문장 순환(듣기 → 끊어 읽기 해석 → 따라 말하기 → 쓰기 → 말하기를 한 문장씩) 뒤 작은 묶음 듣기·쓰기·말하기, 끝에 큰 묶음 듣기·쓰기·말하기로(단계 수 3 + 8n, CNT-020·P-34), 끊어 읽기를 절 단위(4~12단어)로(CNT-009), 튜토리얼을 화면별 코치 마크로(USA-008), 목차 책갈피 표시(VWR-013).'],
+  ['1.39', '2026-12-16', '실제 소설(구텐베르크 9권) 점검 반영: 줄표로 끝나는 줄 제외, Volume·Book·Act·Scene 패턴, 로마 숫자만 있는 장 줄, 마침표로 끝나는 장 제목 합치기, 이야기 모음의 제목 > Chapter, 편집 표시·짝 없는 괄호 제외, 기준 말뭉치 15종(TXT-007).'],
   ['1.38', '2026-12-16', '사용자 요구 반영: 제목·소제목 인식을 점수 방식으로(본문에 붙은 제목 줄 분리, 장 번호 줄 + 제목 줄 합치기, Chapter 없는 장, 대사·시·서명 제외, 기준 말뭉치 10종, TXT-007), 문장 순환의 따라 말하기 2회를 모두 원문 보며(CNT-020), 끊어 읽기 규칙 보강(술어 시작·쉼표 목록·붙은 낱말, CNT-009), 요약정리 원문을 뷰어와 같은 본문 + 단어 사전·문장 번역·넣기로(PKG-016).'],
   ['1.33', '2026-12-12', 'Android 백업·패키지 파일 저장·가져오기 보완(SEC-005): 내려받기 형식 application/octet-stream(Android가 .zip을 붙이던 문제), 확장자 꼬리 .zip·중복 번호 허용, Android 파일 선택 필터 제거', '개발팀'],
   ['1.32', '2026-12-12', '외부 발음 평가(Azure AI Speech)와 본인 키 번역(Azure AI Translator) 제거(DEC-002/005/012 개정, 사용자 결정: 무료 키 발급 부담). SSRS FR-113·IF-009/010은 기기 내 인식 기반 발음 점검(SPK-010, 원문 참고 인식 끔 = 엄격 판정)으로 대체 충족, 이전 버전 키·설정은 시작 시 삭제(ITF-009, SEC-001). 설정 그룹 API → 사전·번역(SYS-010), 통계 평균 발음 점수 → 연속 학습일·홈 오늘 목표(STA-007), 번역 공급자 순서 내장 → 키 없는 무료 → 직역(ITF-012/015), 파라미터 P-24·P-25·P-32 정리, 오류 코드 E-API-401 삭제', '개발팀'],

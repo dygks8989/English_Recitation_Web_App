@@ -86,8 +86,9 @@ function isHeadingLine(lines, j) {
   if (HEAD_TERMINAL.test(line) || /-$/.test(line) || !/[A-Za-z가-힣]/.test(line) || /^[a-z]/.test(line)) return false;
   if (!/^[A-Z0-9"“'‘(가-힣]/.test(next)) return false;
   if (j > 0 && !/[.!?]["'”’)\]]*$/.test(lines[j - 1])) return false;
-  if (PATTERN_LINE.test(line)) return true;
   const longest = Math.max(...lines.filter((_, k) => k !== j).map((l) => l.length));
+  // 장 표시 줄도 본문 줄만큼 길면 하드 줄바꿈 문단의 첫 줄이다("BOOK I. (FOLIO), CHAPTER I. ...--This whale, among the").
+  if (PATTERN_LINE.test(line)) return line.length <= 30 || line.length <= longest * 0.8;
   return longest >= 50 && line.length <= longest * 0.6;
 }
 

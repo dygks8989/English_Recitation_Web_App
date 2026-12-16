@@ -71,11 +71,37 @@ const CORPUS = [
     text: `PART ONE\n\nChapter 1\n\nA Quiet Town\n\n${P1}\n\nChapter 2\n\nStrangers\n\n${P2}\n\nPART TWO\n\nChapter 3\n\nThe Storm\n\n${P3}`,
     expect: [[1, 'PART ONE'], [2, 'Chapter 1 A Quiet Town'], [2, 'Chapter 2 Strangers'], [1, 'PART TWO'], [2, 'Chapter 3 The Storm']],
   },
+  // 아래는 실제 구텐베르크 소설 형식에서 찾은 사례(v0.30.1)
+  {
+    name: '실제 소설: 줄표로 끝나는 대사 도입 줄은 제목이 아님(Persuasion·Alice)',
+    text: `Chapter 1\n\n\n${wrap(P1)}\n\nHere Anne spoke--\n\n${wrap(P2)}\n\nAlice folded her hands, and began:--\n\n${wrap(P3)}`,
+    expect: [[1, 'Chapter 1']],
+  },
+  {
+    name: '실제 소설: VOLUME > CHAPTER(마침표 붙은 번호 줄 포함, Emma)',
+    text: `VOLUME I\n\nCHAPTER I.\n\n\n${wrap(P1)}\n\nCHAPTER II.\n\n\n${wrap(P2)}\n\nVOLUME II\n\nCHAPTER I.\n\n\n${wrap(P3)}`,
+    expect: [[1, 'VOLUME I'], [2, 'CHAPTER I'], [2, 'CHAPTER II'], [1, 'VOLUME II'], [2, 'CHAPTER I']],
+  },
+  {
+    name: '실제 소설: 로마 숫자만 있는 줄 + 대문자 제목, [Illustration] 제외(Buster Bear)',
+    text: `I\n\nBUSTER BEAR GOES FISHING\n\n\n${wrap(P1)}\n\n[Illustration]\n\n${wrap(P2)}\n\nII\n\nLITTLE JOE OTTER GETS EVEN\n\n\n${wrap(P3)}`,
+    expect: [[1, 'I BUSTER BEAR GOES FISHING'], [1, 'II LITTLE JOE OTTER GETS EVEN']],
+  },
+  {
+    name: '실제 소설: 마침표로 끝나는 장 제목과 여러 문장 Title Case 제목(Moby Dick)',
+    text: `ETYMOLOGY.\n\n${wrap(P1)}\n\nCHAPTER 1\n\nLoomings.\n\n${wrap(P2)}\n\nCHAPTER 43\n\nHark!\n\n${wrap(P3)}\n\nCHAPTER 50\n\nAhab's Boat and Crew.  Fedallah.\n\n${wrap(P1)}\n\nBOOK I. (FOLIO), CHAPTER I. (SPERM WHALE).--This whale, among the\nEnglish of old vaguely known as the Trumpa whale, and the Physeter\nwhale, is the present Cachalot of the French.`,
+    expect: [[2, 'ETYMOLOGY'], [1, 'CHAPTER 1 Loomings'], [1, 'CHAPTER 43 Hark!'], [1, "CHAPTER 50 Ahab's Boat and Crew. Fedallah"]],
+  },
+  {
+    name: '실제 모음집: 이야기 제목 > CHAPTER, 등장인물 목록·SCENE(Parent\'s Assistant)',
+    text: `SIMPLE SUSAN.\n\n\n\nCHAPTER I.\n\n${wrap(P1)}\n\nCHAPTER II.\n\n${wrap(P2)}\n\nTHE MIMIC.\n\nCHAPTER I.\n\n${wrap(P3)}\n\nRory O'Ryan     )\n\nSCENE I.\n\n${wrap(P1)}`,
+    expect: [[1, 'SIMPLE SUSAN'], [2, 'CHAPTER I'], [2, 'CHAPTER II'], [1, 'THE MIMIC'], [2, 'CHAPTER I'], [3, 'SCENE I']],
+  },
 ];
 
 const found = (text) => structureText(text).paragraphs.filter((p) => p.block_type === 'heading').map((p) => [p.level, [p.number, p.text].filter(Boolean).join(' ')]);
 
-test('TXT-007/008: 기준 말뭉치 10종 — 제목 F1 ≥ 0.90, 레벨 정확도 ≥ 90%', () => {
+test('TXT-007/008: 기준 말뭉치 15종 — 제목 F1 ≥ 0.90, 레벨 정확도 ≥ 90%', () => {
   let tp = 0, fp = 0, fn = 0, levelOk = 0;
   const misses = [];
   for (const doc of CORPUS) {

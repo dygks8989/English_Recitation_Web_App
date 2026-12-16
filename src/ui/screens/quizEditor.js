@@ -64,7 +64,7 @@ function segmented(label, options, current, onPick) {
 function openPanel({ title, sub, body, onClose, doneLabel, onDone }) {
   const prevFocus = document.activeElement;
   let untrack = () => {};
-  const close = () => { if (!scrim.isConnected) return; untrack(); scrim.remove(); document.removeEventListener('keydown', onKey); onClose?.(); /** @type {any} */ (prevFocus)?.focus?.(); };
+  const close = () => { if (!scrim.isConnected) return; untrack(); scrim.remove(); document.removeEventListener('keydown', onKey); onClose?.(); /** @type {any} */ (prevFocus)?.focus?.({ preventScroll: true }); };
   const onKey = (e) => { if (e.key === 'Escape') close(); };
   const panel = h('div', { class: 'panel', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'qp-t' },
     h('header', { class: 'appbar' },

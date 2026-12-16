@@ -37,7 +37,7 @@ export function saveFileDialog(file, opt) {
     let saved = false;
     const prevFocus = document.activeElement;
     let untrack = () => {};
-    const close = () => { if (!scrim.isConnected) return; untrack(); scrim.remove(); document.removeEventListener('keydown', onKey); prevFocus?.focus?.(); resolve(saved); };
+    const close = () => { if (!scrim.isConnected) return; untrack(); scrim.remove(); document.removeEventListener('keydown', onKey); prevFocus?.focus?.({ preventScroll: true }); resolve(saved); };
     const onKey = (e) => { if (e.key === 'Escape') close(); };
     const status = h('p', { class: 'small muted', role: 'status', style: 'margin: 0' });
     const dl = h('button', { class: 'btn primary', onClick: async () => {

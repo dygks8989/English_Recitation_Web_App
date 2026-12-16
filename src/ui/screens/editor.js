@@ -289,7 +289,7 @@ export async function renderEditor(main, contentId) {
       f.includes('preview') && h('div', { class: 'wide' }, check(t('cond.preview'), st.preview, (v) => { s.settings.preview = v; })));
 
     let untrack = () => {};
-    const close = () => { if (!scrim.isConnected) return; untrack(); scrim.remove(); document.removeEventListener('keydown', onKey); renderSteps(s.id); if (!list.contains(document.activeElement)) /** @type {any} */ (prevFocus)?.focus?.(); };
+    const close = () => { if (!scrim.isConnected) return; untrack(); scrim.remove(); document.removeEventListener('keydown', onKey); renderSteps(s.id); if (!list.contains(document.activeElement)) /** @type {any} */ (prevFocus)?.focus?.({ preventScroll: true }); };
     const onKey = (e) => { if (e.key === 'Escape') close(); };
     const panel = h('div', { class: 'panel', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'sp-t' },
       h('header', { class: 'appbar' },
