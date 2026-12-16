@@ -22,7 +22,7 @@ import { renderSettings } from './ui/screens/settings.js';
 import { renderAudioManager } from './ui/screens/audioManager.js';
 import { renderDataErase } from './ui/screens/dataErase.js';
 import { renderLicenses } from './ui/screens/licenses.js';
-import { renderReview, renderReviewStudy } from './ui/screens/review.js';
+import { renderReviewStudy } from './ui/screens/review.js';
 import { renderStats } from './ui/screens/stats.js';
 import { renderContentList } from './ui/screens/contentList.js';
 import { renderEvalRun, renderEvalDetail, renderPractice } from './ui/screens/pkgEval.js';
@@ -128,6 +128,7 @@ async function main() {
     { pattern: '/pkg/:id/learn/:tab', render: (p) => { shell.setTab(null); return renderLearnList(el, p.id, p.tab); } },
     { pattern: '/pkg/:id/eval/r/:evalId', render: (p) => { shell.setTab(null); return renderEvalDetail(el, p.id, p.evalId); } },
     { pattern: '/pkg/:id/eval/:kind/c/:evalId', render: (p) => { shell.setTab(null); return renderEvalRun(el, p.id, /** @type {any} */ (p.kind), p.evalId); } },
+    { pattern: '/pkg/:id/eval/:kind/g/:sid', render: (p) => { shell.setTab(null); return renderEvalRun(el, p.id, /** @type {any} */ (p.kind), undefined, `grp:${p.sid}`); } },
     { pattern: '/pkg/:id/eval/:kind', render: (p) => { shell.setTab(null); return renderEvalRun(el, p.id, /** @type {any} */ (p.kind)); } },
     { pattern: '/pkg/:id/practice', render: (p) => { shell.setTab(null); return renderPractice(el, p.id); } },
     { pattern: '/weak/:id', render: (p) => { shell.setTab(null); return renderWeakStudy(el, p.id); } },
@@ -144,7 +145,8 @@ async function main() {
     { pattern: '/words/dict', render: () => { shell.setTab('words'); return renderUserDict(el); } },
     { pattern: '/words/labels', render: () => { shell.setTab('words'); return renderLabels(el); } },
     { pattern: '/word/:id', render: (p) => { shell.setTab('words'); return renderWordDetail(el, p.id); } },
-    { pattern: '/review', render: () => { shell.setTab('review'); return renderReview(el); } },
+    // 0.27.0에서 없앤 복습 탭: 예전 주소·바로가기는 홈으로
+    { pattern: '/review', render: () => { location.replace('#/'); } },
     { pattern: '/review/study', render: () => { shell.setTab(null); return renderReviewStudy(el); } },
     { pattern: '/stats', render: () => { shell.setTab('stats'); return renderStats(el); } },
   ], {

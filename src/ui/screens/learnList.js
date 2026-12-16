@@ -1,7 +1,7 @@
 /**
  * 학습 모드 콘텐츠 선택(SRS-CNT-015): 완료 콘텐츠만 암송/퀴즈 탭으로 보여 준다.
  * 콘텐츠를 고르면 단계(또는 문항 구성) 목록과 "이어하기"(진행 기록이 있을 때)·"처음부터"를 표시한다(SRS-LRN-010).
- * 평가 탭(패키지 전체 쓰기·말하기 암송, 암송율·학습 시간·지난 평가)과 복습 탭(자주 틀리는 문장 연습)은 pkgEval.js.
+ * 평가 탭(패키지 전체 쓰기·말하기 암송, 암송율·학습 시간·지난 평가)과 복습 탭(복습 일정·복습할 묶음·자주 틀리는 문장)은 pkgEval.js.
  */
 import { h, replaceChildren } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
@@ -99,7 +99,7 @@ export async function renderLearnList(main, packageId, initialTab) {
       onClick: () => { tab = type; open = byType(type)[0]?.content.id ?? null; paint(); },
     }, type === 'eval' || type === 'review' ? t(`learn.tab.${type}`) : [t(`content.type.${type}`), ' ', byType(type).length])));
     if (tab === 'eval') { replaceChildren(body, evalTab({ packageId, ...extra })); return; }
-    if (tab === 'review') { replaceChildren(body, reviewTab({ packageId, data: extra.data, sentences: ctx.sentences })); return; }
+    if (tab === 'review') { replaceChildren(body, reviewTab({ packageId, data: extra.data, sentences: ctx.sentences, groups: extra.groups, mastery: extra.mastery })); return; }
     const list = byType(tab);
     replaceChildren(body, tab === 'recitation' ? packageStatsCard(packageSummaryStats(extra.data, packageId, extra.sentenceIds)) : null,
       ...(list.length ? list.map(card) : [h('div', { class: 'empty' },

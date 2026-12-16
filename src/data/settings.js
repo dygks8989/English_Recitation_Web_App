@@ -13,6 +13,7 @@ export const DEFAULTS = Object.freeze({
   'voice.voiceName': '',
   'voice.rate': 1.0,
   'voice.volume': 1.0,
+  'voice.unmuteVolume': 1.0, // 음소거를 끌 때 되돌릴 음량
   'voice.gapMs': 300,
   'voice.mp3Mode': 'each', // MP3 여러 문장: each(문장별 ZIP) | merge(하나로 합치기) (SRS-MP3-002/003)
   'voice.mp3GapMs': 500, // 범위 MP3 문장 사이 무음 0~3,000ms
@@ -40,6 +41,10 @@ export const DEFAULTS = Object.freeze({
   'learning.sttReference': true, // 기기 내 인식에서 원문 참고(애매한 소리를 원문 단어 쪽으로, SRS-ITF-006)
   'learning.recordingRetention': 'keep', // 녹음 보존 정책 keep|result|days(SRS-STA-004)
   'learning.recordingDays': 30, // n일 후 삭제의 n(7~365)
+  'learning.reviewRate': 80, // 암송 완료 기준 암송율 50~100%(복습 일정 시작, SRS-STA-006)
+  'learning.reviewEarlyDays': 7, // 암송 완료 후 처음 기간의 복습 간격(일)
+  'learning.reviewEarlyPeriod': 30, // 처음 간격을 쓰는 기간(완료일부터, 일)
+  'learning.reviewLateDays': 30, // 그 뒤의 복습 간격(일)
   'learning.dailyGoalMin': 10, // 하루 학습 목표(분). 홈 '오늘의 학습' 카드의 진행 막대
   'learning.wordRetry': 3, // 단어 학습 오답 말미 재출제 횟수 0~3(SRS-WQZ-010)
   'dictionary.online': true, // 온라인 사전 보강(영영 풀이·예문, SRS-ITF-012). 끄면 내장 사전만 쓴다.

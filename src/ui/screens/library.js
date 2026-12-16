@@ -8,8 +8,9 @@ import { getSetting, setSetting, storageStatus, listAllCategories, categoryMap, 
 import { listPackages, queryPackages, setPackageCategories, PACKAGE_SORTS, PACKAGE_SEARCH_DEBOUNCE } from '../../document/index.js';
 import { appBar } from '../components/shell.js';
 import { icon } from '../components/icons.js';
-import { reviewCounts, packageProgress, loadHistoryAndContents, packageSummaryStats, loadStreak } from '../../learning/index.js';
-import { fmtDuration } from './pkgEval.js';
+import { dueWordCount, packageProgress, loadHistoryAndContents, packageSummaryStats, loadStreak, packageReview } from '../../learning/index.js';
+import { fmtDuration, reviewSettings, reviewLine } from './pkgEval.js';
+import { presetDueWordStudy } from './wordStudy.js';
 import { openSheet, toast } from '../components/feedback.js';
 import { categoryChips, openCategoryDialog } from '../components/categoryUi.js';
 import { exportPackageFlow, deletePackageFlow, pickAndImport } from '../components/packageUi.js';
@@ -23,22 +24,16 @@ const fmtDate = (iso) => new Date(iso).toLocaleDateString('ko-KR', { month: 'lon
 /** @param {HTMLElement} main */
 export async function renderLibrary(main) {
   const hash = location.hash;
-  const [items, due, progress, storage, cats] = await Promise.all([listPackages(), reviewCounts().catch(() => null), packageProgress().catch(() => new Map()),
+  const [items, dueWords, progress, storage, cats] = await Promise.all([listPackages(), dueWordCount().catch(() => 0), packageProgress().catch(() => new Map()),
     storageStatus().catch(() => null), listAllCategories().catch(() => [])]);
   for (const it of items) it.progress = progress.get(it.pkg.id) ?? 0;
   pkgStats = null;
   // 읽는 동안 다른 화면으로 옮겼으면 그 화면을 덮어쓰지 않는다.
   if (location.hash !== hash) return;
-  // 오늘의 복습(SRS-STA-006): 복습할 문장·단어가 있으면 홈 맨 위에 보인다.
-  const reviewCard = due && (due.sentences || due.words || due.weak)
-    ? h('section', { class: 'page', 'aria-labelledby': 'rv-h', style: 'padding-bottom: 0' },
-      h('a', { class: 'card review-card', href: '#/review' },
-        h('div', { class: 'stack', style: 'gap: 4px' },
-          h('h2', { id: 'rv-h', class: 'section-title', style: 'margin: 0' }, t('home.reviewTitle')),
-          h('span', { class: 'nums' }, h('strong', null, t('home.reviewNums', { s: due.sentences, w: due.words })),
-            due.weak ? h('span', { class: 'chip weak' }, t('home.reviewWeak', { n: due.weak })) : null)),
-        h('span', { class: 'btn primary small-btn' }, t('home.reviewGo'))))
-    : null;
+  // 복습(SRS-STA-006): 복습할 때가 된 패키지(이력 전체를 읽으므로 목록 요약과 함께 채운다)와 복습할 단어가 있으면 홈 위쪽에 보인다.
+  reviewSlot = h('div', { 'aria-live': 'polite' });
+  reviewWords = dueWords;
+  paintReviewCard();
   // 백업 알림(SRS-REL-004 ③): 마지막 백업 후 설정한 주기가 지났으면 1탭 백업을 보인다(데이터가 있을 때만).
   const overdue = items.length ? backupReminderDays() : 0;
   const backupCard = overdue
@@ -86,7 +81,7 @@ export async function renderLibrary(main) {
     storageCard,
     todayCard,
     backupCard,
-    reviewCard,
+    reviewSlot,
     list,
     // 앱 버전(SRS-MNT-006): 배포 반영 여부를 첫 화면에서 확인
     h('p', { class: 'small muted app-version', style: 'text-align: center; margin: 16px 0 8px' }, t('app.version', { version: APP_VERSION })),
@@ -126,6 +121,24 @@ function todayLearning(items) {
     streakSub.textContent = pct >= 100 ? t('home.goalDone') : st.studiedToday ? t('home.goalLeft', { n: Math.max(1, goal - min) }) : st.days ? t('home.keepStreak', { n: st.days + 1 }) : t('home.firstDay');
   }).catch(() => { streakEl.textContent = t('home.streakDays', { n: 0 }); });
   return card;
+}
+
+/** 홈 복습 카드 자리와 복습할 단어 수(목록 요약을 읽은 뒤 다시 그린다). */
+let reviewSlot = h('div');
+let reviewWords = 0;
+
+/** 홈 복습 카드: 복습할 패키지(최대 3개 이름) + 복습할 단어. 없으면 비운다. */
+function paintReviewCard() {
+  const due = pkgStats ? [...pkgStats.values()].filter((x) => x.review?.due).sort((a, b) => b.review.overdue - a.review.overdue) : [];
+  if (!due.length && !reviewWords) { replaceChildren(reviewSlot); return; }
+  replaceChildren(reviewSlot, h('section', { class: 'page', 'aria-labelledby': 'rv-h', style: 'padding-bottom: 0' },
+    h('div', { class: 'card review-card' },
+      h('div', { class: 'stack', style: 'gap: 6px; flex: 1; min-width: 0' },
+        h('h2', { id: 'rv-h', class: 'section-title', style: 'margin: 0' }, t('home.reviewTitle')),
+        due.length ? h('span', { class: 'small' }, t('home.reviewPkgs', { n: due.length })) : null,
+        due.length ? h('div', { class: 'chip-row' }, due.slice(0, 3).map((x) => h('a', { class: 'chip weak', href: `#/pkg/${x.pkgId}/learn/review` }, x.name))) : null,
+        reviewWords ? h('a', { class: 'small', href: '#/words/study', onClick: () => presetDueWordStudy() }, t('home.reviewWords', { n: reviewWords })) : null),
+      due.length ? h('a', { class: 'btn primary small-btn', href: `#/pkg/${due[0].pkgId}/learn/review` }, t('home.reviewGo')) : null)));
 }
 
 /** 가져오기 후 목록을 새로 그린다. */
@@ -193,12 +206,30 @@ function packageList(main, items, catMap) {
     return el;
   };
   const statLine = (id) => h('span', { dataset: { statFor: id } }, statText(id));
+  // 복습(SRS-STA-006): 마지막 학습 n일 전 + 복습할 때가 되면 "복습 필요"(복습 탭으로). 목록 보기는 배지만.
+  const paintReview = (el, id) => {
+    const rv = pkgStats?.get(id)?.review;
+    const compact = view() === 'list';
+    replaceChildren(el, !rv ? null
+      : [compact ? null : h('span', { class: 'small muted' }, reviewLine(rv)),
+        rv.due ? h('a', { class: 'chip weak review-due', href: `#/pkg/${id}/learn/review` }, t('review.due')) : null]);
+    return el;
+  };
+  const reviewBadge = (id) => paintReview(h('span', { class: 'pkg-review', dataset: { reviewFor: id } }), id);
   const rateBars = (id) => paintRates(h('div', { class: 'pkg-rates', dataset: { ratesFor: id } }), id);
   if (!pkgStats) {
     loadHistoryAndContents().then((hist) => {
-      pkgStats = new Map(items.map((it) => [it.pkg.id, packageSummaryStats(hist, it.pkg.id, it.doc.sentence_count || 0)]));
+      const opt = reviewSettings();
+      const byPkg = new Map();
+      for (const c of hist.contents) { if (!byPkg.has(c.package_id)) byPkg.set(c.package_id, new Set()); byPkg.get(c.package_id).add(c.id); }
+      pkgStats = new Map(items.map((it) => [it.pkg.id, {
+        ...packageSummaryStats(hist, it.pkg.id, it.doc.sentence_count || 0), pkgId: it.pkg.id, name: it.pkg.name,
+        review: packageReview(hist.history, it.pkg.id, byPkg.get(it.pkg.id) || new Set(), it.doc.sentence_count || 0, opt),
+      }]));
       for (const el of main.querySelectorAll('[data-stat-for]')) el.textContent = statText(el.dataset.statFor);
       for (const el of main.querySelectorAll('[data-rates-for]')) paintRates(el, el.dataset.ratesFor);
+      for (const el of main.querySelectorAll('[data-review-for]')) paintReview(el, el.dataset.reviewFor);
+      paintReviewCard();
     }).catch(() => {});
   }
   const card = ({ pkg, doc, progress }) => {
@@ -210,6 +241,7 @@ function packageList(main, items, catMap) {
           progress ? ` · ${t('pkg.progress', { pct: progress })}` : '', statLine(pkg.id)),
         rateBars(pkg.id),
         list ? null : categoryChips(pkg.categories, catMap, 3)),
+      reviewBadge(pkg.id),
       list ? null : h('button', { class: 'btn primary small-btn', onClick: () => openRecitationEntry({ pkg, title: doc.title }) }, icon('play', 18), t('library.study')),
       h('button', { class: 'icon-btn', 'aria-label': t('pkg.menu', { name: pkg.name }), onClick: () => openSheet({
         title: pkg.name,

@@ -33,7 +33,7 @@ export {
   judgeWeak, applySentenceScore, applyWordResult, sessionScores, sessionWordResults, masteryState, replayMastery,
 } from './mastery.js';
 export { deleteHistory, selectHistory, historyOverview, listRecordings, deleteRecordings, inPeriod, REVIEW_KEY } from './erase.js';
-export { recordWordResults, getMastery, loadReview, reviewCounts, loadStatSummary, loadResults, rebuildDaily, loadStreak } from './review.js';
+export { recordWordResults, getMastery, dueWordCount, loadStatSummary, loadResults, rebuildDaily, loadStreak } from './review.js';
 export {
   STAT_METHODS, STAT_UNITS, STAT_PRESETS, bucketKey, presetRange, dayRange, filterStatData, aggregateStats, dailyRows, mergeDaily, aggregateDaily, completionRate, resultRows, toCsv, studyStreak,
 } from './stats.js';
@@ -42,4 +42,5 @@ export {
   discardImport, remapIds, idMap, packageFileName,
 } from './package.js';
 export { weakSpots, attemptErrorWords, loadWeakSpots, PRON_WEAK_SCORE } from './weakSpots.js';
-export { EVAL_METHOD, evalSessions, packageRates, packageSeconds, wrongSentences, evalScopes, EVAL_UNITS, evalGroups, loadPackageData, loadHistoryAndContents, packageSummaryStats, loadWrongByPackage } from './packageStats.js';
+export { REVIEW_DEFAULTS, REVIEW_RANGES, reviewOptions, daysBetween, packageReview, smallGroupScopes, groupRates } from './packageReview.js';
+export { EVAL_METHOD, evalSessions, packageRates, packageSeconds, wrongSentences, evalScopes, EVAL_UNITS, evalGroups, loadPackageData, loadHistoryAndContents, packageSummaryStats } from './packageStats.js';

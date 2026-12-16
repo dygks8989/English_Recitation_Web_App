@@ -1696,29 +1696,21 @@ try {
   if (!mst.m.length || !mst.m.every((r) => r.next_review_at && r.recent_scores_json.length && r.mastery >= 0 && r.mastery <= 5)) fail('STA-003: 문장 숙련도 미반영 ' + JSON.stringify(mst.m));
   if (!mst.w.filter((r) => r.round === 0).every((r) => typeof r.mastery_before === 'number')) fail('STA-006: 단어 결과 mastery_before 없음');
   if (!mst.v.some((v) => v.mastery > 0) || !mst.v.every((v) => v.next_review_at)) fail('STA-006: 단어 숙련도·복습일 미반영 ' + JSON.stringify(mst.v.map((v) => [v.lemma, v.mastery, v.next_review_at])));
-  // 쓰기 복습 2회: 매번 첫 시도는 틀리고(일치율 < 80) 다시 써서 통과 → 2회 연속 80 미만 = 취약(STA-005)
-  // 시간 경과 모의: 모든 문장의 복습일을 어제로 당긴다(기한 경과 항목도 오늘의 복습에 포함, STA-006 ②).
-  const ageReviews = () => idb((db) => new Promise((res) => {
-    const tx = db.transaction('sentence_mastery', 'readwrite');
-    const y = new Date(Date.now() - 86400000).toISOString();
-    tx.objectStore('sentence_mastery').getAll().onsuccess = (e) => { for (const r of e.target.result) tx.objectStore('sentence_mastery').put({ ...r, next_review_at: y }); };
-    tx.oncomplete = () => res(true);
+  // 문장 재학습(#/review/study, 취약 부분 재학습이 쓰는 화면) 2회: 매번 첫 시도는 틀리고(일치율 < 80) 다시 써서 통과
+  // → 2회 연속 80 미만 = 취약(STA-005). 0.27.0부터 하단 복습 탭·문장별 복습일 목록은 없다(패키지 복습은 아래 패키지 복습 탭).
+  const reviewList = await idb((db) => new Promise((res) => {
+    const ids = mst.m.map((r) => r.sentence_id);
+    db.transaction('sentences').objectStore('sentences').getAll().onsuccess = (e) => {
+      const by = new Map(e.target.result.map((x) => [x.id, x]));
+      res(ids.map((id) => by.get(id)).filter((x) => x && !x.deleted_at && !x.merged_into).slice(0, 20).map((x) => ({ id: x.id, text: x.text })));
+    };
   }));
-  let homeChecked = false;
+  const startStudy = (list) => page.evaluate((l) => import('/src/ui/screens/review.js').then((m) => m.startSentenceStudy(l, 'write', 'weak', '#/')), list);
   const reviewOnce = async () => {
-    await ageReviews();
-    if (!homeChecked) {
-      homeChecked = true;
-      await page.goto(base + '#/');
-      await page.locator('.review-card').getByText(`문장 ${mst.m.length}`, { exact: false }).waitFor(); // 홈 화면 오늘의 복습
-      await page.locator('.review-card').click();
-    } else await page.goto(base + '#/review');
-    await page.locator('#rv-due').locator('xpath=../..').locator('.review-sentence').first().waitFor();
-    const texts = (await page.locator('#rv-due').locator('xpath=../..').locator('.review-sentence').allTextContents()).slice(0, 20);
-    if (texts.length !== mst.m.length) fail(`STA-006: 오늘의 복습 ${texts.length} ≠ ${mst.m.length}`);
-    if (!(await page.getByText('1일 지남').first().isVisible())) fail('STA-006: 기한 경과 표시 없음');
-    await page.getByRole('radio', { name: '쓰기' }).click();
-    await page.getByRole('button', { name: /^복습 시작/ }).click();
+    await page.goto(base + '#/');
+    await page.locator('.app-version').waitFor();
+    await startStudy(reviewList);
+    const texts = reviewList.map((x) => x.text);
     for (let i = 0; i < texts.length; i++) {
       await page.getByText(`문장 ${i + 1} / ${texts.length}`).waitFor();
       await page.locator('#eval-write').fill('nothing at all');
@@ -1736,25 +1728,23 @@ try {
   const reviewed = await reviewOnce();
   await page.screenshot({ path: `${OUT}/48-review-done.png`, fullPage: true });
   await reviewOnce();
-  await page.goto(base + '#/review');
-  await page.getByRole('heading', { name: /^자주 틀리는 문장/ }).waitFor();
-  const weakCount = await page.locator('#rv-weak').locator('xpath=../..').locator('.review-item').count();
+  const weakIds = await idb((db) => new Promise((res) => { db.transaction('sentence_mastery').objectStore('sentence_mastery').getAll().onsuccess = (e) => res(e.target.result.filter((r) => r.is_weak).map((r) => r.sentence_id)); }));
+  const weakCount = weakIds.length;
   if (weakCount < reviewed.length) fail(`STA-005: 취약 문장 분류 ${weakCount} < ${reviewed.length}`);
-  await page.screenshot({ path: `${OUT}/49-review.png`, fullPage: true });
   const rv = await idb((db) => new Promise((res) => { db.transaction('learning_history').objectStore('learning_history').getAll().onsuccess = (e) => res(e.target.result.filter((r) => r.result_json.review)); }));
   if (rv.length !== reviewed.length * 2 || !rv.every((r) => r.content_id === null && r.method === 'write_recite' && r.score === 100)) fail('STA-001: 복습 이력 ' + JSON.stringify(rv.map((r) => [r.method, r.score])));
   // 바로 학습(취약 문장 1개): 첫 시도 정답 → 숙련도 +1
-  const weakBox = page.locator('#rv-weak').locator('xpath=../..');
-  // 같은 항목에서 문장과 버튼을 함께 고른다(목록 순서가 바뀌어도 어긋나지 않게).
-  const weakItem = weakBox.locator('.review-item', { has: page.getByRole('button', { name: '바로 학습' }) }).first();
-  const target = await weakItem.locator('.review-sentence').first().textContent();
-  await weakItem.getByRole('button', { name: '바로 학습' }).click();
+  const weakOne = reviewList.find((x) => weakIds.includes(x.id));
+  await page.goto(base + '#/');
+  await page.locator('.app-version').waitFor();
+  await startStudy([weakOne]);
   await page.getByText('문장 1 / 1').waitFor();
-  await page.locator('#eval-write').fill(target);
+  await page.locator('#eval-write').fill(weakOne.text);
   await page.getByRole('button', { name: '제출' }).click();
   await page.getByRole('button', { name: '단계 완료 ›', exact: true }).click();
   const change = (await page.getByText(/숙련도 \d → \d · 일치율 100%/).textContent()).match(/(\d) → (\d)/);
   if (Number(change[2]) !== Number(change[1]) + 1) fail('STA-003: 바로 학습 숙련도 변화 ' + change[0]);
+  await page.screenshot({ path: `${OUT}/49-restudy-done.png`, fullPage: true });
 
   // 통계(STA-007/008)
   await page.goto(base + '#/stats');
@@ -2378,11 +2368,61 @@ try {
     await page.locator('.eval-hist li').first().waitFor();
     if (await page.getByRole('heading', { name: '하던 평가가 있어요' }).count()) fail('평가 이어 하기: 끝난 평가가 미완료로 남음');
   }
-  // 복습 탭: 자주 틀리는 문장(위 평가에서 미달) → 보기 → 듣기 → 말하기 → 쓰기
+  // 복습 일정(SRS-STA-006): 방금 모든 문장 100% → 암송 완료, 오늘 학습했으니 다음 복습은 7일 뒤
   await page.goto(base + `#/pkg/${pkgId}/learn/review`);
-  await page.locator('.review-item').first().waitFor();
-  const nWrong = await page.locator('.review-item').count();
-  for (let i = 1; i < nWrong; i++) await page.locator('.review-item').nth(i).locator('input[type=checkbox]').uncheck();
+  await page.locator('.review-plan .chip', { hasText: '암송 완료' }).waitFor();
+  await page.locator('.review-plan').getByText(/오늘 학습함 · 다음 복습/).waitFor();
+  // 시간 경과 모의: 이 패키지 이력을 8일 전으로 당긴다 → 라이브러리 "복습 필요"·홈 복습 카드 → 복습 탭(끝나면 되돌린다)
+  const shiftPkgHistory = (days) => idb((db) => new Promise((res) => {
+    const tx = db.transaction(['learning_history', 'contents'], 'readwrite');
+    tx.objectStore('contents').getAll().onsuccess = (e) => {
+      const cids = new Set(e.target.result.filter((c) => c.package_id === pkgId).map((c) => c.id));
+      tx.objectStore('learning_history').getAll().onsuccess = (e2) => {
+        const mv = (iso) => (iso ? new Date(new Date(iso).getTime() + days * 86400000).toISOString() : iso);
+        for (const r of e2.target.result) if (r.package_id === pkgId || cids.has(r.content_id)) tx.objectStore('learning_history').put({ ...r, started_at: mv(r.started_at), ended_at: mv(r.ended_at) });
+      };
+    };
+    tx.oncomplete = () => res(true);
+  }));
+  await shiftPkgHistory(-8);
+  await page.goto(base + '#/');
+  await page.reload();
+  await page.locator('.review-card').getByText('복습할 패키지 1개').waitFor();
+  const dueBadge = page.locator(`[data-review-for="${pkgId}"] .review-due`);
+  if (await page.locator(`[data-review-for="${pkgId}"]`).count()) {
+    await dueBadge.waitFor();
+    await page.locator(`[data-review-for="${pkgId}"]`).getByText('마지막 학습 8일 전').waitFor();
+    await page.locator(`[data-review-for="${pkgId}"]`).locator('xpath=ancestor::article').screenshot({ path: `${OUT}/79a-library-review.png` });
+  }
+  await page.screenshot({ path: `${OUT}/79b-home-review.png`, fullPage: true });
+  await page.locator('.review-card').getByRole('link', { name: '복습하기' }).click();
+  await page.locator('.review-plan .chip', { hasText: '복습 필요' }).waitFor();
+  await page.locator('.review-plan').getByText('마지막 학습 8일 전 · 복습할 때예요').waitFor();
+  await shiftPkgHistory(8);
+  // 묶음 복습(SRS-STA-011): 모든 묶음 → 첫 묶음 쓰기 평가(일부만 써서 낮은 점수) → 복습할 묶음에 나온다
+  await page.goto(base + `#/pkg/${pkgId}/learn/review`);
+  await page.locator('.all-groups summary').click();
+  const g1 = page.locator('.all-groups .group-item').first();
+  const g1Ids = await page.evaluate(async (id) => {
+    const L = await import('/src/learning/index.js'); const D = await import('/src/document/index.js');
+    const ctx = await D.loadPackageText(id); const doc = await D.loadDocument(ctx.doc.id);
+    return L.smallGroupScopes(doc.items, D.structure.chapterLabel)[0].sentenceIds;
+  }, pkgId);
+  await g1.getByRole('link', { name: /쓰기 평가$/ }).click();
+  await page.locator('.study-head h1').getByText(/#1/).waitFor();
+  await page.locator('#eval-write').fill(pkgSents.find((x) => x.id === g1Ids[0]).text.split(' ').slice(0, 2).join(' '));
+  await page.getByRole('button', { name: '제출' }).click();
+  await page.getByRole('button', { name: '단계 완료 ›', exact: true }).click();
+  await page.getByText(/평가 완료 · 이번 점수 \d+%/).waitFor();
+  const gRecs = await idb((db) => new Promise((res) => { db.transaction('learning_history').objectStore('learning_history').getAll().onsuccess = (e) => res(e.target.result.filter((r) => r.result_json?.eval_scope_id === `grp:${g1Ids[0]}`)); }));
+  if (gRecs.length !== 1 || JSON.stringify(gRecs[0].target_ids) !== JSON.stringify(g1Ids) || gRecs[0].score >= 80) fail('STA-011: 묶음 평가 이력 ' + JSON.stringify(gRecs.map((r) => [r.target_ids.length, r.score])));
+  await page.getByRole('link', { name: '복습 탭으로' }).click();
+  await page.locator('#rg-h').getByText(/복습할 묶음 [1-9]/).waitFor();
+  await page.screenshot({ path: `${OUT}/79c-pkg-review.png`, fullPage: true });
+  // 자주 틀리는 문장(위 평가에서 미달) → 보기 → 듣기 → 말하기 → 쓰기
+  await page.locator('.wrong-item').first().waitFor();
+  const nWrong = await page.locator('.wrong-item').count();
+  for (let i = 1; i < nWrong; i++) await page.locator('.wrong-item').nth(i).locator('input[type=checkbox]').uncheck();
   await page.getByRole('button', { name: '1문장 연습 시작' }).click();
   await page.locator('.practice-stages li.now', { hasText: '보기' }).waitFor();
   await page.screenshot({ path: `${OUT}/79-pkg-practice.png` });
@@ -2392,8 +2432,9 @@ try {
   await page.getByRole('button', { name: '다음 단계로' }).click();
   await page.locator('.practice-stages li.now', { hasText: '말하기' }).waitFor();
   await page.getByRole('button', { name: '말하기 대신 쓰기' }).or(page.getByRole('button', { name: /녹음/ })).first().waitFor();
+  // 없앤 복습 탭 주소는 홈으로
   await page.goto(base + '#/review');
-  await page.locator('#rv-pkg').locator('xpath=..').getByRole('link').first().waitFor();
+  await page.getByRole('heading', { name: '라이브러리' }).waitFor();
   await page.goto(base + '#/');
 
   // ---------- 암송 콘텐츠 자동 생성(SRS-CNT-020)·해석·숨김 회차·자동 듣기·넘어가기(CNT-009)·묶음 녹음 시간(SPK-002) ----------
@@ -2597,7 +2638,7 @@ try {
     [`#/doc/${firstDoc.doc.id}`, 'viewer', () => page.locator('.reader .s').first().waitFor()],
     [`#/pkg/${firstDoc.pkg.id}/learn/recitation`, 'learn', () => page.locator('#main .learn-card, #main .empty').first().waitFor()],
     [`#/pkg/${firstDoc.pkg.id}/edit`, 'contents', () => page.locator('#main .card, #main .page').first().waitFor()],
-    ['#/review', 'review', () => page.getByRole('heading', { name: '복습' }).first().waitFor()],
+    [`#/pkg/${firstDoc.pkg.id}/learn/review`, 'review', () => page.locator('#rp-h').waitFor()],
     ['#/stats', 'stats', () => page.locator('.card').first().waitFor()],
     ['#/words', 'words', () => page.locator('.vocab-list').waitFor()],
     ['#/words/dict', 'userDict', () => page.locator('.udict-list').waitFor()],

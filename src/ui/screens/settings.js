@@ -75,12 +75,25 @@ export async function renderSettings(main, focus, again = false) {
   const gap = Number(getSetting('voice.gapMs'));
   const rateOut = h('output', { for: 'set-rate' }, `${rate.toFixed(1)}×`);
   const gapOut = h('output', { for: 'set-gap' }, `${gap}ms`);
+  const vol = Math.round(Number(getSetting('voice.volume') ?? 1) * 100);
+  const volOut = h('output', { for: 'set-volume' }, `${vol}%`);
   const voice = group('settings.voice', 'voice', rerender,
     await voicePicker(rerender),
     h('div', { class: 'field' }, h('label', { for: 'set-rate', class: 'row' }, t('settings.rate'), h('span', { class: 'spacer' }), rateOut),
       h('input', { id: 'set-rate', type: 'range', min: 0.5, max: 2, step: 0.1, value: rate, style: 'accent-color: var(--accent)',
         onInput: (e) => { rateOut.textContent = `${Number(e.target.value).toFixed(1)}×`; },
         onChange: (e) => setSetting('voice.rate', Number(e.target.value)) })),
+    h('div', { class: 'field' }, h('label', { for: 'set-volume', class: 'row' }, t('settings.volume'), h('span', { class: 'spacer' }), volOut),
+      h('input', { id: 'set-volume', type: 'range', min: 0, max: 100, step: 5, value: vol, style: 'accent-color: var(--accent)',
+        onInput: (e) => { volOut.textContent = `${e.target.value}%`; },
+        onChange: (e) => setSetting('voice.volume', Number(e.target.value) / 100) }),
+      h('span', { class: 'small muted' }, t('settings.volumeHint'))),
+    // 음소거(SRS-AUD-008 ②): 켜면 지금 음량을 기억하고 0%로, 끄면 기억한 음량으로 되돌린다.
+    h('label', { class: 'toggle' }, t('settings.mute'),
+      h('input', { type: 'checkbox', checked: vol === 0, onChange: async (e) => {
+        if (e.target.checked) { await setSetting('voice.unmuteVolume', vol / 100 || 1); await set('voice.volume', 0); }
+        else await set('voice.volume', Number(getSetting('voice.unmuteVolume')) || 1);
+      } })),
     h('div', { class: 'field' }, h('label', { for: 'set-gap', class: 'row' }, t('settings.gap'), h('span', { class: 'spacer' }), gapOut),
       h('input', { id: 'set-gap', type: 'range', min: 0, max: 3000, step: 100, value: gap, style: 'accent-color: var(--accent)',
         onInput: (e) => { gapOut.textContent = `${e.target.value}ms`; },
@@ -96,6 +109,14 @@ export async function renderSettings(main, focus, again = false) {
   const toggle = (key, labelKey, hint) => h('label', { class: 'toggle' },
     h('span', null, t(labelKey), hint ? h('span', { class: 'block small muted' }, hint) : null),
     h('input', { type: 'checkbox', checked: getSetting(key), onChange: (e) => setSetting(key, e.target.checked) }));
+  /** 숫자 고르기(설정값이 목록에 없으면 그 값도 넣어 보인다). */
+  const numSelect = (id, labelKey, key, values, label) => {
+    const cur = Number(getSetting(key));
+    const vs = values.includes(cur) ? values : [...values, cur].sort((a, b) => a - b);
+    return h('div', { class: 'field' }, h('label', { for: id }, t(labelKey)),
+      h('select', { id, class: 'select', onChange: (e) => setSetting(key, Number(e.target.value)) },
+        vs.map((n) => h('option', { value: n, selected: n === cur }, label(n)))));
+  };
   const maxRec = Number(getSetting('learning.maxRecordSec'));
   const maxOut = h('output', { for: 'set-maxrec' }, t('settings.seconds', { n: maxRec }));
   const sttList = listSTTProviders();
@@ -106,6 +127,12 @@ export async function renderSettings(main, focus, again = false) {
         [5, 10, 15, 20, 30, 45, 60].map((n) => h('option', { value: n, selected: n === Number(getSetting('learning.dailyGoalMin')) }, t('settings.minutesN', { n })))),
       h('span', { class: 'small muted' }, t('settings.dailyGoalHint'))),
     toggle('learning.autoNextStep', 'settings.autoNextStep'),
+    h('h3', { class: 'settings-sub' }, t('settings.review')),
+    h('span', { class: 'small muted' }, t('settings.reviewHint')),
+    numSelect('set-rv-rate', 'settings.reviewRate', 'learning.reviewRate', [60, 70, 75, 80, 85, 90, 95, 100], (n) => `${n}%`),
+    numSelect('set-rv-early', 'settings.reviewEarlyDays', 'learning.reviewEarlyDays', [1, 2, 3, 5, 7, 10, 14], (n) => t('settings.daysN', { n })),
+    numSelect('set-rv-period', 'settings.reviewEarlyPeriod', 'learning.reviewEarlyPeriod', [0, 14, 30, 60, 90], (n) => (n ? t('settings.daysN', { n }) : t('settings.reviewNoEarly'))),
+    numSelect('set-rv-late', 'settings.reviewLateDays', 'learning.reviewLateDays', [7, 14, 30, 60, 90], (n) => t('settings.daysN', { n })),
     h('h3', { class: 'settings-sub' }, t('settings.writing')),
     toggle('learning.strictWriting', 'settings.strictWriting', t('settings.strictWritingHint')),
     toggle('learning.allowPaste', 'settings.allowPaste'),

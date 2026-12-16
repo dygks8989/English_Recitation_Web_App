@@ -147,7 +147,7 @@ export async function renderWeakStudy(main, contentId) {
   replaceChildren(main, appBar({ title: t('weak.title'), sub: content.name, back }),
     h('div', { class: 'page' },
       h('p', { class: 'small muted', style: 'margin: 0' }, t('weak.hint')),
-      items.length ? h('button', { class: 'btn primary', onClick: () => startSentenceStudy(sentences, 'speak', 'weak') }, t('weak.restudy', { n: sentences.length })) : null,
+      items.length ? h('button', { class: 'btn primary', onClick: () => startSentenceStudy(sentences, 'speak', 'weak', location.hash) }, t('weak.restudy', { n: sentences.length })) : null,
       drillBox,
       list));
   paintDrill();

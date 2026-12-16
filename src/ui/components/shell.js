@@ -8,7 +8,6 @@ import { icon } from './icons.js';
 export const TABS = [
   { id: 'library', href: '#/', label: 'nav.library' },
   { id: 'words', href: '#/words', label: 'nav.words' },
-  { id: 'review', href: '#/review', label: 'nav.review' },
   { id: 'stats', href: '#/stats', label: 'nav.stats' },
   { id: 'settings', href: '#/settings', label: 'nav.settings' },
 ];

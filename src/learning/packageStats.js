@@ -197,19 +197,3 @@ export function evalGroups(items, scopeIds, unit) {
     : plan.flatMap((b) => b.groups.map((g) => g.sentenceIds));
   return groups.map((g) => g.filter((id) => inScope.has(id))).filter((g) => g.length);
 }
-
-/**
- * 패키지마다 자주 틀리는 문장 수(복습 탭의 "패키지별 복습" 목록).
- * @returns {Promise<{ pkg: any, count: number }[]>} 틀린 문장이 있는 패키지, 많은 순
- */
-export async function loadWrongByPackage() {
-  const [w, sp, sentences, packages] = await Promise.all([getAll(STORES.writingAttempts), getAll(STORES.speechAttempts), getAll(STORES.sentences), getAll(STORES.packages)]);
-  const data = { attempts: [...w.map((a) => ({ ...a, kind: 'write' })), ...sp.map((a) => ({ ...a, kind: 'speak' }))] };
-  const out = [];
-  for (const pkg of packages) {
-    const ids = new Set(sentences.filter((s) => s.document_id === pkg.document_id && !s.deleted_at && !s.merged_into).map((s) => s.id));
-    const count = wrongSentences(data.attempts, ids).length;
-    if (count) out.push({ pkg, count });
-  }
-  return out.sort((a, b) => b.count - a.count || String(a.pkg.name).localeCompare(String(b.pkg.name)));
-}

@@ -1,5 +1,5 @@
 /**
- * 숙련도 저장·복습 목록·통계 조회(SRS-STA-003/005/006/007/008, SRS-CNT-019 ④).
+ * 숙련도 저장·복습할 단어 수·통계 조회(SRS-STA-003/005/006/007/008, SRS-CNT-019 ④).
  * 규칙은 mastery.js·stats.js 순수 함수, 이 파일은 IndexedDB 읽기·쓰기만 맡는다.
  */
 import { transaction, promisify, STORES } from '../data/index.js';
@@ -91,44 +91,13 @@ export async function getMastery(ids) {
 }
 
 /**
- * 복습 화면 데이터(SRS-STA-005/006): 오늘의 복습 문장(기한 경과 포함)·취약 문장·복습할 단어.
- * 삭제·병합된 문장은 뺀다. 문장은 문서 → 문서 안 순서로 정렬한다.
+ * 복습할 단어 수(단어 숙련도별 복습일이 오늘까지인 단어, SRS-STA-006). 홈 복습 카드에 보인다.
  * @param {Date} [nowDate]
+ * @returns {Promise<number>}
  */
-export async function loadReview(nowDate = new Date()) {
-  const nowIso = nowDate.toISOString();
-  return transaction([STORES.sentenceMastery, STORES.sentences, STORES.documents, STORES.vocabulary], 'readonly', async (tx) => {
-    const ms = tx.objectStore(STORES.sentenceMastery);
-    const due = await promisify(ms.index('next_review_at').getAll(IDBKeyRange.upperBound(nowIso)));
-    const weak = await promisify(ms.index('is_weak').getAll(1));
-    const ss = tx.objectStore(STORES.sentences);
-    const ds = tx.objectStore(STORES.documents);
-    const docs = new Map();
-    const join = async (list) => {
-      const out = [];
-      for (const m of list) {
-        const s = await promisify(ss.get(m.sentence_id));
-        if (!s || s.deleted_at || s.merged_into) continue;
-        if (!docs.has(s.document_id)) docs.set(s.document_id, await promisify(ds.get(s.document_id)));
-        const d = docs.get(s.document_id);
-        if (!d) continue;
-        out.push({ mastery: m, sentence: s, document: { id: d.id, title: d.title } });
-      }
-      return out.sort((a, b) => a.document.title.localeCompare(b.document.title) || a.document.id.localeCompare(b.document.id) || (a.sentence.order_no ?? 0) - (b.sentence.order_no ?? 0));
-    };
-    const words = await promisify(tx.objectStore(STORES.vocabulary).index('next_review_at').getAll(IDBKeyRange.upperBound(nowIso)));
-    return { due: await join(due), weak: await join(weak), words: words.sort((a, b) => a.next_review_at.localeCompare(b.next_review_at)) };
-  });
-}
-
-/**
- * "오늘의 복습" 개수(홈 화면 카드).
- * @param {Date} [nowDate]
- * @returns {Promise<{ sentences: number, words: number, weak: number }>}
- */
-export async function reviewCounts(nowDate = new Date()) {
-  const r = await loadReview(nowDate);
-  return { sentences: r.due.length, words: r.words.length, weak: r.weak.length };
+export async function dueWordCount(nowDate = new Date()) {
+  return transaction([STORES.vocabulary], 'readonly', (tx) =>
+    promisify(tx.objectStore(STORES.vocabulary).index('next_review_at').count(IDBKeyRange.upperBound(nowDate.toISOString()))));
 }
 
 const S = STORES;
