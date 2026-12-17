@@ -340,6 +340,8 @@ try {
   if (await page.evaluate(() => import('/src/data/index.js').then((m) => m.getSetting('learning.autoNextStep')))) fail('LRN-007: 자동 진행 기본값이 켜짐');
   await page.evaluate(() => import('/src/data/index.js').then((m) => m.setSetting('learning.autoNextStep', true)));
   await page.getByRole('link', { name: '학습 모드' }).click();
+  // 가짜 음성(기본 30ms)이면 3단계가 새로고침 전에 끝나 버릴 수 있다 → 이 구간만 문장 재생을 1.2초로 늘린다(새로고침하면 원래대로).
+  await page.evaluate(() => { window.__ttsDelay = 1200; });
   await page.getByRole('link', { name: '처음부터' }).click();
   await page.getByRole('heading', { name: /^1단계 · 보며 듣기/ }).waitFor();
   await page.getByRole('heading', { name: /^2단계 · 듣기만/ }).waitFor({ timeout: 8000 });
@@ -2840,7 +2842,8 @@ try {
   let lastPhase = '';
   while (await ttsWait.count()) {
     const txt = (await ttsWait.locator('.tts-wait-pct').textContent().catch(() => '')) || '';
-    const ph = (await ttsWait.locator('.tts-wait-label').textContent().catch(() => '')) || '';
+    // 같은 대기의 같은 단계 안에서만 비교한다(다음 문장 합성은 새 대기 data-seq — 남은 시간을 새로 센다).
+    const ph = ((await ttsWait.locator('.tts-wait-label').textContent().catch(() => '')) || '') + '|' + ((await ttsWait.getAttribute('data-seq').catch(() => '')) || '');
     if (ph !== lastPhase) { pcts.length = 0; lastPhase = ph; }
     const m = /^약 (\d+)초 남음$/.exec(txt);
     if (m) pcts.push(Number(m[1]));

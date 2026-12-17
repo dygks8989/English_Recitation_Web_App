@@ -27,6 +27,9 @@ export function mountTtsActivity() {
   document.body.append(el);
 
   let showTimer = 0, tick = 0, shownPhase = '';
+  /** 이번 단계에서 보인 남은 시간(ms). 조각 진행으로 다시 추정해 늘어나도 보이는 값은 줄기만 한다(VCE-007). */
+  let shownLeft = Infinity;
+  let shownJob = null, jobSeq = 0;
   const paint = () => {
     const job = currentTtsWait();
     if (!job) return;
@@ -36,9 +39,11 @@ export function mountTtsActivity() {
     const text = job.phase === 'load' ? t(stt ? 'ttsWait.sttLoad' : 'ttsWait.load')
       : job.phase === 'synth' ? t('ttsWait.synth') : job.phase === 'recog' ? t('ttsWait.recog') : t('ttsWait.prepare');
     const key = `${job.kind}:${job.phase}`;
-    if (shownPhase !== key) { label.textContent = text; shownPhase = key; } // 단계가 바뀔 때만 읽어 준다
+    if (shownPhase !== key) { label.textContent = text; shownPhase = key; shownLeft = Infinity; } // 단계가 바뀔 때만 읽어 준다
     // 남은 시간(대략): 예상 시간에서 경과 시간을 뺀 값을 초 단위로 올림. 예상을 넘기면 "거의 다 됐어요".
-    const left = waitRemainingMs(job);
+    if (shownJob !== job) { shownJob = job; shownLeft = Infinity; el.dataset.seq = String(++jobSeq); } // 새 대기(다음 문장 합성 등)는 남은 시간을 새로 센다
+    const est = waitRemainingMs(job);
+    const left = est == null ? null : (shownLeft = Math.min(shownLeft, est));
     pct.textContent = left == null ? '' : left < 500 ? t('ttsWait.almost') : t('ttsWait.left', { n: Math.ceil(left / 1000) });
     track.classList.toggle('indeterminate', !timed);
     bar.style.width = timed ? `${Math.max(3, f * 100)}%` : '';
@@ -47,7 +52,7 @@ export function mountTtsActivity() {
   const hide = () => {
     clearTimeout(showTimer); showTimer = 0;
     clearInterval(tick); tick = 0;
-    el.hidden = true; shownPhase = '';
+    el.hidden = true; shownPhase = ''; shownLeft = Infinity;
   };
   onTtsWait(() => {
     if (!currentTtsWait()) { hide(); return; }
