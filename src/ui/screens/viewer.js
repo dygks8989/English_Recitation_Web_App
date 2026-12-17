@@ -67,7 +67,11 @@ export async function renderViewer(main, documentId, focusSid) {
   /** 펼친 문장 번역(문장 위치 → 번역 요소). */
   /** @type {Map<number, HTMLElement>} */
   const trEls = new Map();
-  let current = indexOf.get(focusSid) ?? indexOf.get(pkg?.last_position?.sentence_id) ?? 0;
+  // 처음 위치: 지정 문장 → 책갈피(읽기를 누르면 책갈피로, v0.35.0 사용자 요구) → 마지막 재생 위치 → 처음.
+  // 다 읽은 책갈피(마지막 문장 뒤)는 처음부터 다시 읽도록 쓰지 않는다.
+  const bm = reading?.bookmark;
+  const bmIdx = bm && !(bm.where === 'after' && indexOf.get(bm.sentence_id) === sentences.length - 1) ? indexOf.get(bm.sentence_id) : undefined;
+  let current = indexOf.get(focusSid) ?? bmIdx ?? indexOf.get(pkg?.last_position?.sentence_id) ?? 0;
   let playingIdx = null;
 
   const position = new AutoSaver((sid) => saveReadingPosition(documentId, sid));
@@ -1287,7 +1291,7 @@ export async function renderViewer(main, documentId, focusSid) {
   if (current > 0) {
     quietScroll();
     if (paged) { showElement(spans[current]); topLine = { i: current, frac: 0 }; }
-    else spans[current].scrollIntoView({ block: 'center' });
+    else { ensureSection(spans[current]); spans[current].scrollIntoView({ block: 'center' }); }
   }
   booting = false;
   if (focusSid && indexOf.has(focusSid)) { spans[current].classList.add('flash'); spans[current].focus({ preventScroll: true }); }
