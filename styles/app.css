@@ -148,6 +148,11 @@ svg { flex-shrink: 0; }
 .s.hl { border-radius: 3px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .hl-yellow { background: var(--hl-yellow); } .hl-green { background: var(--hl-green); } .hl-blue { background: var(--hl-blue); }
 .hl-pink { background: var(--hl-pink); } .hl-orange { background: var(--hl-orange); }
+/* 누른 문장의 hover·포커스 배경(.s:hover)이 하이라이트 색을 덮지 않게 같은 색을 유지하고 포커스는 테두리로 */
+.s.hl-yellow:is(:hover, :focus-visible) { background: var(--hl-yellow); } .s.hl-green:is(:hover, :focus-visible) { background: var(--hl-green); }
+.s.hl-blue:is(:hover, :focus-visible) { background: var(--hl-blue); } .s.hl-pink:is(:hover, :focus-visible) { background: var(--hl-pink); }
+.s.hl-orange:is(:hover, :focus-visible) { background: var(--hl-orange); }
+.s.hl:focus-visible { box-shadow: 0 0 0 2px var(--accent-ink); }
 .reading .s.now { color: var(--accent-ink); } /* 읽는 중인 문장: 배경 없이 글자만 파랗게 */
 .note-mark { display: inline-grid; place-items: center; width: 22px; height: 22px; margin: 0 2px; padding: 0; border: 0; border-radius: 6px; background: var(--accent-soft); color: var(--accent-ink); vertical-align: 1px; cursor: pointer; }
 .sel-menu.palette .hl-swatches { display: flex; gap: 6px; padding: 8px 8px 10px; justify-content: space-between; }

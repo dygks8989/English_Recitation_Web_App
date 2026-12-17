@@ -83,6 +83,8 @@ export function attachWordPicker(root, opt) {
   let st = null;
   /** 마우스 끌기 선택 뒤 mouseup이 만드는 click 하나만 무시한다(다음 누르기에서 해제). */
   let swallowNext = false;
+  /** 마지막 누르기의 입력 종류. 터치 두 번 탭도 브라우저가 dblclick을 보내므로(확대 없는 viewport) 터치면 더블클릭 검색을 하지 않는다. */
+  let lastPointer = '';
 
   const targetOf = (e) => /** @type {HTMLElement | null} */ (/** @type {HTMLElement} */ (e.target).closest?.(opt.selector));
 
@@ -148,6 +150,7 @@ export function attachWordPicker(root, opt) {
   // ---------- 마우스 ----------
   const onPointerDown = (e) => {
     swallowNext = false;
+    lastPointer = e.pointerType;
     if (e.pointerType !== 'mouse' || e.button !== 0) return;
     const el = targetOf(e);
     if (el) st = begin(el, e.clientX, e.clientY, false);
@@ -155,6 +158,8 @@ export function attachWordPicker(root, opt) {
   const onPointerMove = (e) => {
     if (!st || st.touch || !(e.buttons & 1)) return;
     if (!st.active) {
+      // 클릭 중 손떨림(터치패드 포함)으로 옆 단어에 닿는 것은 끌기가 아니다.
+      if (Math.hypot(e.clientX - st.x, e.clientY - st.y) <= MOVE_SLOP) return;
       const k = tokenAt(st.tokens, offsetAt(st.el, e.clientX, e.clientY));
       if (k < 0 || k === st.from) return;
       st.active = true;
@@ -164,6 +169,7 @@ export function attachWordPicker(root, opt) {
   };
   const onPointerUp = (e) => { if (st && !st.touch && e.pointerType === 'mouse') finish(); };
   const onDblClick = (e) => {
+    if (lastPointer === 'touch') return; // 문장을 빠르게 두 번 탭(선택·해제)한 것은 검색이 아니다 — 터치는 길게 누르기
     const el = targetOf(e);
     if (!el) return;
     const s = begin(el, e.clientX, e.clientY, false);
