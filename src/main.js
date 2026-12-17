@@ -3,6 +3,7 @@
  */
 import { t } from './core/i18n.js';
 import { startRouter } from './core/router.js';
+import { IS_EMBED, sendToHost } from './core/embed.js';
 import {
   APP_VERSION, loadSettings, getSetting, setSetting, onSettingChange, installLifecycleFlush, flushAll, applyRecordingRetention, cleanupBackupTemp, now, log, trimLogs,
   requestPersist, purgeRetiredSecrets,
@@ -96,7 +97,8 @@ function warmUp() {
 }
 
 async function main() {
-  checkForUpdate();
+  if (IS_EMBED) document.documentElement.classList.add('embed');
+  else checkForUpdate();
   // 방금 새 버전으로 다시 불러왔으면 알린다.
   try {
     if (sessionStorage.getItem(UPDATE_KEY) === APP_VERSION) {
@@ -136,6 +138,15 @@ async function main() {
   }
   cleanupBackupTemp().catch(() => {});
 
+  // 화면 안 뷰어: 뷰어 밖으로 가는 이동(설정·구조 편집 등)은 바깥 화면에서 열고, 이 창은 뷰어로 되돌린다.
+  if (IS_EMBED) {
+    const home = location.hash;
+    addEventListener('hashchange', () => {
+      if (location.hash.startsWith('#/doc/') && !location.hash.includes('/structure')) return;
+      sendToHost({ type: 'navigate', hash: location.hash });
+      location.replace(home);
+    });
+  }
   const shell = createShell(root);
   const { main: el } = shell;
   startRouter([
@@ -185,6 +196,8 @@ async function main() {
     sessionStorage.removeItem('recitation.restored');
     toast(t('backup.restored'));
   }
+
+  if (IS_EMBED) return; // 미리 준비·서비스 워커·알림은 바깥 화면이 이미 했다
 
   warmUp();
 

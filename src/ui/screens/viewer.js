@@ -22,6 +22,7 @@ import { appBar } from '../components/shell.js';
 import { icon } from '../components/icons.js';
 import { openSheet, toast, confirmDialog, copyText, celebrate } from '../components/feedback.js';
 import { setViewerSelection } from '../selection.js';
+import { IS_EMBED, sendToHost } from '../../core/embed.js';
 import { openRecitationEntry } from './recitationEntry.js';
 import { openMp3Dialog } from '../components/mp3Ui.js';
 import { attachWordPicker } from '../components/wordPick.js';
@@ -157,6 +158,8 @@ export async function renderViewer(main, documentId, focusSid) {
     selBtn('book', 'viewer.lookup', () => chooseWord(anchor ?? sortedSelection()[0]), {}, 'viewer.cap.lookup'),
     selBtn('note', 'viewer.note', () => editNote(sortedSelection()[0]), {}, 'viewer.cap.note'),
     bmBtn,
+    // 요약정리 화면 안 뷰어: 고른 문장을 옆 편집 창에 넣는다(v0.36.0).
+    IS_EMBED ? selBtn('plus', 'viewer.toSummary', () => { sendToHost({ type: 'sum-insert', text: sortedSelection().map((i) => sentences[i].text).join(' ') }); clearSelection(); }, {}, 'viewer.cap.toSummary') : null,
     moreSelBtn);
   const status = h('span', { class: 'sub' });
 
@@ -1262,11 +1265,11 @@ export async function renderViewer(main, documentId, focusSid) {
     });
   }
 
-  const titleBar = appBar({ title: doc.title, sub: status, back: '#/',
+  const titleBar = appBar({ title: doc.title, sub: status, back: IS_EMBED ? null : '#/',
     actions: [
       h('button', { class: 'icon-btn', 'aria-label': t('viewer.toc'), onClick: () => (tocOpen ? closeToc() : openToc()) }, icon('toc')),
       h('button', { class: 'icon-btn', 'aria-label': t('viewer.search'), 'aria-keyshortcuts': 'Control+F', onClick: () => (searchbar.hidden ? openSearch() : closeSearch()) }, icon('search')),
-      h('button', { class: 'icon-btn', 'aria-label': t('viewer.recitation'), disabled: !pkg, onClick: () => openEntry() }, icon('learn')),
+      IS_EMBED ? null : h('button', { class: 'icon-btn', 'aria-label': t('viewer.recitation'), disabled: !pkg, onClick: () => openEntry() }, icon('learn')),
       h('button', { class: 'icon-btn', 'aria-label': t('viewer.more'), onClick: openMore }, icon('more'))] });
   titleBar.classList.add('two-line'); // 긴 제목이 아이콘 4개에 밀려 '…'로 잘리지 않게 두 줄까지 보인다
   const titleEl = /** @type {HTMLElement} */ (titleBar.querySelector('h1'));

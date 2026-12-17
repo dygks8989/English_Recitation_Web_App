@@ -11,6 +11,7 @@
  * - 크기 변경·스크롤 때 다시 잰다. 덮개가 화면 조작을 막으므로 투어 중 실수로 다른 곳을 누르지 않는다.
  * - 화면 위에 여는 것이므로 trackOverlay로 기기 뒤로 가기가 투어만 닫게 한다.
  */
+import { IS_EMBED } from '../../core/embed.js';
 import { h, replaceChildren } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { trackOverlay } from '../../core/router.js';
@@ -191,6 +192,7 @@ export function startTour(tourId) {
  * @param {() => boolean} [stillHere] 기다리는 동안 다른 화면으로 갔는지
  */
 export function maybeStartTour(tourId, stillHere = () => true) {
+  if (IS_EMBED) return; // 화면 안 뷰어(요약정리)에서는 안내하지 않는다
   if (getSetting(/** @type {any} */ (`help.tour.${tourId}`))) return;
   // 홈 투어를 보기 전에는 다른 화면 투어를 미룬다(처음 연 사람이 홈부터 보도록).
   if (tourId !== 'home' && !getSetting(/** @type {any} */ ('help.tour.home'))) return;

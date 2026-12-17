@@ -1133,27 +1133,43 @@ try {
   if (trCalls.length !== nTr) fail('VWR-011: 번역 캐시 미사용');
   await page.locator('.selbar').getByRole('button', { name: '번역' }).click();
   await page.locator('.selbar').getByRole('button', { name: '선택 해제' }).click();
-  // 4-2b) 요약 정리(PKG-016): 원문은 뷰어와 같은 본문(.reader, 뷰어 글자 크기), 문장 고르기 → 번역(저장본 재사용)·넣기, 단어 두 번 누르기 → 사전
+  // 4-2b) 요약 정리(PKG-016, v0.36.0 멀티뷰): 위 = 진짜 뷰어(화면 안 창, 탭 바·뒤로 가기 없음, 뷰어 글자 크기),
+  //       아래 = 편집 창. 뷰어에서 번역(저장본 재사용)·"넣기" → 편집 창, 단어 두 번 누르기 → 사전, 경계 끌기 → 크기 조절
   {
     const sumPkg = await page.evaluate(async () => { const D = await import('/src/document/index.js'); return (await D.getPackageByDocument(location.hash.split('/')[2])).id; });
     await page.goto(base + `#/pkg/${sumPkg}/summary`);
-    await page.locator('.sum-source .reader .s').first().waitFor();
-    const sumSize = await page.locator('.sum-source').evaluate((e) => getComputedStyle(e.querySelector('.reader')).fontSize);
+    const fr = page.frameLocator('.sum-frame');
+    await fr.locator('.reader .s').first().waitFor();
+    const sumSize = await fr.locator('.reader').evaluate((e) => getComputedStyle(e).fontSize);
     const want = await page.evaluate(() => import('/src/data/index.js').then((d) => d.getSetting('viewer.fontSize') + 'px'));
-    if (sumSize !== want) fail(`PKG-016: 요약 정리 원문 글자 크기 ${sumSize} ≠ 뷰어 ${want}`);
+    if (sumSize !== want) fail(`PKG-016: 요약 정리 읽기 창 글자 크기 ${sumSize} ≠ 뷰어 ${want}`);
+    if (await fr.locator('.tabbar:visible, [data-back]:visible, .to-top:visible').count()) fail('PKG-016: 읽기 창에 탭 바·뒤로 가기·맨 위로가 보임');
     const nTr2 = trCalls.length;
-    await page.locator('.sum-source .reader .s').nth(1).click();
-    await page.locator('.sum-tools').getByRole('button', { name: '번역' }).click();
-    await page.locator('.sum-source .s-tr', { hasText: '[번역] Now we are' }).waitFor();
+    await fr.locator('.reader .s').nth(1).click();
+    await fr.locator('.selbar').getByRole('button', { name: '번역' }).click();
+    await fr.locator('.reader .s-tr', { hasText: '[번역] Now we are' }).waitFor();
     if (trCalls.length !== nTr2) fail('PKG-016: 요약 정리 번역이 저장 번역을 다시 쓰지 않음');
-    await page.locator('.sum-source .reader .s').nth(0).click();
-    await page.locator('.sum-tools').getByRole('button', { name: '넣기' }).click();
-    if (!(await page.locator('#sum-text').inputValue()).startsWith('Four score')) fail('PKG-016: 고른 문장 넣기');
-    await page.locator('.sum-source .reader .s').nth(2).dblclick();
-    await dsheet.waitFor();
+    await fr.locator('.selbar').getByRole('button', { name: '번역' }).click();
+    await fr.locator('.selbar').getByRole('button', { name: '선택 해제' }).click();
+    await fr.locator('.reader .s').nth(0).click();
+    await fr.locator('.selbar').getByRole('button', { name: '요약에 넣기' }).click();
+    await page.waitForFunction(() => document.querySelector('#sum-text')?.value.startsWith('Four score'), null, { timeout: 3000 })
+      .catch(() => fail('PKG-016: 고른 문장 넣기'));
+    await fr.locator('.reader .s').nth(2).dblclick();
+    await fr.locator('.dict-sheet').waitFor();
     await page.screenshot({ path: `${OUT}/03d-summary.png` });
-    await page.keyboard.press('Escape');
-    await dsheet.waitFor({ state: 'detached' });
+    await fr.locator('.dict-sheet').press('Escape');
+    await fr.locator('.dict-sheet').waitFor({ state: 'detached' });
+    // 경계를 아래로 끌면 읽기 창이 커진다
+    const h0 = (await page.locator('.sum-frame').boundingBox()).height;
+    const hb = await page.locator('.sum-split').boundingBox();
+    await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2 + 120, { steps: 5 });
+    await page.mouse.up();
+    const h1 = (await page.locator('.sum-frame').boundingBox()).height;
+    if (!(h1 > h0 + 60)) fail(`PKG-016: 경계 끌기로 크기 조절 안 됨 ${h0} → ${h1}`);
+    await page.evaluate(() => localStorage.removeItem('recitation.sumSplit'));
     await page.locator('#sum-text').fill('');
     await page.waitForTimeout(1200); // 자동 저장(빈 글)
   }

@@ -171,18 +171,23 @@ svg { flex-shrink: 0; }
 .ud-sense-view { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
 .pos-tag { flex: none; padding: 0 6px; border-radius: 6px; background: var(--surface-2); color: var(--sub); font-size: 12px; font-weight: 600; line-height: 20px; }
 /* 요약 정리(SRS-PKG-018): 모바일은 위 원문 / 아래 편집(각 절반), 넓은 화면은 좌우 */
-.sum-page { display: grid; grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); height: calc(100dvh - 56px); padding: 0 12px 12px; gap: 8px; box-sizing: border-box; }
-.sum-pane { display: flex; flex-direction: column; min-height: 0; gap: 4px; }
+.sum-page { --split: .5; display: grid; grid-template-rows: minmax(0, calc(var(--split) * 100%)) 20px minmax(0, 1fr); height: calc(100dvh - 56px); padding: 0 8px 8px; box-sizing: border-box; }
+.sum-pane { display: flex; flex-direction: column; min-height: 0; min-width: 0; gap: 4px; }
 .sum-pane-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; }
-.sum-source { flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--line); border-radius: 12px; display: block; }
-.sum-source.viewer { min-height: 0; }
-.sum-source .reader { padding: 4px 16px 24px; }
-.sum-source .reader .rh:first-child { margin-top: 8px; }
-.sum-tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.sum-tools .btn.small { min-height: 36px; padding: 4px 10px; gap: 4px; }
-.sum-tools[hidden] { display: none; }
+.sum-frame { flex: 1; min-height: 0; width: 100%; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
+.sum-page.dragging .sum-frame { pointer-events: none; }
+.sum-page.dragging { user-select: none; }
+.sum-split { display: flex; align-items: center; justify-content: center; cursor: row-resize; touch-action: none; outline-offset: -2px; }
+.sum-grip { width: 48px; height: 5px; border-radius: 3px; background: var(--line); }
+.sum-split:hover .sum-grip, .sum-split:focus-visible .sum-grip, .sum-page.dragging .sum-grip { background: var(--accent); }
 .sum-editor { flex: 1; min-height: 0; resize: none; font-family: var(--font-ui); font-size: 15px; line-height: 1.6; }
-@media (min-width: 768px) { .sum-page { grid-template-rows: none; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+@media (min-width: 768px) {
+  .sum-page { grid-template-rows: none; grid-template-columns: minmax(0, calc(var(--split) * 100%)) 20px minmax(0, 1fr); }
+  .sum-split { cursor: col-resize; }
+  .sum-grip { width: 5px; height: 48px; }
+}
+/* 화면 안 뷰어(요약정리 읽기 창): 앱 전체용 요소는 감춘다 */
+.embed .tabbar, .embed .to-top { display: none !important; }
 /* 전체 본문 검색(SRS-PKG-019) */
 .ts-results { display: flex; flex-direction: column; gap: 16px; }
 .ts-group { display: flex; flex-direction: column; gap: 6px; }
