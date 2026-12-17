@@ -11,7 +11,7 @@
 
 /** @typedef {{ kind: string, number: string, title: string }} HeadingMatch */
 
-const RANK = ['volume', 'book', 'part', 'act', 'chapter', 'jang', 'scene', 'section', 'jeol', 'roman', 'romanBare', 'num1', 'num2', 'num3', 'title'];
+const RANK = ['volume', 'book', 'part', 'unit', 'module', 'act', 'chapter', 'lesson', 'jang', 'scene', 'section', 'jeol', 'roman', 'romanBare', 'num1', 'num2', 'num3', 'title'];
 const WORDNUM = '(?:\\d+|[ivxlcdm]+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)';
 const PATTERNS = [
   ['volume', new RegExp(`^((?:volume|vol\\.)\\s+${WORDNUM})\\b[.:\\s—–-]*(.*)$`, 'i')],
@@ -19,6 +19,10 @@ const PATTERNS = [
   ['act', new RegExp(`^(act\\s+${WORDNUM})\\b[.:\\s—–-]*(.*)$`, 'i')],
   ['scene', new RegExp(`^(scene\\s+${WORDNUM})\\b[.:\\s—–-]*(.*)$`, 'i')],
   ['part', new RegExp(`^(part\\s+${WORDNUM})\\b[.:\\s—–-]*(.*)$`, 'i')],
+  // 교재 단원(v0.34.0): Unit·Module = 큰 단원, Lesson = 장 아래
+  ['unit', new RegExp(`^(unit\\s+${WORDNUM})\\b[.:\\s—–-]*(.*)$`, 'i')],
+  ['module', new RegExp(`^(module\\s+${WORDNUM})\\b[.:\\s—–-]*(.*)$`, 'i')],
+  ['lesson', new RegExp(`^(lesson\\s+${WORDNUM})\\b[.:\\s—–-]*(.*)$`, 'i')],
   ['chapter', new RegExp(`^((?:chapter|chap\\.)\\s+${WORDNUM})\\b[.:\\s—–-]*(.*)$`, 'i')],
   ['section', new RegExp(`^((?:section|sec\\.|§)\\s*${WORDNUM}(?:\\.\\d+)*)\\b[.:\\s—–-]*(.*)$`, 'i')],
   ['jang', /^(제\s*\d+\s*장)\s*[.:]?\s*(.*)$/],
@@ -41,8 +45,14 @@ const VERSE = /^(\d{1,3}):(\d{1,3})\s+\S/;
 export function matchPattern(text) {
   let s = text.trim();
   // 번호 뒤 마침표만 있는 장 줄("CHAPTER I.")은 마침표를 떼고 본다.
-  if (/^(?:volume|vol\.|book|part|act|scene|chapter|chap\.|section|sec\.)\s+[\dA-Za-z]+\.$/i.test(s)) s = s.slice(0, -1);
-  if (s.length > 80 || TERMINAL.test(s)) return null;
+  if (/^(?:volume|vol\.|book|part|unit|module|lesson|act|scene|chapter|chap\.|section|sec\.)\s+[\dA-Za-z]+\.$/i.test(s)) s = s.slice(0, -1);
+  if (s.length > 80) return null;
+  if (TERMINAL.test(s)) {
+    // 계층 번호 소제목은 Title Case 질문형도 제목("2.1 What Is Weather?"). "1. What causes it?" 같은 목록 질문은 아니다.
+    const q = /^(\d{1,3}\.\d{1,3}(?:\.\d{1,3})?\.?)\s+(\S.*\?)$/.exec(s);
+    if (!q || !looksLikeTitle(q[2].slice(0, -1))) return null;
+    return { kind: q[1].split('.').filter(Boolean).length === 3 ? 'num3' : 'num2', number: q[1], title: q[2] };
+  }
   for (const [kind, re] of PATTERNS) {
     const m = re.exec(s);
     if (m) return { kind, number: m[1].trim(), title: (m[2] || '').trim() };

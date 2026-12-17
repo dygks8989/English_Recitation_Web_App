@@ -51,6 +51,9 @@ export const DEFAULTS = Object.freeze({
   'learning.reviewEarlyPeriod': 30, // 처음 간격을 쓰는 기간(완료일부터, 일)
   'learning.reviewLateDays': 30, // 그 뒤의 복습 간격(일)
   'learning.dailyGoalMin': 10, // 하루 학습 목표(분). 홈 '오늘의 학습' 카드의 진행 막대
+  'notify.daily': false, // 매일 학습 알림(SRS-STA-014, 켤 때 알림 권한을 묻는다)
+  'notify.time': '20:00', // 알림 시각(이 시각이 지나고 오늘 학습하지 않았으면 하루 한 번)
+  'notify.lastShown': '', // 마지막으로 알린 날(YYYY-MM-DD, 하루 한 번 제한 — 앱·서비스 워커 공용)
   'learning.wordRetry': 3, // 단어 학습 오답 말미 재출제 횟수 0~3(SRS-WQZ-010)
   'dictionary.online': true, // 온라인 사전 보강(영영 풀이·예문, SRS-ITF-012). 끄면 내장 사전만 쓴다.
   'dictionary.translateOnline': true, // 온라인 번역(Azure 번역 키·MyMemory, VWR-011·DIC-008). 끄면 브라우저 내장 번역기만, 없으면 단어별 직역.

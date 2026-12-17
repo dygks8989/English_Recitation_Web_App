@@ -10,6 +10,7 @@ import {
 import { toast } from './ui/components/feedback.js';
 import { initAudio, warmAudio } from './audio/index.js';
 import { setTranslateConsentHandler, warmDictionary } from './words/index.js';
+import { setReminderText, startReminderTimer } from './learning/index.js';
 import { askTranslateConsent } from './ui/components/translateConsent.js';
 import { mountTtsActivity } from './ui/components/ttsActivity.js';
 import { applyTheme, computeTheme } from './ui/theme.js';
@@ -190,6 +191,9 @@ async function main() {
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js').catch((err) => console.warn('service worker', err));
   }
+  // 매일 학습 알림(SRS-STA-014): 문구를 넣고, 켜져 있으면 앱이 열린 동안의 타이머와 주기적 동기화 등록을 확인한다.
+  setReminderText((days) => ({ title: t('notify.title'), body: days ? t('notify.bodyStreak', { n: days }) : t('notify.body') }));
+  startReminderTimer();
 }
 
 main();

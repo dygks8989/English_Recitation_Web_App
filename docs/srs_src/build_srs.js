@@ -9,7 +9,7 @@ const {
 } = require('docx');
 
 const SRC = __dirname;
-const OUT = path.join(SRC, '..', 'SRS_영어발음암송학습웹앱_v1.41.docx');
+const OUT = path.join(SRC, '..', 'SRS_영어발음암송학습웹앱_v1.42.docx');
 const FONT = '맑은 고딕';
 const DOC_TITLE = '영어 발음·암송 학습 웹 애플리케이션';
 
@@ -120,7 +120,7 @@ const LANDSCAPE_W = 16838 - 2 * 1134; // 14570
 
 function headerFooter() {
   return {
-    headers: { default: new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [run(`${DOC_TITLE} 소프트웨어 요구사항 명세서(SRS) v1.41`, { size: 16, color: '7F7F7F' })] })] }) },
+    headers: { default: new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [run(`${DOC_TITLE} 소프트웨어 요구사항 명세서(SRS) v1.42`, { size: 16, color: '7F7F7F' })] })] }) },
     footers: { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ children: ['- ', PageNumber.CURRENT, ' -'], font: FONT, size: 18 })] })] }) },
   };
 }
@@ -132,7 +132,7 @@ front.push(para(DOC_TITLE, { size: 40, bold: true, align: AlignmentType.CENTER, 
 front.push(para('소프트웨어 요구사항 명세서', { size: 48, bold: true, align: AlignmentType.CENTER, after: 120 }));
 front.push(para('(Software Requirements Specification, SRS)', { size: 24, align: AlignmentType.CENTER, after: 1600 }));
 front.push(table(['항목', '내용'], [
-  ['문서 버전', '1.41'],
+  ['문서 버전', '1.42'],
   ['작성일', '2026-12-07'],
   ['상위 문서', '시스템 요구사항 명세서(SSRS) v1.1'],
   ['문서 목적', 'SSRS 요구사항의 소프트웨어 수준 구체화, 정량적 합격 기준 정의 및 시험평가 기준 수립'],
@@ -170,6 +170,7 @@ front.push(table(['버전', '일자', '변경 내용', '작성'], [
   ['1.35', '2026-12-13', '복습을 패키지 단위로 변경(사용자 결정): 하단 복습 탭·문장별 복습일 목록 제거(SYS-006), 암송률 80% 이상 패키지의 복습 일정(처음 30일 7일 간격, 그 뒤 30일, 설정 변경 가능)과 라이브러리 "마지막 학습 n일 전"·"복습 필요" 표시(STA-006, P-27, DEC-011), 패키지 복습 탭에 복습 일정·암송률 낮은 작은 묶음 평가·취약 문장 표시(STA-011, STA-005), 설정에 복습 그룹·음량·음소거(SYS-010)'],
   ['1.36', '2026-12-16', '사용자 요구 일괄 반영: 하단 탭을 라이브러리·단어장·하이라이트·성장·설정으로(SYS-006), 하이라이트 탭(VWR-014), 성장 탭(경험치·레벨·퀘스트·배지, STA-013), 책갈피·독해율·완독 횟수(VWR-013), 문장 번역 저장·내 번역(VWR-011), 번역본·전체 복사·번역율(VWR-015), 패키지 암송률 쓰기:말하기 1:2 가중(STA-010, STA-006, DEC-011), 읽은 시간을 학습 시간에 포함(STA-012, STA-007), 요약정리(PKG-016), 전체 본문 검색(PKG-017), 내 사전 여러 품사·뜻·단어장 안으로 이동(DIC-009), 구조 편집 새 문단 시작(TXT-016), 대기 남은 시간 표시(VCE-007), 자동 생성 단계 순서 변경(끊어 읽기 해석, 묶음마다 쓰기, 단계 수 4+8n, 작은 묶음 최대 12개, CNT-020, P-34), 단계 조건 17종(끊어 읽기 해석·먼저 보며 듣기, CNT-009), 단계 음성 안내(LRN-011), 뜻 서술형 채점(품사 일치+유사도 90%)·패키지 본문 단어 출제(CNT-016), 첫 실행 튜토리얼(USA-008), 기기 내 인식 구간 이음 규칙 보완(ITF-006 ⑥), 데이터 사전 SentenceTranslation·ReadingState·PackageSummary(DB v14), 설정 그룹 도움말(SYS-010)', '개발팀'],
   ['1.37', '2026-12-16', '사용자 요구 반영: 암송률을 말하기 기준으로(말하기 평가가 없으면 쓰기 × 80%, STA-006/010/011, DEC-011), 자동 생성 순서를 작은 묶음마다 문장 순환(듣기 → 끊어 읽기 해석 → 따라 말하기 → 쓰기 → 말하기를 한 문장씩) 뒤 작은 묶음 듣기·쓰기·말하기, 끝에 큰 묶음 듣기·쓰기·말하기로(단계 수 3 + 8n, CNT-020·P-34), 끊어 읽기를 절 단위(4~12단어)로(CNT-009), 튜토리얼을 화면별 코치 마크로(USA-008), 목차 책갈피 표시(VWR-013).'],
+  ['1.42', '2026-12-17', '사용자 요구 반영: 교재형 DOCX·PDF 장·소제목 인식 보강(Unit·Module·Lesson 단원, 질문형 계층 번호 소제목, PDF 소제목 줄 분리·글자 크기 단서, TXT-008), 매일 학습 알림(설정에서 켜고 끔, STA-014 신설).'],
   ['1.41', '2026-12-16', '사용자 요구 반영: 앱 시작 후 한가할 때 사전·음성 목록·기기 내 TTS·인식 모델을 미리 준비(PRF-006 신설).'],
   ['1.40', '2026-12-16', '사용자 요구 반영: 구조 편집의 본문 추가·문장 수정 입력에 문장부호 뒤 띄어쓰기 자동 보정(숫자·약어·말줄임·주소 예외, TXT-015).'],
   ['1.39', '2026-12-16', '실제 소설(구텐베르크 9권) 점검 반영: 줄표로 끝나는 줄 제외, Volume·Book·Act·Scene 패턴, 로마 숫자만 있는 장 줄, 마침표로 끝나는 장 제목 합치기, 이야기 모음의 제목 > Chapter, 편집 표시·짝 없는 괄호 제외, 기준 말뭉치 15종(TXT-007).'],
@@ -431,7 +432,7 @@ back.push(table(['엔터티', '구분', '설명', '주요 속성 (FK: 참조 속
   ['DictCache', '추가', '외부 사전 결과 캐시', 'key(PK: 공급자:표제어), result(표준 스키마 또는 결과 없음), at(조회 시각) — 30일 유효', 'PRF-005, ITF-012'],
   ['ApiUsage', '추가', 'API 월간 사용량', 'provider, kind, year_month, amount, unit — 복합 PK', 'ITF-015'],
   ['VoiceModel', '추가', '기기 내 음성 모델', 'id(PK), kind(tts·stt), name, locale, version, size, sha256, license, source_url, opfs_path, downloaded_at', 'ITF-016'],
-  ['Setting', '추가', '설정', 'key(PK), value_json, updated_at (화면: theme_color·color_mode·learning.dailyGoalMin·learning.review*(복습 기준·간격)·learning.voiceGuide(단계 음성 안내)·help.tutorialSeen(튜토리얼 본 여부)·voice.volume 포함. API 키는 저장하지 않으며 이전 버전 키는 시작 시 삭제)', 'SYS-010, SEC-001, USA-006/007'],
+  ['Setting', '추가', '설정', 'key(PK), value_json, updated_at (화면: theme_color·color_mode·learning.dailyGoalMin·learning.review*(복습 기준·간격)·learning.voiceGuide(단계 음성 안내)·notify.daily·notify.time·notify.lastShown(매일 학습 알림)·help.tutorialSeen(튜토리얼 본 여부)·voice.volume 포함. API 키는 저장하지 않으며 이전 버전 키는 시작 시 삭제)', 'SYS-010, SEC-001, USA-006/007'],
   ['LogEntry', '추가', '로그', 'id, level, category, message, meta_json, created_at (최대 10,000건)', 'MNT-004'],
   ['FileMeta', '추가', '파일 메타데이터', 'id, opfs_path, size, mime, sha256, owner_type, owner_id, created_at', 'DAT-009'],
 ], [1700, 650, 1500, 4288, 1500], { size: 16, center: [1] }));

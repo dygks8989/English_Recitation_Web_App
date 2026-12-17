@@ -4,7 +4,7 @@
 import { transaction, getAll, get, newId, now, promisify, KeyedError, STORES, saveFile, log } from '../data/index.js';
 import { normalizeWhitespace, splitParagraphs, splitParagraphBlocks } from './normalize.js';
 import { splitSentences } from './segment.js';
-import { detectHeadings, normalizeLevels, matchPattern } from './headings.js';
+import { detectHeadings, normalizeLevels, matchPattern, titleScore } from './headings.js';
 import { fromStructure, fromRecords, toRecords, chapterTree } from './structure.js';
 
 export { normalizeWhitespace, splitParagraphs, fixPunctSpacing } from './normalize.js';
@@ -64,9 +64,10 @@ const withCounts = (paragraphs) => ({
  * @param {StructParagraph[]} paragraphs
  * @param {boolean} useTitleHeuristic 원본 제목 정보가 없을 때 true
  * @param {({ gapBefore?: number, split?: boolean, emph?: boolean } | undefined)[]} [meta] 문단별 제목 단서(앞 빈 줄 수·떼어 낸 줄·굵게/가운데)
+ * @param {number} [levelBase] 찾은 제목 레벨에 더할 값(원본 제목 아래에 둘 때)
  * @returns {StructParagraph[]}
  */
-function applyDetection(paragraphs, useTitleHeuristic, meta = []) {
+function applyDetection(paragraphs, useTitleHeuristic, meta = [], levelBase = 0) {
   const plain = paragraphs.map((p) => (p.block_type === 'paragraph' ? p.text : ''));
   const { headings, verses } = detectHeadings(plain, { useTitleHeuristic, meta });
   const out = [];
@@ -76,7 +77,7 @@ function applyDetection(paragraphs, useTitleHeuristic, meta = []) {
     const titleLike = p.sentences.length <= 1 || (p.text.length <= 100 && !!matchPattern(p.text));
     const hd = p.block_type === 'paragraph' && titleLike ? headings[i] : null;
     if (hd?.skip) return; // 앞 장 번호 줄의 제목으로 합쳐졌다
-    if (hd) { out.push({ block_type: 'heading', level: hd.level, number: hd.number, text: hd.title, sentences: [] }); return; }
+    if (hd) { out.push({ block_type: 'heading', level: Math.min(hd.level + levelBase, 3), number: hd.number, text: hd.title, sentences: [] }); return; }
     const v = verses[i];
     if (v) {
       if (v.chapter !== chapter) { chapter = v.chapter; out.push({ block_type: 'heading', level: 1, number: v.chapter, text: '', sentences: [] }); }
@@ -155,11 +156,22 @@ export function structureBlocks(blocks, opt = {}) {
       if (sentences.length) { paragraphs.push({ block_type: b.type === 'list' ? 'list' : 'paragraph', text, sentences }); meta.push({ emph: !!b.emph, gapBefore: pageBreak ? 2 : 0 }); }
     }
   }
+  // 번호만 있는 원본 제목("UNIT 1") 바로 다음의 짧은 제목 줄("Meeting People")은 한 제목으로 합친다(v0.34.0 교재 점검).
+  for (let i = paragraphs.length - 2; i >= 0; i--) {
+    const p = paragraphs[i], q = paragraphs[i + 1];
+    if (p.block_type !== 'heading' || q.block_type !== 'paragraph' || q.sentences.length !== 1) continue;
+    const m = matchPattern(p.text);
+    const x = m && !m.title && q.text.split(/\s+/).length <= 8 ? titleScore(q.text, meta[i + 1], paragraphs[i + 2]?.text) : null;
+    if (x && x.score >= 3) { p.text = `${p.text} ${x.text}`; paragraphs.splice(i + 1, 1); meta.splice(i + 1, 1); }
+  }
   // 원본 제목 레벨(1~6)을 1~3 위계로 맞추고, 패턴 제목(Chapter 1 등)은 항상, 텍스트 특징 제목은 원본에 제목이 없을 때만 인식한다.
+  // PDF의 글자 크기 제목은 큰 제목만 잡으므로, PDF는 원본 제목이 있어도 텍스트 특징 제목을 찾아 그 아래 레벨로 둔다.
   const hasHeadings = paragraphs.some((p) => p.block_type === 'heading');
   const map = normalizeLevels(paragraphs.filter((p) => p.block_type === 'heading').map((p) => p.level || 1));
   for (const p of paragraphs) if (p.block_type === 'heading') p.level = map.get(p.level || 1);
-  return withCounts(applyDetection(paragraphs, !hasHeadings, meta));
+  const isPdf = blocks.some((b) => b.page != null);
+  const base = hasHeadings && isPdf ? Math.max(...map.values()) : 0;
+  return withCounts(applyDetection(paragraphs, !hasHeadings || isPdf, meta, base));
 }
 
 /**

@@ -19,6 +19,7 @@ import { runBackup, pickAndRestore, lastBackupText } from '../components/backupU
 import { BACKUP_REMIND_DAYS } from '../../data/index.js';
 import { logSection, onlineUsageLines } from '../components/logSettings.js';
 import { replayTours } from '../components/tutorial.js';
+import { REMINDER_TIMES, reminderStatus, enableReminder, disableReminder, startReminderTimer } from '../../learning/index.js';
 
 /**
  * 라디오 그룹(세그먼트) 생성.
@@ -42,6 +43,30 @@ function group(titleKey, groupId, rerender, ...body) {
 }
 
 /**
+ * 매일 학습 알림 켜기·시각(SRS-STA-014). 켤 때 알림 권한을 묻고, 이 기기에서 어떻게 동작하는지(닫아도/열려 있을 때만/차단) 알린다.
+ * @param {string} status reminderStatus() 결과
+ * @param {() => void} rerender
+ */
+function notifyFields(status, rerender) {
+  const on = !!getSetting('notify.daily');
+  const note = on || status === 'denied' || status === 'unsupported' ? t(`settings.notify.${status === 'prompt' ? 'appOnly' : status}`) : t('settings.notifyHint');
+  const sw = h('input', { type: 'checkbox', checked: on, disabled: status === 'unsupported', onChange: async (e) => {
+    sw.disabled = true;
+    if (e.target.checked) {
+      const r = await enableReminder();
+      if (r === 'denied' || r === 'unsupported') toast(t(`settings.notify.${r}`));
+    } else await disableReminder();
+    rerender();
+  } });
+  return [
+    h('label', { class: 'toggle' }, h('span', null, t('settings.notify'), h('span', { class: 'block small muted' }, note)), sw),
+    on ? h('div', { class: 'field' }, h('label', { for: 'set-notify-time' }, t('settings.notifyTime')),
+      h('select', { id: 'set-notify-time', class: 'select', onChange: async (e) => { await setSetting('notify.time', e.target.value); startReminderTimer(); } },
+        REMINDER_TIMES.map((v) => h('option', { value: v, selected: v === getSetting('notify.time') }, v)))) : null,
+  ];
+}
+
+/**
  * @param {HTMLElement} main
  * @param {string} [focus] 처음에 보여 줄 그룹 ID(예: 'voice' — 뷰어 더보기 "음성 설정"에서 옴). 주면 ←로 온 화면에 돌아간다.
  * @param {boolean} [again] 설정 변경 후 다시 그리기(스크롤 유지)
@@ -54,7 +79,7 @@ export async function renderSettings(main, focus, again = false) {
   const pending = {
     voice: voicePicker(rerender), models: voiceModelSection(rerender),
     au: audioUsage().catch(() => ({ count: 0, size: 0 })), storage: storageStatus(),
-    cacheN: dictCacheCount().catch(() => 0), online: onlineUsageLines(), log: logSection(),
+    cacheN: dictCacheCount().catch(() => 0), online: onlineUsageLines(), log: logSection(), notify: reminderStatus().catch(() => 'unsupported'),
   };
   for (const v of Object.values(pending)) v.catch(() => {}); // 먼저 실패해도 처리되지 않은 거부로 남지 않게(그릴 때 다시 던짐)
 
@@ -134,6 +159,7 @@ export async function renderSettings(main, focus, again = false) {
       h('select', { id: 'set-goal', class: 'select', onChange: (e) => setSetting('learning.dailyGoalMin', Number(e.target.value)) },
         [5, 10, 15, 20, 30, 45, 60].map((n) => h('option', { value: n, selected: n === Number(getSetting('learning.dailyGoalMin')) }, t('settings.minutesN', { n })))),
       h('span', { class: 'small muted' }, t('settings.dailyGoalHint'))),
+    ...notifyFields(await pending.notify, rerender),
     toggle('learning.autoNextStep', 'settings.autoNextStep'),
     toggle('learning.voiceGuide', 'settings.voiceGuide', t('settings.voiceGuideHint')),
     h('h3', { class: 'settings-sub' }, t('settings.review')),

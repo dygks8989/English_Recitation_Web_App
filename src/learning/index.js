@@ -33,6 +33,7 @@ export {
   MASTERY_MAX, MASTERY_DONE, REVIEW_INTERVALS, MASTERY_RATES, WEAK_RULES, nextSentenceMastery, nextWordMastery, startOfDay, nextReviewAt, isDue,
   judgeWeak, applySentenceScore, applyWordResult, sessionScores, sessionWordResults, masteryState, replayMastery,
 } from './mastery.js';
+export { REMINDER_TAG, REMINDER_TIMES, reminderDue, msUntil, reminderStatus, enableReminder, disableReminder, checkReminder, startReminderTimer, setReminderText } from './reminder.js';
 export { deleteHistory, selectHistory, historyOverview, listRecordings, deleteRecordings, inPeriod, REVIEW_KEY } from './erase.js';
 export { recordWordResults, getMastery, dueWordCount, loadStatSummary, loadResults, rebuildDaily, loadStreak } from './review.js';
 export {

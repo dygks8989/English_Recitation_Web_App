@@ -10,8 +10,10 @@
  *    - 숫자를 #로 바꾼 같은 글이 같은 높이(±4pt)에 3페이지 이상 반복되면 'running'(머리글·바닥글).
  * 3. 문단 묶기(후보 제외 본문 줄): 줄 간격이 보통 간격의 1.6배를 넘거나, 앞 줄이 종결부호로 끝나면서
  *    짧거나(최대 폭의 75% 미만) 다음 줄이 들여쓰기(글자 크기 1.5배 이상)되면 새 문단.
- *    페이지가 바뀌어도 앞 문단이 종결부호로 끝나지 않았으면 이어 붙인다.
+ *    페이지가 바뀌어도 앞 문단이 종결부호로 끝나지 않았으면 이어 붙인다(글자 크기가 바뀌거나 앞 줄이 소제목 줄이면 끊는다).
+ *    글자 크기가 본문의 8% 넘게 바뀌거나, 문단 첫 줄이 짧고(본문 폭 60% 미만) 종결부호 없이 끝나면(소제목 줄) 새 문단.
  * 4. 제목: 한두 줄짜리 문단의 글자 크기가 본문 보통 크기의 1.3배 이상이면 제목(1.6배 이상 레벨 1, 그 외 2).
+ *    1.08배 이상이면 emph(소제목 단서)로 표시해 텍스트 특징 제목 점수에 쓴다.
  * 5. 줄 잇기는 normalize.js의 joinBlockLines(하이픈 분리 단어 복원)를 쓴다.
  */
 import { joinBlockLines } from '../normalize.js';
@@ -123,11 +125,17 @@ export function layoutPdf(pageItems, heights = []) {
     if (cur && prev) {
       const prevText = prev.text;
       const ended = TERMINAL.test(prevText);
-      if (l.page !== prev.page) brk = ended;
+      const sizeJump = Math.abs(l.size - prev.size) > bodySize * 0.08;
+      // 문단 첫 줄이 짧고 종결부호 없이 끝나면 소제목 줄("1.1 Why Reading Matters", "Exercises")로 보고 끊는다(v0.34.0 교재 점검).
+      const width = maxRight - leftMargin || 1;
+      const headLine = !ended && cur.lines.length === 1 && (prev.right - leftMargin) < width * 0.6
+        && /^[A-Z0-9]/.test(prevText) && prevText.split(/\s+/).length <= 12
+        // 다음 줄이 본문 시작(긴 줄·들여쓰기·번호 항목·화자 표시)일 때만. 시처럼 짧은 줄이 이어지면 끊지 않는다.
+        && (l.right >= maxRight * 0.75 || l.x - leftMargin > bodySize * 1.5 || /^(?:\d{1,3}[.)]|[A-Z][a-z]{0,10}:)\s/.test(l.text));
+      if (l.page !== prev.page) brk = ended || sizeJump || headLine;
       else {
         const gap = l.y - prev.y;
-        const sizeJump = Math.abs(l.size - prev.size) > bodySize * 0.2;
-        brk = gap > lineGap * 1.6 || sizeJump
+        brk = gap > lineGap * 1.6 || sizeJump || headLine
           || (ended && (prev.right < maxRight * 0.75 || l.x - leftMargin > bodySize * 1.5));
       }
     }
@@ -152,7 +160,8 @@ export function layoutPdf(pageItems, heights = []) {
     const text = joinBlockLines(para.lines.map((l) => l.text));
     const ratio = para.size / bodySize;
     if (para.lines.length <= 2 && ratio >= 1.3 && !TERMINAL.test(text)) blocks.push({ type: 'heading', level: ratio >= 1.6 ? 1 : 2, text, page: para.page });
-    else blocks.push({ type: 'paragraph', text, page: para.page });
+    // 본문보다 조금 큰 글자(1.08배 이상)의 짧은 줄은 소제목 단서(굵게와 같은 emph)로 넘긴다.
+    else blocks.push({ type: 'paragraph', text, page: para.page, ...(para.lines.length <= 2 && ratio >= 1.08 && !TERMINAL.test(text) ? { emph: true } : {}) });
   }
   flushPage(pages.length);
   if (page > 0) for (const c of cands[page - 1].filter((c) => !c.top)) blocks.push(strip(c));

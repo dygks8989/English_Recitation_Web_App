@@ -86,3 +86,73 @@ self.addEventListener('fetch', (e) => {
     return isolate(await (hit || fresh));
   }));
 });
+
+// ---------- 매일 학습 알림(SRS-STA-014) ----------
+// 설치된 앱에서 Chrome이 주기적 동기화로 깨우면, 알림 켬 · 정한 시각 지남 · 오늘 학습 안 함 · 오늘 아직 안 알림일 때 한 번 알린다.
+// 규칙은 src/learning/reminder.js reminderDue와 같다(서비스 워커는 classic이라 모듈을 가져오지 못해 여기 다시 쓴다).
+const REMINDER_TAG = 'daily-reminder';
+const DB_NAME = 'recitation';
+
+const day = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const req2p = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+
+/** 앱 DB를 연다. 아직 없으면(앱을 한 번도 안 연 경우) 만들지 않고 null — 빈 DB를 만들면 앱의 스키마 생성이 꼬인다. */
+function openAppDb() {
+  return new Promise((resolve) => {
+    const r = indexedDB.open(DB_NAME);
+    r.onupgradeneeded = () => r.transaction.abort();
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => resolve(null);
+    r.onblocked = () => resolve(null);
+  });
+}
+
+async function remindIfDue() {
+  const db = await openAppDb();
+  if (!db) return;
+  try {
+    if (!db.objectStoreNames.contains('settings') || !db.objectStoreNames.contains('stat_daily')) return;
+    const tx = db.transaction(['settings', 'stat_daily'], 'readonly');
+    const st = tx.objectStore('settings');
+    const [en, tm, last] = await Promise.all(['notify.daily', 'notify.time', 'notify.lastShown'].map((k) => req2p(st.get(k))));
+    const now = new Date();
+    const today = day(now);
+    if (!en?.value || last?.value === today) return;
+    const [hh, mm] = String(tm?.value || '20:00').split(':').map(Number);
+    if (now.getHours() * 60 + now.getMinutes() < hh * 60 + (mm || 0)) return;
+    // 학습한 날: 세션·단어 학습·학습 시간 중 하나라도 있는 날(stats.js studyStreak와 같은 기준). 연속 일수는 문구용.
+    const from = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 400);
+    const rows = await req2p(tx.objectStore('stat_daily').index('day').getAll(IDBKeyRange.bound(day(from), today)));
+    const studied = new Set(rows.filter((r) => (r.sessions || 0) > 0 || (r.word_sessions?.length || 0) > 0 || (r.seconds || 0) > 0).map((r) => r.day));
+    if (studied.has(today)) return;
+    let streak = 0;
+    const cur = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    while (studied.has(day(cur))) { streak++; cur.setDate(cur.getDate() - 1); }
+    // 문구는 앱과 같은 ko.json(캐시에 있으면 캐시, 없으면 네트워크).
+    let ko = {};
+    try { ko = await ((await caches.match('./src/i18n/ko.json')) || (await fetch('./src/i18n/ko.json'))).json(); } catch { /* 기본 문구 */ }
+    const body = streak ? String(ko['notify.bodyStreak'] || '').replace('{n}', String(streak)) : ko['notify.body'];
+    await self.registration.showNotification(ko['notify.title'] || 'Study reminder', {
+      body: body || '', tag: REMINDER_TAG, icon: './assets/icons/icon-192.png', badge: './assets/icons/icon-192.png', data: { url: './#/' },
+    });
+    const w = db.transaction('settings', 'readwrite');
+    w.objectStore('settings').put({ key: 'notify.lastShown', value: today, updated_at: now.toISOString() });
+    await new Promise((res) => { w.oncomplete = res; w.onerror = res; });
+  } finally {
+    db.close();
+  }
+}
+
+self.addEventListener('periodicsync', (e) => {
+  if (e.tag === REMINDER_TAG) e.waitUntil(remindIfDue().catch(() => {}));
+});
+
+// 알림을 누르면 열려 있는 앱 창으로 가고, 없으면 새로 연다.
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const url = new URL(e.notification.data?.url || './', self.registration.scope).href;
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+    const win = list.find((c) => c.url.startsWith(self.registration.scope));
+    return win ? win.focus() : self.clients.openWindow(url);
+  }));
+});
