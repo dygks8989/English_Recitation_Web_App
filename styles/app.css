@@ -231,6 +231,17 @@ svg { flex-shrink: 0; }
 .viewer > .appbar .icon-btn, .viewer > .appbar a { color: #fff; }
 .viewer > .appbar .sub { color: rgba(255,255,255,.85); }
 .viewer > .appbar .icon-btn:focus-visible { outline-color: #fff; }
+/* 읽기 화면 스크롤 막대(scrollRail.js): 브라우저 막대 대신 위·아래 고정 막대 사이에만 */
+html.srail-on { scrollbar-width: none; }
+html.srail-on::-webkit-scrollbar { display: none; }
+.srail { position: fixed; right: 0; z-index: 19; width: 14px; pointer-events: none; }
+.srail[hidden] { display: none; }
+.srail-thumb { position: absolute; top: 0; right: 0; width: 14px; pointer-events: auto; touch-action: none; }
+.srail-thumb::after { content: ''; position: absolute; top: 0; bottom: 0; right: 3px; width: 5px; border-radius: 3px; background: var(--sub); opacity: 0; transition: opacity .3s, width .15s; }
+.srail.on .srail-thumb::after { opacity: .55; }
+.srail-thumb:hover::after, .srail.grab .srail-thumb::after { width: 8px; opacity: .75; }
+/* 터치 화면: 흐려져 안 보이는 막대는 가장자리 스크롤을 막지 않는다 */
+@media (hover: none) { .srail:not(.on):not(.grab) .srail-thumb { pointer-events: none; } }
 .sel-menu { position: absolute; top: 52px; right: 6px; min-width: 220px; background: var(--surface); color: var(--ink); border-radius: 14px; box-shadow: 0 8px 28px rgba(0,0,0,.2); padding: 6px; display: flex; flex-direction: column; }
 .sel-menu .menu-item { min-height: var(--tap); border: 0; background: none; border-radius: 10px; text-align: left; padding: 0 12px; font-size: 15px; display: flex; align-items: center; gap: 12px; color: inherit; }
 .sel-menu .menu-item:hover:not(:disabled), .sel-menu .menu-item:focus-visible { background: var(--surface-2); outline: none; }

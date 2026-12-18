@@ -26,6 +26,7 @@ import { IS_EMBED, sendToHost } from '../../core/embed.js';
 import { openRecitationEntry } from './recitationEntry.js';
 import { openMp3Dialog } from '../components/mp3Ui.js';
 import { attachWordPicker } from '../components/wordPick.js';
+import { mountScrollRail } from '../components/scrollRail.js';
 import { createPageCurl } from '../components/pageCurl.js';
 import { openDictionaryForPick, openWordChooser } from '../components/dictPopup.js';
 import { wordTokens, TRANSLATE_MAX_TEXTS } from '../../words/index.js';
@@ -1297,9 +1298,15 @@ export async function renderViewer(main, documentId, focusSid) {
     else { ensureSection(spans[current]); spans[current].scrollIntoView({ block: 'center' }); }
   }
   booting = false;
+  // 스크롤 막대가 위 막대(앱 바·검색·선택 도구)와 아래 재생 막대에 겹치지 않게 그 사이에만 그린다.
+  const unmountRail = mountScrollRail({
+    top: () => Math.max(0, ...[titleBar, searchbar, selbar].filter((b) => !b.hidden).map((b) => b.getBoundingClientRect().bottom)),
+    bottom: () => innerHeight - playerbar.getBoundingClientRect().top,
+  });
   if (focusSid && indexOf.has(focusSid)) { spans[current].classList.add('flash'); spans[current].focus({ preventScroll: true }); }
 
   return () => {
+    unmountRail();
     flushRead();
     clearInterval(readTimer);
     clearInterval(readFlushTimer);
