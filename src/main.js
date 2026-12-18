@@ -14,6 +14,7 @@ import { setTranslateConsentHandler, warmDictionary, migrateVocabMeanings } from
 import { setReminderText, startReminderTimer } from './learning/index.js';
 import { askTranslateConsent } from './ui/components/translateConsent.js';
 import { mountTtsActivity } from './ui/components/ttsActivity.js';
+import { showSplash, hideSplash, hideSplashWhenReady } from './ui/components/splash.js';
 import { applyTheme, computeTheme } from './ui/theme.js';
 import { createShell } from './ui/components/shell.js';
 import { renderLibrary } from './ui/screens/library.js';
@@ -24,6 +25,7 @@ import { renderSettings } from './ui/screens/settings.js';
 import { renderAudioManager } from './ui/screens/audioManager.js';
 import { renderDataErase } from './ui/screens/dataErase.js';
 import { renderLicenses } from './ui/screens/licenses.js';
+import { renderLegal } from './ui/screens/legal.js';
 import { renderReviewStudy } from './ui/screens/review.js';
 import { renderStats } from './ui/screens/stats.js';
 import { renderGrowth } from './ui/screens/growth.js';
@@ -73,6 +75,7 @@ async function checkForUpdate() {
     const { version } = await res.json();
     if (!version || version === APP_VERSION || sessionStorage.getItem(UPDATE_KEY) === version) return;
     sessionStorage.setItem(UPDATE_KEY, version);
+    showSplash(t('app.updating', { version })); // 캐시를 비우고 다시 불러오는 동안 빈 화면 대신 시작 화면
     for (const k of await caches.keys()) if (k.startsWith('recitation-')) await caches.delete(k);
     location.reload();
   } catch { /* 오프라인 등: 지금 버전으로 계속 */ }
@@ -113,6 +116,7 @@ async function main() {
     migrateVocabMeanings().catch(() => {}); // 0.37.0 "뜻 추가"로 단어장에 넣은 뜻을 내 사전으로 옮김(0.39.0)
   } catch (err) {
     console.error(err);
+    hideSplash();
     root.textContent = t('error.db');
     return;
   }
@@ -150,6 +154,7 @@ async function main() {
   }
   const shell = createShell(root);
   const { main: el } = shell;
+  hideSplashWhenReady(el);
   startRouter([
     { pattern: '/', render: () => { shell.setTab('library'); return renderLibrary(el); } },
     { pattern: '/register', render: () => { shell.setTab(null); return renderRegister(el); } },
@@ -172,6 +177,8 @@ async function main() {
     { pattern: '/quiz/:id/:from', render: (p) => { shell.setTab(null); return renderQuizPlay(el, p.id, p.from); } },
     { pattern: '/settings', render: () => { shell.setTab('settings'); return renderSettings(el); } },
     { pattern: '/settings/licenses', render: () => { shell.setTab('settings'); return renderLicenses(el); } },
+    { pattern: '/settings/terms', render: () => { shell.setTab('settings'); return renderLegal(el, 'terms'); } },
+    { pattern: '/settings/privacy', render: () => { shell.setTab('settings'); return renderLegal(el, 'privacy'); } },
     { pattern: '/settings/data', render: () => { shell.setTab('settings'); return renderDataErase(el); } },
     { pattern: '/settings/audio', render: () => { shell.setTab('settings'); return renderAudioManager(el); } },
     { pattern: '/settings/g/:group', render: (p) => { shell.setTab(null); return renderSettings(el, p.group); } },

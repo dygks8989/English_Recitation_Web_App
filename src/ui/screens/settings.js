@@ -16,7 +16,7 @@ import { icon } from '../components/icons.js';
 import { toast } from '../components/feedback.js';
 import { dictCacheCount, clearDictCache } from '../../words/index.js';
 import { runBackup, pickAndRestore, lastBackupText } from '../components/backupUi.js';
-import { BACKUP_REMIND_DAYS } from '../../data/index.js';
+import { BACKUP_REMIND_DAYS, APP_VERSION } from '../../data/index.js';
 import { logSection, onlineUsageLines } from '../components/logSettings.js';
 import { replayTours } from '../components/tutorial.js';
 import { REMINDER_TIMES, reminderStatus, enableReminder, disableReminder, startReminderTimer } from '../../learning/index.js';
@@ -286,13 +286,15 @@ export async function renderSettings(main, focus, again = false) {
         h('span', { class: 'small muted' }, t('settings.tutorialMeta'))),
       icon('chevron', 20)));
 
-  // ---------- 정보: 오픈 소스 라이선스(SRS-MNT-005) ----------
+  // ---------- 정보: 이용약관·개인정보처리방침·오픈 소스 라이선스(SRS-MNT-005) ----------
   const aboutGroup = h('section', { class: 'card', style: 'display: flex; flex-direction: column; gap: 8px', 'aria-labelledby': 'g-about' },
     h('h2', { id: 'g-about', style: 'margin: 0; font-size: 16px' }, t('settings.about')),
-    h('a', { class: 'row', href: '#/settings/licenses', style: 'gap: 8px; min-height: 44px; color: inherit; text-decoration: none' },
-      h('span', { style: 'flex: 1' }, h('span', { style: 'display: block' }, t('settings.licenses')),
-        h('span', { class: 'small muted' }, t('settings.licensesMeta'))),
-      icon('chevron', 20)));
+    ...[['terms', 'settings.terms'], ['privacy', 'settings.privacy'], ['licenses', 'settings.licenses']].map(([path, key]) =>
+      h('a', { class: 'row', href: `#/settings/${path}`, style: 'gap: 8px; min-height: 44px; color: inherit; text-decoration: none' },
+        h('span', { style: 'flex: 1' }, h('span', { style: 'display: block' }, t(key)),
+          h('span', { class: 'small muted' }, t(`${key}Meta`))),
+        icon('chevron', 20))),
+    h('p', { class: 'small muted', style: 'margin: 0' }, t('settings.version', { version: APP_VERSION })));
 
   if (!current()) return; // 그리는 동안 다른 화면으로 이동함
   replaceChildren(main, appBar({ title: t('settings.title'), root: !focus, back: focus ? () => history.back() : undefined, actions: [h('span', { class: 'status-dot', style: 'padding-right: 8px' }, t('settings.autosave'))] }),

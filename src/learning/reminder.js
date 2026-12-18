@@ -135,7 +135,7 @@ export async function checkReminder(now = new Date()) {
   const text = textOf(streak?.days || 0);
   await reg.showNotification(text.title, {
     body: text.body,
-    tag: REMINDER_TAG, icon: './assets/icons/icon-192.png', badge: './assets/icons/icon-192.png', data: { url: './#/' },
+    tag: REMINDER_TAG, icon: './assets/icons/icon-192.png', badge: './assets/icons/icon-monochrome-512.png', data: { url: './#/' },
   });
   await setSetting('notify.lastShown', localDay(now));
   return true;

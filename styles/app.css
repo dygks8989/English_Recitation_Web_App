@@ -1110,3 +1110,10 @@ button.vocab-item { width: 100%; text-align: left; color: inherit; font: inherit
 .toc-bm-go svg, .toc-bm { color: var(--accent-ink); }
 .toc-bm { display: inline-flex; vertical-align: -2px; margin-left: 6px; }
 .nowrap { white-space: nowrap; }
+
+/* 이용약관·개인정보처리방침 */
+.legal { line-height: 1.65; font-size: 14px; }
+.legal p { margin: 0; }
+.legal-sec { display: flex; flex-direction: column; gap: 6px; }
+.legal-sec h2 { margin: 8px 0 0; font-size: 15px; }
+.legal-list { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }

@@ -133,7 +133,7 @@ async function remindIfDue() {
     try { ko = await ((await caches.match('./src/i18n/ko.json')) || (await fetch('./src/i18n/ko.json'))).json(); } catch { /* 기본 문구 */ }
     const body = streak ? String(ko['notify.bodyStreak'] || '').replace('{n}', String(streak)) : ko['notify.body'];
     await self.registration.showNotification(ko['notify.title'] || 'Study reminder', {
-      body: body || '', tag: REMINDER_TAG, icon: './assets/icons/icon-192.png', badge: './assets/icons/icon-192.png', data: { url: './#/' },
+      body: body || '', tag: REMINDER_TAG, icon: './assets/icons/icon-192.png', badge: './assets/icons/icon-monochrome-512.png', data: { url: './#/' },
     });
     const w = db.transaction('settings', 'readwrite');
     w.objectStore('settings').put({ key: 'notify.lastShown', value: today, updated_at: now.toISOString() });

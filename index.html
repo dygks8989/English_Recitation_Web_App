@@ -25,6 +25,22 @@
     } catch (e) { /* 사본 없음: 기본 라이트 */ }
   })();
 </script>
+<style>
+  /* 시작 화면(로딩): 앱 CSS·모듈을 불러오는 동안 보인다. 빨리 끝나면 보이지 않도록 잠깐 뒤에 나타난다. */
+  #splash { position: fixed; inset: 0; z-index: 9999; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+    background: #F6F5F1; color: #18181B; font-family: system-ui, sans-serif; animation: splash-in .2s ease-out .25s both; transition: opacity .25s ease-out; }
+  :root[data-mode='dark'] #splash { background: #121214; color: #F4F4F5; }
+  #splash.now { animation-delay: 0s; }
+  #splash.out { opacity: 0; pointer-events: none; }
+  #splash img { width: 96px; height: 96px; border-radius: 22px; box-shadow: 0 6px 20px rgba(47, 79, 208, .25); }
+  #splash .sp-name { font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
+  #splash .sp-msg { font-size: 14px; opacity: .7; min-height: 1.4em; }
+  #splash .sp-bar { width: 120px; height: 4px; border-radius: 2px; overflow: hidden; background: rgba(127, 127, 127, .2); }
+  #splash .sp-bar::after { content: ''; display: block; width: 40%; height: 100%; border-radius: 2px; background: var(--accent, #2F4FD0); animation: splash-bar 1.1s ease-in-out infinite; }
+  @keyframes splash-in { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes splash-bar { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+  @media (prefers-reduced-motion: reduce) { #splash, #splash .sp-bar::after { animation: none; } }
+</style>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap">
@@ -33,6 +49,23 @@
 </head>
 <body>
 <div id="app" class="app"></div>
+<div id="splash" role="status" aria-live="polite">
+  <img src="assets/icons/icon.svg" alt="">
+  <div class="sp-name">영어 암송</div>
+  <div class="sp-msg">불러오는 중…</div>
+  <div class="sp-bar" aria-hidden="true"></div>
+</div>
+<script>
+  // 시작 화면: 화면 안 뷰어(iframe)에서는 쓰지 않고, 새 버전으로 다시 불러온 직후면 바로 "적용 중"을 보인다(src/ui/components/splash.js가 닫는다).
+  (function () {
+    var s = document.getElementById('splash');
+    if (window.parent !== window && /[?&]embed(=|&|$)/.test(location.search)) { s.remove(); return; }
+    try {
+      var v = sessionStorage.getItem('recitation.updatedTo');
+      if (v) { s.className = 'now'; s.querySelector('.sp-msg').textContent = '새 버전(v' + v + ') 적용 중…'; }
+    } catch (e) { /* 저장소 차단 */ }
+  })();
+</script>
 <noscript>이 앱은 JavaScript가 필요합니다. Chrome 또는 Edge에서 열어 주세요.</noscript>
 </body>
 </html>
