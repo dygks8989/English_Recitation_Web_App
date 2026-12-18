@@ -47,12 +47,15 @@ const BOTTOM_UI = '.tabbar, .playerbar, .savebar, .study-foot, .struct-bar, .voc
  */
 function mountToTop(root) {
   const btn = h('button', { class: 'to-top', type: 'button', hidden: true, 'aria-label': t('common.toTop'), title: t('common.toTop'),
-    onClick: () => scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' }) }, icon('up', 22));
+    onClick: () => (scrollBox() || window).scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' }) }, icon('up', 22));
   root.append(btn);
+  // 창 대신 자기 영역을 스크롤하는 화면(읽기 화면 본문, data-scroller)은 그 영역의 위치를 본다.
+  const scrollBox = () => /** @type {HTMLElement | null} */ (document.querySelector('[data-scroller]'));
   let raf = 0;
   const place = () => {
     raf = 0;
-    const show = scrollY > innerHeight * 0.8;
+    const box = scrollBox();
+    const show = (box ? box.scrollTop : scrollY) > innerHeight * 0.8;
     btn.hidden = !show;
     if (!show) return;
     let occupied = 0;
@@ -66,7 +69,7 @@ function mountToTop(root) {
     btn.style.bottom = `${Math.round(occupied + 12)}px`;
   };
   const schedule = () => { if (!raf) raf = requestAnimationFrame(place); };
-  addEventListener('scroll', schedule, { passive: true });
+  addEventListener('scroll', schedule, { passive: true, capture: true }); // capture: 영역 스크롤도 받는다
   addEventListener('resize', schedule);
   addEventListener('hashchange', () => setTimeout(schedule, 50));
 }

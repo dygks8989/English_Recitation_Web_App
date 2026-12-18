@@ -26,7 +26,6 @@ import { IS_EMBED, sendToHost } from '../../core/embed.js';
 import { openRecitationEntry } from './recitationEntry.js';
 import { openMp3Dialog } from '../components/mp3Ui.js';
 import { attachWordPicker } from '../components/wordPick.js';
-import { mountScrollRail } from '../components/scrollRail.js';
 import { createPageCurl } from '../components/pageCurl.js';
 import { openDictionaryForPick, openWordChooser } from '../components/dictPopup.js';
 import { wordTokens, TRANSLATE_MAX_TEXTS } from '../../words/index.js';
@@ -824,6 +823,9 @@ export async function renderViewer(main, documentId, focusSid) {
   const nextPageBtn = h('button', { class: 'icon-btn page-btn', 'aria-label': t('viewer.nextPage'), onClick: () => turnPage(1) }, icon('chevron', 20));
   const pageFoot = h('div', { class: 'page-foot small' }, prevPageBtn, pageNo, nextPageBtn);
   const sheet = h('div', { class: 'page-sheet' }, reader, pageFoot);
+  // 스크롤 모드의 스크롤 영역: 창 전체가 아니라 위 막대와 아래 재생 막대 사이만 스크롤해 브라우저 스크롤 막대도 그 사이에만 그려진다.
+  // (창 스크롤이면 막대가 화면 전체 높이로 위 메뉴 막대까지 겹친다.) 맨 위로 버튼·keepScroll은 data-scroller를 찾는다.
+  const scroller = h('div', { class: 'viewer-body', dataset: { scroller: '' } }, sheet, tocPanel);
   let quietUntil = 0;
   const quietScroll = () => { quietUntil = performance.now() + 700; };
   /** 쪽 크기(단 너비 W, 한 쪽 이동 폭 step)와 쪽 수. */
@@ -832,11 +834,11 @@ export async function renderViewer(main, documentId, focusSid) {
     const wasPaged = viewer.classList.contains('paged');
     viewer.classList.toggle('paged', paged);
     applySections();
+    viewer.style.setProperty('--pb', playerbar.offsetHeight + 'px');
     if (!paged) {
       reader.style.height = ''; reader.style.columnWidth = ''; reader.style.columnGap = '';
       return;
     }
-    viewer.style.setProperty('--pb', playerbar.offsetHeight + 'px');
     // 틀 높이: 화면 높이에서 앱 바·검색 막대·재생 막대를 뺀 나머지(종이 틀이 flex로 채운다). 본문 높이를 px로 고정해야 다단이 쪽이 된다.
     reader.style.height = '';
     reader.style.columnWidth = '';
@@ -947,7 +949,7 @@ export async function renderViewer(main, documentId, focusSid) {
     fb[0].disabled = k <= 0; fb[1].disabled = k >= secCount - 1;
     copy.append(...blocks.filter((b) => secOfBlock.get(b) === k).map(strip), foot);
     // 맨 위: 스크롤이 0일 때 본문 위치(페이지 맨 위에서 본문까지의 거리)
-    const y = (atTop ? rr.top + scrollY : rr.top) - top;
+    const y = (atTop ? rr.top + scroller.scrollTop : rr.top) - top;
     const content = h('div', { class: 'sec-snap' }, h('div', { style: `transform: translateY(${y}px)` }, copy));
     return createPageCurl({ content, rect: { left: rr.left, top, width: rr.width, height: bottom - top }, host: viewer });
   }
@@ -955,7 +957,7 @@ export async function renderViewer(main, documentId, focusSid) {
   function gotoSection(k) {
     showSection(k);
     quietScroll();
-    scrollTo({ top: 0, behavior: 'instant' });
+    scroller.scrollTo({ top: 0, behavior: 'instant' });
     const [a] = secRange[secIdx];
     if (spans[a]) { current = a; position.change(sentences[a].id); paint(); }
   }
@@ -963,7 +965,7 @@ export async function renderViewer(main, documentId, focusSid) {
   const unit = () => (paged
     ? { idx: pageIdx, count: pageCount, go: (k) => { showPage(k); syncPosition(true); }, curl: (k) => makeCurl(k), back: () => { const k = pageIdx; return () => showPage(k); } }
     : { idx: secIdx, count: sectioned() ? secCount : 1, go: gotoSection, curl: (k, atTop) => makeSecCurl(k, atTop),
-      back: () => { const k = secIdx, y = scrollY, c = current; return () => { showSection(k); scrollTo({ top: y, behavior: 'instant' }); current = c; position.change(sentences[c].id); paint(); }; } });
+      back: () => { const k = secIdx, y = scroller.scrollTop, c = current; return () => { showSection(k); scroller.scrollTo({ top: y, behavior: 'instant' }); current = c; position.change(sentences[c].id); paint(); }; } });
 
   // ---------- 쪽 넘김 효과: 종이 틀 전체가 모서리부터 말려 올라가며 넘어간다(ui/components/pageCurl.js) ----------
   /** @type {(() => void) | null} 진행 중인 넘김을 바로 끝내는 함수 */
@@ -1065,7 +1067,7 @@ export async function renderViewer(main, documentId, focusSid) {
       paintPage();
     }, SCROLL_IDLE_MS);
   };
-  addEventListener('scroll', onScroll, { passive: true });
+  scroller.addEventListener('scroll', onScroll, { passive: true });
   reader.addEventListener('scroll', onScroll, { passive: true });
   addEventListener('resize', layout);
   // 끌어서 쪽 넘기기(페이지 모드): 손가락(어디서나) 또는 마우스(문장 밖 여백에서 시작 — 문장 위 끌기는 구 선택)로
@@ -1275,7 +1277,7 @@ export async function renderViewer(main, documentId, focusSid) {
   titleBar.classList.add('two-line'); // 긴 제목이 아이콘 4개에 밀려 '…'로 잘리지 않게 두 줄까지 보인다
   const titleEl = /** @type {HTMLElement} */ (titleBar.querySelector('h1'));
   const viewer = h('div', { class: 'viewer' }, titleBar, searchbar, selbar,
-    h('div', { class: 'viewer-body' }, sheet, tocPanel), tocScrim, playerbar);
+    scroller, tocScrim, playerbar);
   replaceChildren(main, viewer);
   { const here = location.hash; maybeStartTour('viewer', () => location.hash === here); }
   // 번역 펼침·메모 표시 등 본문이 바뀌거나 글꼴이 늦게 로드되면 쪽을 다시 나눈다(지금 보던 줄 유지).
@@ -1298,15 +1300,9 @@ export async function renderViewer(main, documentId, focusSid) {
     else { ensureSection(spans[current]); spans[current].scrollIntoView({ block: 'center' }); }
   }
   booting = false;
-  // 스크롤 막대가 위 막대(앱 바·검색·선택 도구)와 아래 재생 막대에 겹치지 않게 그 사이에만 그린다.
-  const unmountRail = mountScrollRail({
-    top: () => Math.max(0, ...[titleBar, searchbar, selbar].filter((b) => !b.hidden).map((b) => b.getBoundingClientRect().bottom)),
-    bottom: () => innerHeight - playerbar.getBoundingClientRect().top,
-  });
   if (focusSid && indexOf.has(focusSid)) { spans[current].classList.add('flash'); spans[current].focus({ preventScroll: true }); }
 
   return () => {
-    unmountRail();
     flushRead();
     clearInterval(readTimer);
     clearInterval(readFlushTimer);
@@ -1316,7 +1312,7 @@ export async function renderViewer(main, documentId, focusSid) {
     document.fonts?.removeEventListener('loadingdone', onFonts);
     flipDone?.();
     document.removeEventListener('keydown', onKey);
-    removeEventListener('scroll', onScroll);
+    scroller.removeEventListener('scroll', onScroll);
     removeEventListener('resize', layout);
     removeEventListener('pointermove', onDragMove);
     removeEventListener('pointerup', onDragUp);

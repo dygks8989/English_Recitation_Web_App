@@ -119,7 +119,7 @@ export function openSheet(opt) {
 export function keepScroll(overlay) {
   const x = scrollX, y = scrollY;
   const hash = location.hash;
-  const boxes = [...document.querySelectorAll('.reader, main')].map((el) => ({ el, left: el.scrollLeft, top: el.scrollTop }));
+  const boxes = [...document.querySelectorAll('.reader, main, [data-scroller]')].map((el) => ({ el, left: el.scrollLeft, top: el.scrollTop }));
   let typed = false;
   overlay.addEventListener('focusin', (e) => { if (/** @type {HTMLElement} */ (e.target).matches?.('input, textarea, select, [contenteditable]')) typed = true; });
   return () => {
