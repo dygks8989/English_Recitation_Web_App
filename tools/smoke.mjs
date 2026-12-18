@@ -1186,9 +1186,9 @@ try {
   await page.locator('.pkg-card', { hasText: 'The Gettysburg Address' }).locator('.cat-chip', { hasText: '역사' }).waitFor();
   // 내 사전 화면: "nation"을 기독교 카테고리로(역사 패키지에는 적용 안 됨)
   await page.goto(base + '#/words');
-  await page.getByRole('link', { name: '내 사전' }).click();
-  await page.getByText('아직 등록한 뜻이 없습니다').waitFor();
-  await page.getByRole('button', { name: '뜻 추가' }).click();
+  await page.getByRole('link', { name: '용어집' }).click();
+  await page.getByText('아직 등록한 용어가 없어요').waitFor();
+  await page.getByRole('button', { name: '용어 추가' }).click();
   let udDlg = page.getByRole('alertdialog');
   await udDlg.locator('#ud-term').fill('nation');
   await udDlg.locator('#ud-ko-0').fill('민족(교회)');
@@ -1199,8 +1199,8 @@ try {
   await udDlg.locator('summary', { hasText: '종교' }).click();
   await udDlg.getByRole('button', { name: '기독교', exact: true }).click();
   await udDlg.getByRole('button', { name: '저장', exact: true }).click();
-  await page.locator('.udict-row', { hasText: '민족(교회)' }).locator('.cat-chip', { hasText: '기독교' }).waitFor();
-  await page.locator('.udict-row .ud-sense-view', { hasText: '나라를 세우다, 민족을 이루다' }).locator('.pos-tag', { hasText: '동사' }).waitFor();
+  await page.locator('.udict-item', { hasText: '민족(교회)' }).locator('.cat-chip', { hasText: '기독교' }).waitFor();
+  await page.locator('.udict-item .ud-sense-view', { hasText: '나라를 세우다, 민족을 이루다' }).locator('.pos-tag', { hasText: '동사' }).waitFor();
   // 사전 팝업에서 바로 추가(기본 카테고리 = 패키지 카테고리 "역사")
   await page.goto(base + `#/doc/${gid}`);
   await page.locator('.reader .s').first().waitFor();
@@ -1208,7 +1208,7 @@ try {
   await page.mouse.dblclick(pt.x, pt.y);
   await dsheet.locator('.dict-term h2', { hasText: /^nation$/ }).waitFor();
   if (await dsheet.locator('.dict-user').count()) fail('DIC-009: 다른 카테고리 뜻이 표시됨');
-  await dsheet.getByRole('button', { name: '내 사전에 뜻 추가' }).click();
+  await dsheet.getByRole('button', { name: '용어집에 등록' }).click();
   udDlg = page.getByRole('alertdialog');
   if ((await udDlg.locator('#ud-term').inputValue()) !== 'nation') fail('DIC-009: 표제어 기본값');
   await udDlg.getByText('선택: 역사').waitFor();
@@ -1228,7 +1228,7 @@ try {
   await page.locator('.selbar').getByRole('button', { name: '번역' }).click();
   await page.locator('.selbar').getByRole('button', { name: '선택 해제' }).click();
   await page.goto(base + '#/words/dict');
-  await page.getByText('2개 / 전체 2개').waitFor();
+  await page.getByText('용어 2개 / 전체 2개').waitFor();
   await page.screenshot({ path: `${OUT}/03f-user-dict.png` });
   // 5) 검색 실패(E-DIC-002) → 다시 시도 → 결과 없음(E-DIC-001) + 유사 단어 → 이동
   await page.goto(base + '#/register');
@@ -1333,6 +1333,14 @@ try {
   // 레이블 만들기(색 선택) + 중복 이름 거부
   await afterOverlay();
   await page.goto(base + '#/words');
+  await page.getByText('단어 4개 / 전체 4개').waitFor();
+  // 내 단어 "단어 추가": 단어를 입력하면 사전 창이 열린다(용어집 "용어 추가"와 같은 자리)
+  await page.getByRole('button', { name: '단어 추가' }).click();
+  await page.locator('#dlg-in').fill('endure');
+  await page.getByRole('alertdialog').getByRole('button', { name: '찾기' }).click();
+  await dsheet.locator('.dict-term h2', { hasText: /^endure$/ }).waitFor();
+  await dsheet.getByRole('button', { name: '단어장에 있음' }).waitFor();
+  await page.keyboard.press('Escape');
   await page.getByText('단어 4개 / 전체 4개').waitFor();
   await page.getByRole('link', { name: '레이블', exact: true }).click();
   for (const [name, i] of [['Gettysburg', 3], ['verbs', 6]]) {
@@ -2791,7 +2799,7 @@ try {
     ['#/stats', 'growth', () => page.locator('.growth-level').waitFor()],
     ['#/stats/detail', 'stats', () => page.locator('.card').first().waitFor()],
     ['#/words', 'words', () => page.locator('.vocab-list').waitFor()],
-    ['#/words/dict', 'userDict', () => page.locator('.udict-list').waitFor()],
+    ['#/words/dict', 'userDict', () => page.locator('.vocab-list .udict-item').first().waitFor()],
     ['#/register', 'register', () => page.locator('#reg-text').waitFor()],
     ['#/settings/data', 'erase', () => page.locator('.card').first().waitFor()],
     ['#/settings/audio', 'audio', () => page.locator('.page').first().waitFor()],

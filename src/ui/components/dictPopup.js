@@ -33,8 +33,10 @@ export const EXAMPLE_LIMIT = 3;
  *   actions?: (res: any, query: DictQuery) => Node | null,
  *   onManual?: (term: string) => void,
  *   categories?: string[],
+ *   onClose?: () => void,
  * }} DictPopupOptions
  *   categories: 지금 패키지의 카테고리(사용자 사전 적용 범위, 없으면 모든 항목)
+ *   onClose: 팝업이 닫힌 뒤(단어장 목록 새로 그리기 등)
  *   actions: 결과 머리에 붙일 버튼(기본: 단어장 즐겨찾기 ☆/★), onManual: 결과 없음·실패 시 "직접 등록"(기본: 단어장 직접 등록)
  */
 
@@ -150,6 +152,7 @@ export function openDictionary(query, opt = {}) {
     clearPick();
     /** @type {any} */ (prevFocus)?.focus?.({ preventScroll: true });
     restoreScroll();
+    opt.onClose?.();
   }
   function go(q) { stack.push(current); current = q; run(); }
   function back() { if (stack.length) { current = /** @type {DictQuery} */ (stack.pop()); run(); } }

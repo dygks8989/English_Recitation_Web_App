@@ -7,7 +7,8 @@ import { t } from '../../core/i18n.js';
 import { listVocabulary, listLabels, filterSortVocab, removeFavorites } from '../../words/index.js';
 import { appBar } from '../components/shell.js';
 import { icon } from '../components/icons.js';
-import { toast, confirmDialog } from '../components/feedback.js';
+import { toast, confirmDialog, promptDialog } from '../components/feedback.js';
+import { openDictionary } from '../components/dictPopup.js';
 import { labelChip, openLabelAssign } from '../components/vocabUi.js';
 import { presetWordStudy } from './wordStudy.js';
 
@@ -68,6 +69,7 @@ export async function renderWords(main) {
     if (!items.length) replaceChildren(listEl, h('li', { class: 'empty' }, h('h2', null, t('wbk.empty.title')), h('p', { class: 'muted', style: 'margin: 0' }, t('wbk.empty.body'))));
     else if (!shown.length) replaceChildren(listEl, h('li', { class: 'muted small', style: 'padding: 16px 4px' }, t('wbk.noMatch')));
     selBar.hidden = !selecting;
+    main.querySelector('.fab')?.toggleAttribute('hidden', selecting);
     replaceChildren(selBar, h('span', { style: 'flex: 1' }, t('wbk.picked', { n: picked.size })),
       h('button', { class: 'btn small-btn', onClick: () => { picked = new Set(shown.map((x) => x.vocab.id)); paintList(); } }, t('wbk.pickAll')),
       h('button', { class: 'btn small-btn', disabled: !picked.size, onClick: assign }, icon('label', 18), t('wbk.assign')),
@@ -99,6 +101,14 @@ export async function renderWords(main) {
     await reload();
   }
 
+  /** 단어 추가: 단어·구를 입력하면 사전 팝업을 열어 ☆ 또는 "뜻 추가"로 담는다(용어집 "용어 추가"와 같은 자리). */
+  async function addWord() {
+    const term = (await promptDialog({ title: t('wbk.addWordTitle'), label: t('wbk.term'), maxlength: 100, confirmLabel: t('wbk.addWordGo') }))?.trim();
+    if (!term) return;
+    const words = term.split(/\s+/);
+    openDictionary(words.length > 1 ? { kind: 'phrase', words } : { kind: 'word', surface: words[0] }, { onClose: () => { reload(); } });
+  }
+
   paintFilters();
   paintList();
   replaceChildren(main, appBar({ title: t('wbk.title'), root: true, actions: [
@@ -113,15 +123,17 @@ export async function renderWords(main) {
       h('div', { class: 'row' }, countEl, h('span', { class: 'spacer' }), sortSel, selectBtn),
       listEl),
     selBar,
+    h('button', { class: 'fab', onClick: addWord }, icon('plus', 20), t('wbk.addWord')),
   );
 }
 
 /**
- * 단어장 탭 위쪽 전환(단어장 / 내 사전, SRS-DIC-009 ⑥): 내 사전도 단어장 탭 안에서 카테고리별로 보고 찾고 고친다.
+ * 단어장 탭 위쪽 전환(내 단어 / 용어집, SRS-DIC-009 ⑥): 내 단어 = 즐겨찾기한 단어(사전 뜻 보완·단어 학습),
+ * 용어집 = 사용자가 정한 실무·전문 용어(카테고리별로 사전·번역에 먼저 적용). 두 화면은 같은 구성으로 그린다.
  * @param {'words'|'dict'} cur
  */
 export function wordsSwitch(cur) {
   return h('nav', { class: 'segmented words-switch', 'aria-label': t('wbk.switch') },
-    [['words', '#/words', 'wbk.title'], ['dict', '#/words/dict', 'udict.title']].map(([id, href, key]) =>
+    [['words', '#/words', 'wbk.tabMine'], ['dict', '#/words/dict', 'udict.title']].map(([id, href, key]) =>
       h('a', { href, dataset: { replace: '' }, 'aria-current': cur === id ? 'page' : null }, t(key))));
 }
