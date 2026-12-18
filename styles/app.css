@@ -170,8 +170,6 @@ svg { flex-shrink: 0; }
 .bm-mark { display: inline-flex; align-items: center; gap: 3px; margin: 0 4px; padding: 1px 7px 1px 5px; border-radius: 0 10px 10px 0; background: var(--accent); color: var(--accent-ink-on, #fff); font-family: var(--font-ui); font-size: 11px; font-weight: 700; line-height: 18px; vertical-align: 2px; white-space: nowrap; }
 .bm-mark svg { flex: none; }
 /* 내 사전 품사별 뜻(SRS-DIC-009 ⑤) */
-.ud-senses { display: flex; flex-direction: column; gap: 8px; }
-.ud-sense { display: grid; grid-template-columns: 7.5em minmax(0, 1fr) auto; gap: 6px; align-items: center; }
 .ud-senses-view { display: flex; flex-direction: column; gap: 2px; }
 .ud-sense-view { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
 .pos-tag { flex: none; display: inline-block; padding: 0 6px; border-radius: 6px; background: var(--surface-2); color: var(--sub); font-size: 12px; font-weight: 600; line-height: 20px; }
@@ -775,7 +773,7 @@ label.vocab-item input { grid-area: chk; width: 22px; height: 22px; accent-color
 .sheet-item[aria-checked='true'] .check-box, .sheet-item[aria-checked='mixed'] .check-box { background: var(--accent); border-color: var(--accent); color: #fff; }
 .word-detail .dict-term h2 { font-size: 26px; }
 .sense-edit { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; }
-.sense-edit .select { width: 108px; flex-shrink: 0; }
+.sense-edit .select { width: 108px; flex-shrink: 0; padding-left: 10px; padding-right: 4px; }
 .sense-edit .input { flex: 1; min-width: 0; }
 .sense-edit .examples { margin: 4px 0 0; padding-left: 16px; font-size: 13px; color: var(--sub); font-style: italic; }
 .ctx-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
@@ -959,7 +957,10 @@ label.vocab-item input { grid-area: chk; width: 22px; height: 22px; accent-color
 .dict-user-main { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--ink); }
 .dict-user-main p { flex-basis: 100%; }
 .dict-user-term { flex-basis: 100%; font-family: var(--font-read); font-size: 16px; font-weight: 600; color: var(--accent-ink); }
-.dict-user-add { align-self: flex-start; }
+.dict-user-add { gap: 4px; flex-wrap: wrap; }
+.dict-user-row { display: flex; align-items: flex-start; gap: 6px; }
+.dict-mine-list { flex: 1; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.sense-editor { display: flex; flex-direction: column; gap: 10px; }
 .udict-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .udict-row { width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; text-align: left; border: 0; color: inherit; font: inherit; cursor: pointer; }
 .udict-term { font-weight: 700; font-family: var(--font-read); }

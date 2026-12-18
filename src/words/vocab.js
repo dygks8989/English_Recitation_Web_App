@@ -3,7 +3,7 @@
  *
  * 레코드
  * - vocabulary: { id, lemma(소문자 원형·원형 구, UNIQUE), display(표시 표제어), entry_kind('word'|'idiom'|'phrase'),
- *   senses[{ pos, ko, en, examples[] }], phonetic, memo(0~500자), source('dict'|'manual'), mastery(0~5), next_review_at(등록 즉시 복습 대상, 이후 학습 결과로 산출 — SRS-STA-006), created_at, updated_at }
+ *   senses[{ pos, ko, en, examples[], mine?(사용자가 더하거나 고친 뜻 — 사전 팝업 "내 뜻") }], phonetic, memo(0~500자), source('dict'|'manual'), mastery(0~5), next_review_at(등록 즉시 복습 대상, 이후 학습 결과로 산출 — SRS-STA-006), created_at, updated_at }
  * - vocabulary_contexts: { id, vocabulary_id, sentence_id, document_id, sentence_snapshot(등록 시점 텍스트), created_at } — 단어당 최대 20개
  * - vocabulary_labels: { id, name(1~30자, 중복 불가), description(0~200자), color(12색), created_at } — 최대 100개
  * - vocabulary_label_map: { vocabulary_id, label_id } — 단어당 최대 20개
@@ -24,6 +24,16 @@ const V = STORES.vocabulary, C = STORES.vocabularyContexts, L = STORES.vocabular
 export const lemmaKey = (term) => String(term || '').trim().replace(/\s+/g, ' ').toLowerCase();
 
 const req = (r) => promisify(r);
+
+/**
+ * 뜻 목록 정리: 뜻·풀이가 빈 줄은 빼고, 예문은 3개까지, 사용자 뜻 표시(mine)는 참일 때만 둔다.
+ * @param {any[]} senses
+ */
+export function cleanSenses(senses) {
+  return senses.filter((s) => String(s.ko || s.en || '').trim()).map((s) => ({
+    pos: s.pos || 'other', ko: String(s.ko || '').trim().slice(0, VOCAB_LIMITS.meaning), en: String(s.en || ''), examples: [...(s.examples || [])].slice(0, 3),
+    ...(s.mine ? { mine: true } : {}) }));
+}
 
 /**
  * 원형으로 단어 조회.
@@ -59,7 +69,7 @@ export async function addFavorite(input) {
       const at = now();
       vocab = {
         id: newId(), lemma: key, display: String(input.display || input.term).trim(), entry_kind: input.kind || (key.includes(' ') ? 'idiom' : 'word'),
-        senses: (input.senses || []).map((s) => ({ pos: s.pos || 'other', ko: String(s.ko || ''), en: String(s.en || ''), examples: [...(s.examples || [])].slice(0, 3) })),
+        senses: cleanSenses(input.senses || []),
         phonetic: input.phonetic || '', memo, source: input.source || 'dict', mastery: 0, next_review_at: at, created_at: at, updated_at: at,
       };
       await req(vs.add(vocab));
@@ -108,7 +118,7 @@ export async function updateVocab(id, patch) {
     if (!v) throw new KeyedError('wbk.err.notFound');
     const next = { ...v, updated_at: now() };
     if (patch.memo !== undefined) next.memo = patch.memo;
-    if (patch.senses) next.senses = patch.senses.filter((s) => String(s.ko || s.en || '').trim()).map((s) => ({ pos: s.pos || 'other', ko: String(s.ko || '').slice(0, VOCAB_LIMITS.meaning), en: String(s.en || ''), examples: s.examples || [] }));
+    if (patch.senses) next.senses = cleanSenses(patch.senses);
     await req(tx.objectStore(V).put(next));
     return next;
   });

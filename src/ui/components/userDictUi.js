@@ -1,13 +1,17 @@
 /**
  * 사용자 사전 UI(SRS-DIC-009): 항목 편집 대화상자, 사전 팝업·문장 번역의 "내 사전" 표시.
  */
-import { h, replaceChildren } from '../../core/dom.js';
+import { h } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { listAllCategories, categoryMap } from '../../data/index.js';
-import { saveUserEntry, deleteUserEntries, USER_DICT_LIMITS, POS_KEYS, entrySenses } from '../../words/index.js';
+import { saveUserEntry, deleteUserEntries, USER_DICT_LIMITS, entrySenses } from '../../words/index.js';
+import { senseEditor } from './senseEditor.js';
 import { icon } from './icons.js';
 import { toast, confirmDialog } from './feedback.js';
 import { categoryPicker, categoryChips } from './categoryUi.js';
+
+/** 편집기 줄 수 한도(저장 한도는 품사 10개 × 품사마다 뜻 20개). */
+const SENSE_ROWS_MAX = 30;
 
 const field = (id, label, control, hint) => h('div', { class: 'field' }, h('label', { for: id }, label), control, hint ? h('span', { class: 'small muted' }, hint) : null);
 
@@ -19,26 +23,16 @@ const field = (id, label, control, hint) => h('div', { class: 'field' }, h('labe
 export async function openUserEntryEditor(opt = {}) {
   const e = opt.entry || null;
   const term = h('input', { id: 'ud-term', class: 'input', lang: 'en', value: e?.term ?? opt.term ?? '', maxlength: USER_DICT_LIMITS.term, required: true });
-  // 품사별 뜻(SRS-DIC-009 ⑤): 줄마다 [품사][뜻들(쉼표로 여러 개)][지우기], "품사 추가"로 줄을 늘린다.
-  const rows = (e ? entrySenses(e) : [{ pos: '', meanings: [] }]).map((x) => ({ pos: x.pos, text: x.meanings.join(', ') }));
-  const sensesBox = h('div', { class: 'ud-senses', id: 'ud-senses' });
-  const paintSenses = () => replaceChildren(sensesBox, ...rows.map((r, i) => h('div', { class: 'ud-sense' },
-    h('select', { class: 'select', 'aria-label': t('udict.posN', { n: i + 1 }), onChange: (ev) => { r.pos = ev.currentTarget.value; } },
-      h('option', { value: '' }, t('udict.posNone')), POS_KEYS.map((p) => h('option', { value: p, selected: p === r.pos }, t(`dict.pos.${p}`)))),
-    h('input', { class: 'input', id: i === 0 ? 'ud-meaning' : undefined, value: r.text, maxlength: USER_DICT_LIMITS.meaning, placeholder: t('udict.meaningPh'), 'aria-label': t('udict.meaningN', { n: i + 1 }),
-      onInput: (ev) => { r.text = ev.currentTarget.value; } }),
-    rows.length > 1 ? h('button', { type: 'button', class: 'icon-btn', 'aria-label': t('udict.senseRemove', { n: i + 1 }), onClick: () => { rows.splice(i, 1); paintSenses(); } }, icon('close', 18)) : null)),
-    rows.length < USER_DICT_LIMITS.senses ? h('button', { type: 'button', class: 'btn ghost', style: 'align-self: flex-start', onClick: () => {
-      rows.push({ pos: '', text: '' }); paintSenses();
-      /** @type {HTMLElement} */ (sensesBox.querySelectorAll('.ud-sense select')[rows.length - 1])?.focus();
-    } }, icon('plus', 18), t('udict.senseAdd')) : null);
-  paintSenses();
+  // 뜻(SRS-DIC-009 ⑤): 단어장과 같은 편집기 — 줄마다 [품사][뜻][지우기], "뜻 추가"로 줄을 늘린다. 저장 때 같은 품사끼리 합친다.
+  const rows = e ? entrySenses(e).flatMap((x) => x.meanings.map((m) => ({ pos: x.pos, ko: m }))) : [];
+  if (!rows.length) rows.push({ pos: '', ko: '' });
+  const editor = senseEditor({ rows, allowNoPos: true, max: SENSE_ROWS_MAX, maxLength: USER_DICT_LIMITS.meaning, placeholder: t('udict.meaningPh'), idPrefix: 'ud' });
   const note = h('textarea', { id: 'ud-note', class: 'textarea', maxlength: USER_DICT_LIMITS.note, style: 'min-height: 64px; font-family: var(--font-ui); font-size: 15px' }, e?.note ?? '');
   const picker = await categoryPicker(e ? e.categories : (opt.categories || []), { id: 'ud-cats' });
   let deleted = false;
   const content = h('div', { class: 'stack' },
     field('ud-term', t('udict.term'), term),
-    h('div', { class: 'field' }, h('span', { class: 'label' }, t('udict.senses')), sensesBox, h('span', { class: 'small muted' }, t('udict.meaningHint'))),
+    h('div', { class: 'field' }, h('span', { class: 'label' }, t('udict.senses')), editor.el, h('span', { class: 'small muted' }, t('udict.meaningHint'))),
     field('ud-note', t('udict.note'), note),
     h('div', { class: 'field' }, h('span', { class: 'label' }, t('udict.categories')), h('span', { class: 'small muted' }, t('udict.categoriesHint')), picker.el),
     e ? h('button', { type: 'button', class: 'btn danger-text', style: 'align-self: flex-start', onClick: async () => {
@@ -50,17 +44,17 @@ export async function openUserEntryEditor(opt = {}) {
       content.closest('.dialog')?.querySelector('.dialog-actions .btn')?.click();
     } }, icon('trash', 16), t('udict.delete')) : null);
   let saved = null;
-  const ok = await confirmDialog({ title: t(e ? 'udict.editTitle' : 'udict.newTitle'), content, confirmLabel: t('common.save'),
+  const ok = await confirmDialog({ title: t(e ? 'udict.editTitle' : 'udict.newTitle'), content, confirmLabel: t('common.save'), pinTop: true,
     onConfirm: () => {
       if (!term.value.trim()) { term.focus(); toast(t('udict.err.term')); return false; }
-      if (!rows.some((r) => r.text.trim())) { /** @type {HTMLElement} */ (sensesBox.querySelector('input'))?.focus(); toast(t('udict.err.meaning')); return false; }
+      if (!rows.some((r) => r.ko.trim())) { editor.focusFirstEmpty(); toast(t('udict.err.meaning')); return false; }
       return true;
     } });
   if (deleted) return { deleted: true };
   if (!ok) return null;
   try {
     const valid = new Set((await listAllCategories()).map((c) => c.id));
-    saved = await saveUserEntry({ id: e?.id, term: term.value, senses: rows.map((r) => ({ pos: r.pos, meanings: r.text })), note: note.value, categories: picker.value() }, valid);
+    saved = await saveUserEntry({ id: e?.id, term: term.value, senses: rows.map((r) => ({ pos: r.pos, meanings: r.ko })), note: note.value, categories: picker.value() }, valid);
     toast(t('udict.saved', { term: saved.term }));
     return saved;
   } catch (err) { toast(t(err.key || 'udict.err.save', err.params)); return null; }

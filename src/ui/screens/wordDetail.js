@@ -11,7 +11,8 @@ import { getVocabDetail, updateVocab, removeFavorites, removeContext, VOCAB_LIMI
 import { appBar } from '../components/shell.js';
 import { icon } from '../components/icons.js';
 import { toast, confirmDialog } from '../components/feedback.js';
-import { labelChip, openLabelAssign, posSelect } from '../components/vocabUi.js';
+import { labelChip, openLabelAssign } from '../components/vocabUi.js';
+import { senseEditor } from '../components/senseEditor.js';
 
 const fmtTime = (d) => d.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
 const fmtDate = (iso) => new Date(iso).toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric' });
@@ -59,25 +60,8 @@ export async function renderWordDetail(main, id) {
   });
   const changed = () => saver.change(null);
 
-  // ---------- 뜻 ----------
-  const senseBox = h('ol', { class: 'sense-edit' });
-  function paintSenses() {
-    replaceChildren(senseBox, ...senses.map((s, i) => {
-      const pos = posSelect(`ws-pos-${i}`, s.pos);
-      pos.addEventListener('change', () => { s.pos = pos.value; changed(); });
-      pos.setAttribute('aria-label', t('wbk.posN', { n: i + 1 }));
-      const ko = h('input', { class: 'input', value: s.ko, maxlength: VOCAB_LIMITS.meaning, 'aria-label': t('wbk.meaningN', { n: i + 1 }),
-        onInput: (e) => { s.ko = e.currentTarget.value; changed(); } });
-      return h('li', null,
-        h('div', { class: 'row', style: 'gap: 6px' }, pos, ko,
-          h('button', { class: 'icon-btn sm', 'aria-label': t('wbk.removeSense', { n: i + 1 }), onClick: () => { senses.splice(i, 1); paintSenses(); changed(); } }, icon('close', 18))),
-        s.en ? h('span', { class: 'small muted', lang: 'en' }, s.en) : null,
-        s.examples?.length ? h('ul', { class: 'examples' }, s.examples.map((x) => h('li', { lang: 'en' }, x))) : null);
-    }));
-  }
-  paintSenses();
-  const addSense = h('button', { class: 'btn ghost', onClick: () => { senses.push({ pos: senses[0]?.pos || 'noun', ko: '', en: '', examples: [] }); paintSenses(); /** @type {HTMLElement} */ (senseBox.lastElementChild?.querySelector('input'))?.focus(); } },
-    icon('plus', 18), t('wbk.addSense'));
+  // ---------- 뜻(공용 편집기: 사전 팝업 "뜻 추가"·내 사전과 같은 모양) ----------
+  const senseEd = senseEditor({ rows: senses, maxLength: VOCAB_LIMITS.meaning, idPrefix: 'ws', onChange: changed });
 
   // ---------- 메모 ----------
   const memoCount = h('span', { class: 'small muted' }, `${memo.length}/${VOCAB_LIMITS.memo}`);
@@ -130,7 +114,7 @@ export async function renderWordDetail(main, id) {
         h('p', { class: 'small', style: 'margin: 0' }, stats.total ? t('wbk.statLine', { rate: stats.rate, correct: stats.correct, total: stats.total }) : t('wbk.noStudyLong')),
         h('p', { class: 'small muted', style: 'margin: 0' }, t('wbk.addedAt', { date: fmtDate(v.created_at) }))),
       h('section', { class: 'card stack', 'aria-labelledby': 'wd-lb' }, h('h3', { id: 'wd-lb', class: 'settings-sub' }, t('wbk.labels')), labelRow),
-      h('section', { class: 'card stack', 'aria-labelledby': 'wd-mean' }, h('h3', { id: 'wd-mean', class: 'settings-sub' }, t('wbk.meanings')), senseBox, addSense),
+      h('section', { class: 'card stack', 'aria-labelledby': 'wd-mean' }, h('h3', { id: 'wd-mean', class: 'settings-sub' }, t('wbk.meanings')), senseEd.el),
       h('section', { class: 'card stack', 'aria-labelledby': 'wd-memo-h' },
         h('div', { class: 'row' }, h('h3', { id: 'wd-memo-h', class: 'settings-sub', style: 'flex: 1' }, h('label', { for: 'wd-memo' }, t('wbk.memo'))), memoCount), memoEl),
       h('section', { class: 'card stack', 'aria-labelledby': 'wd-ctx' }, h('h3', { id: 'wd-ctx', class: 'settings-sub' }, t('wbk.contexts', { n: contexts.length, max: VOCAB_LIMITS.contexts })), ctxList)),

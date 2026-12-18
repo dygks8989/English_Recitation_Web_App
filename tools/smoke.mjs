@@ -1191,11 +1191,11 @@ try {
   await page.getByRole('button', { name: '뜻 추가' }).click();
   let udDlg = page.getByRole('alertdialog');
   await udDlg.locator('#ud-term').fill('nation');
-  await udDlg.locator('#ud-meaning').fill('민족(교회)');
+  await udDlg.locator('#ud-ko-0').fill('민족(교회)');
   // 여러 품사·품사별 여러 뜻(DIC-009 ⑤)
-  await udDlg.getByRole('button', { name: '품사 추가' }).click();
-  await udDlg.getByLabel('2번째 품사', { exact: true }).selectOption('verb');
-  await udDlg.getByLabel('2번째 품사의 뜻').fill('나라를 세우다, 민족을 이루다');
+  await udDlg.getByRole('button', { name: '뜻 추가' }).click();
+  await udDlg.getByLabel('뜻 2 품사', { exact: true }).selectOption('verb');
+  await udDlg.getByLabel('뜻 2', { exact: true }).fill('나라를 세우다, 민족을 이루다');
   await udDlg.locator('summary', { hasText: '종교' }).click();
   await udDlg.getByRole('button', { name: '기독교', exact: true }).click();
   await udDlg.getByRole('button', { name: '저장', exact: true }).click();
@@ -1212,7 +1212,7 @@ try {
   udDlg = page.getByRole('alertdialog');
   if ((await udDlg.locator('#ud-term').inputValue()) !== 'nation') fail('DIC-009: 표제어 기본값');
   await udDlg.getByText('선택: 역사').waitFor();
-  await udDlg.locator('#ud-meaning').fill('국가(역사)');
+  await udDlg.locator('#ud-ko-0').fill('국가(역사)');
   await udDlg.getByRole('button', { name: '저장', exact: true }).click();
   await dsheet.locator('.dict-user .dict-user-mean', { hasText: '국가(역사)' }).waitFor();
   if (await dsheet.locator('.dict-user', { hasText: '민족(교회)' }).count()) fail('DIC-009: 카테고리 밖 뜻 표시');
@@ -1281,7 +1281,7 @@ try {
   pt = await wordAt(0, 'qwzlt');
   await page.mouse.dblclick(pt.x, pt.y);
   await dsheet.getByRole('button', { name: '직접 등록' }).click();
-  await page.locator('#me-ko').fill('시험 단어');
+  await page.locator('#me-ko-0').fill('시험 단어');
   await page.locator('#me-memo').fill('직접 입력');
   await page.getByRole('alertdialog').getByRole('button', { name: '등록' }).click();
   await page.getByText('"qwzlt"을(를) 단어장에 추가했습니다.').waitFor();
@@ -1313,10 +1313,22 @@ try {
   await dsheet.getByRole('button', { name: '단어장에 추가' }).click();
   await page.getByText('"bring forth"을(를) 단어장에 추가했습니다.').waitFor();
   await page.keyboard.press('Escape');
+  // 사전 팝업 "뜻 추가"(내 사전 등록 없이): 사전 뜻 + 새 뜻 한 줄 → 단어장에 등록되고 팝업에 "내가 추가한 뜻"
   pt = await wordAt(1, 'endure');
   await page.mouse.dblclick(pt.x, pt.y);
-  await dsheet.getByRole('button', { name: '단어장에 추가' }).click();
-  await page.getByText('"endure"을(를) 단어장에 추가했습니다.').waitFor();
+  await dsheet.getByRole('button', { name: '뜻 추가', exact: true }).click();
+  const mmDlg = page.getByRole('alertdialog');
+  await mmDlg.locator('#mm-ko-0').waitFor();
+  const mmRows = await mmDlg.locator('.sense-edit > li').count();
+  if (mmRows < 2) fail('WBK-003: 뜻 추가 대화상자에 사전 뜻 없음 ' + mmRows);
+  if ((await mmDlg.locator(`#mm-ko-${mmRows - 1}`).inputValue()) !== '') fail('WBK-003: 새 빈 줄 없음');
+  await mmDlg.locator(`#mm-ko-${mmRows - 1}`).fill('지속하다(실무)');
+  await mmDlg.getByRole('button', { name: '저장', exact: true }).click();
+  await page.getByText('"endure" 뜻을 단어장에 저장했습니다.').waitFor();
+  await dsheet.locator('.dict-mine .dict-user-mean', { hasText: '지속하다(실무)' }).waitFor();
+  await dsheet.getByRole('button', { name: '단어장에 있음' }).waitFor();
+  if (await page.evaluate(async () => (await (await import('/src/words/index.js')).listUserDict()).some((e) => e.term === 'endure'))) fail('WBK-003: 내 사전에 등록됨');
+  await page.screenshot({ path: `${OUT}/35b-dict-meaning.png` });
   await page.keyboard.press('Escape');
   // 레이블 만들기(색 선택) + 중복 이름 거부
   await afterOverlay();
