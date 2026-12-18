@@ -307,7 +307,7 @@ export async function renderQuizPlay(main, contentId, from) {
     return h('div', { class: 'meaning-answer' },
       h('p', { class: 'small', style: 'margin: 0' }, t(d.posOk ? 'quiz.posOk' : 'quiz.posBad', { pos: t(`dict.pos.${res.response?.pos || 'other'}`) }),
         ' · ', t('quiz.meaningSim', { rate: res.rate ?? 0, best: d.best || '' })),
-      h('ul', { class: 'ud-senses-view' }, q.payload.senses.map((g) => h('li', null, h('span', { class: 'pos-tag' }, t(`dict.pos.${g.pos}`)), ' ',
+      h('ul', { class: 'ud-senses-view' }, q.payload.senses.map((g) => h('li', null, h('span', { class: 'pos-tag', dataset: { pos: g.pos } }, t(`dict.pos.${g.pos}`)), ' ',
         g.meanings[0]))));
   }
 

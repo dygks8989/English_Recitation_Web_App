@@ -79,7 +79,7 @@ export function senseList(senses, mode) {
               h('span', { class: mode === 'en' && !s.ko ? 'def' : 'en', lang: 'en' }, s.en),
               s.examples.slice(0, EXAMPLE_LIMIT).map((x) => h('span', { class: 'ex', lang: 'en' }, x))]));
       }
-      if (items.length) parts.push(h('section', { class: 'pos-group' }, h('h4', null, t(`dict.pos.${pos}`)), h('ol', null, items)));
+      if (items.length) parts.push(h('section', { class: 'pos-group' }, h('h4', null, h('span', { class: 'pos-tag', dataset: { pos } }, t(`dict.pos.${pos}`))), h('ol', null, items)));
     }
     const more = !expanded && list.length > SENSE_LIMIT
       ? h('button', { class: 'btn ghost more', onClick: () => { expanded = true; paint(); } }, t('dict.more', { n: list.length - SENSE_LIMIT })) : null;

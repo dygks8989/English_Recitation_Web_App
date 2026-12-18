@@ -174,7 +174,16 @@ svg { flex-shrink: 0; }
 .ud-sense { display: grid; grid-template-columns: 7.5em minmax(0, 1fr) auto; gap: 6px; align-items: center; }
 .ud-senses-view { display: flex; flex-direction: column; gap: 2px; }
 .ud-sense-view { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
-.pos-tag { flex: none; padding: 0 6px; border-radius: 6px; background: var(--surface-2); color: var(--sub); font-size: 12px; font-weight: 600; line-height: 20px; }
+.pos-tag { flex: none; display: inline-block; padding: 0 6px; border-radius: 6px; background: var(--surface-2); color: var(--sub); font-size: 12px; font-weight: 600; line-height: 20px; }
+/* 품사별 색: 기준 색(--pc)을 글자색(--ink)과 섞어 라이트·다크 모두 대비를 지킨다 */
+.pos-tag[data-pos] { color: color-mix(in srgb, var(--pc, var(--sub)) 72%, var(--ink)); background: color-mix(in srgb, var(--pc, var(--sub)) 15%, var(--surface)); }
+.pos-tag[data-pos='noun'] { --pc: #2563EB; } .pos-tag[data-pos='verb'] { --pc: #DC2626; }
+.pos-tag[data-pos='adjective'] { --pc: #16A34A; } .pos-tag[data-pos='adverb'] { --pc: #9333EA; }
+.pos-tag[data-pos='pronoun'] { --pc: #0891B2; } .pos-tag[data-pos='preposition'] { --pc: #EA580C; }
+.pos-tag[data-pos='conjunction'] { --pc: #CA8A04; } .pos-tag[data-pos='determiner'] { --pc: #DB2777; }
+.pos-tag[data-pos='numeral'] { --pc: #4F46E5; } .pos-tag[data-pos='interjection'] { --pc: #E11D48; }
+.pos-tag[data-pos='phrase'] { --pc: #0D9488; } .pos-tag[data-pos='proverb'] { --pc: #65A30D; }
+.pos-tag[data-pos='abbreviation'] { --pc: #64748B; } .pos-tag[data-pos='proper'] { --pc: #1D4ED8; }
 /* 요약 정리(SRS-PKG-018): 모바일은 위 원문 / 아래 편집(각 절반), 넓은 화면은 좌우 */
 .sum-page { --split: .5; display: grid; grid-template-rows: minmax(0, calc(var(--split) * 100%)) 20px minmax(0, 1fr); height: calc(100dvh - 56px); padding: 0 8px 8px; box-sizing: border-box; }
 .sum-pane { display: flex; flex-direction: column; min-height: 0; min-width: 0; gap: 4px; }
@@ -716,7 +725,7 @@ mark.hit.cur { background: #F59E0B; box-shadow: 0 0 0 2px #B45309; }
 .dict-forms { align-items: center; }
 .dict-forms .toggle-chip { min-height: 32px; }
 .senses { display: flex; flex-direction: column; gap: 8px; }
-.pos-group h4 { margin: 0 0 4px; font-size: 12px; color: var(--accent-ink); font-weight: 700; }
+.pos-group h4 { margin: 0 0 4px; font-size: 12px; font-weight: 700; }
 .pos-group ol { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 6px; }
 .pos-group li .ko { font-weight: 700; }
 .pos-group li .en, .pos-group li .def, .pos-group li .ex { display: block; font-size: 13px; color: var(--sub); }

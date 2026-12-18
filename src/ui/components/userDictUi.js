@@ -73,7 +73,7 @@ export async function openUserEntryEditor(opt = {}) {
 export function sensesView(e) {
   const senses = entrySenses(e);
   return h('span', { class: 'ud-senses-view' }, senses.map((x) => h('span', { class: 'ud-sense-view' },
-    x.pos ? h('span', { class: 'pos-tag' }, t(`dict.pos.${x.pos}`)) : null,
+    x.pos ? h('span', { class: 'pos-tag', dataset: { pos: x.pos } }, t(`dict.pos.${x.pos}`)) : null,
     h('strong', { class: 'dict-user-mean' }, x.meanings.join(', ')))));
 }
 
