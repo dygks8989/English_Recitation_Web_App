@@ -28,6 +28,8 @@ export async function openUserEntryEditor(opt = {}) {
   if (!rows.length) rows.push({ pos: '', ko: '' });
   const editor = senseEditor({ rows, allowNoPos: true, max: SENSE_ROWS_MAX, maxLength: USER_DICT_LIMITS.meaning, placeholder: t('udict.meaningPh'), idPrefix: 'ud' });
   const note = h('textarea', { id: 'ud-note', class: 'textarea', maxlength: USER_DICT_LIMITS.note, style: 'min-height: 64px; font-family: var(--font-ui); font-size: 15px' }, e?.note ?? '');
+  // 문장 번역에 적용(기본 켬): 끄면 사전 창에만 보이고 문장 번역 때 원문을 바꾸지 않는다.
+  const translate = h('input', { id: 'ud-translate', type: 'checkbox', checked: e ? e.translate !== false : true });
   const picker = await categoryPicker(e ? e.categories : (opt.categories || []), { id: 'ud-cats' });
   let deleted = false;
   const content = h('div', { class: 'stack' },
@@ -35,6 +37,7 @@ export async function openUserEntryEditor(opt = {}) {
     h('div', { class: 'field' }, h('span', { class: 'label' }, t('udict.senses')), editor.el, h('span', { class: 'small muted' }, t('udict.meaningHint'))),
     field('ud-note', t('udict.note'), note),
     h('div', { class: 'field' }, h('span', { class: 'label' }, t('udict.categories')), h('span', { class: 'small muted' }, t('udict.categoriesHint')), picker.el),
+    h('div', { class: 'field' }, h('label', { class: 'toggle' }, t('udict.translate'), translate), h('span', { class: 'small muted' }, t('udict.translateHint'))),
     e ? h('button', { type: 'button', class: 'btn danger-text', style: 'align-self: flex-start', onClick: async () => {
       if (!(await confirmDialog({ title: t('udict.deleteTitle', { term: e.term }), body: t('udict.deleteBody'), confirmLabel: t('udict.delete'), danger: true }))) return;
       await deleteUserEntries([e.id]);
@@ -54,7 +57,7 @@ export async function openUserEntryEditor(opt = {}) {
   if (!ok) return null;
   try {
     const valid = new Set((await listAllCategories()).map((c) => c.id));
-    saved = await saveUserEntry({ id: e?.id, term: term.value, senses: rows.map((r) => ({ pos: r.pos, meanings: r.ko })), note: note.value, categories: picker.value() }, valid);
+    saved = await saveUserEntry({ id: e?.id, term: term.value, senses: rows.map((r) => ({ pos: r.pos, meanings: r.ko })), note: note.value, categories: picker.value(), translate: translate.checked }, valid);
     toast(t('udict.saved', { term: saved.term }));
     return saved;
   } catch (err) { toast(t(err.key || 'udict.err.save', err.params)); return null; }

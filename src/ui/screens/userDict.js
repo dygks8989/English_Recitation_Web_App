@@ -1,6 +1,6 @@
 /**
- * 용어집 화면(SRS-DIC-009, 이전 이름 "내 사전"): 사용자가 정한 실무·전문 용어 목록(검색·카테고리 필터·정렬), 만들기·고치기·삭제,
- * 단어장 "내 단어" 목록과 같은 구성(검색 → 필터 칩 → 개수·정렬 → 카드 목록, 아래 추가 버튼),
+ * 내 사전 화면(SRS-DIC-009): 사용자가 직접 정한 뜻(사전 뜻 보완·실무·전문 용어) 목록(검색·카테고리 필터·정렬), 만들기·고치기·삭제,
+ * 단어장 "즐겨찾기" 목록과 같은 구성(검색 → 필터 칩 → 개수·정렬 → 카드 목록, 아래 추가 버튼),
  * 사용자 정의 카테고리 관리(이름 바꾸기·삭제 — 삭제하면 패키지·항목에서 그 카테고리만 빠진다, SRS-PKG-015).
  */
 import { h, replaceChildren } from '../../core/dom.js';
@@ -33,7 +33,7 @@ export async function renderUserDict(main) {
   const count = h('span', { class: 'small muted', role: 'status', 'aria-live': 'polite' });
   const filterRow = h('div', { class: 'chip-row', role: 'group', 'aria-label': t('udict.filter') });
   function paintFilters() {
-    // 카테고리 칩은 하나만 고른다(다시 누르면 해제). "공통" = 카테고리 없는 용어(모든 패키지에 적용).
+    // 카테고리 칩은 하나만 고른다(다시 누르면 해제). "모든 패키지" = 카테고리 없는 항목(모든 패키지에 적용).
     const chip = (id, label) => h('button', { class: 'toggle-chip', 'aria-pressed': String(view.cat === id),
       onClick: () => { view.cat = view.cat === id ? '' : id; paintFilters(); paint(); } }, label);
     replaceChildren(filterRow, chip('_all', t('udict.allPackages')), ...used.map((id) => chip(id, map.get(id).name)));

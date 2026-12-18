@@ -1186,9 +1186,9 @@ try {
   await page.locator('.pkg-card', { hasText: 'The Gettysburg Address' }).locator('.cat-chip', { hasText: '역사' }).waitFor();
   // 내 사전 화면: "nation"을 기독교 카테고리로(역사 패키지에는 적용 안 됨)
   await page.goto(base + '#/words');
-  await page.getByRole('link', { name: '용어집' }).click();
-  await page.getByText('아직 등록한 용어가 없어요').waitFor();
-  await page.getByRole('button', { name: '용어 추가' }).click();
+  await page.getByRole('link', { name: '내 사전' }).click();
+  await page.getByText('아직 등록한 뜻이 없어요').waitFor();
+  await page.getByRole('button', { name: '뜻 추가' }).click();
   let udDlg = page.getByRole('alertdialog');
   await udDlg.locator('#ud-term').fill('nation');
   await udDlg.locator('#ud-ko-0').fill('민족(교회)');
@@ -1208,7 +1208,7 @@ try {
   await page.mouse.dblclick(pt.x, pt.y);
   await dsheet.locator('.dict-term h2', { hasText: /^nation$/ }).waitFor();
   if (await dsheet.locator('.dict-user').count()) fail('DIC-009: 다른 카테고리 뜻이 표시됨');
-  await dsheet.getByRole('button', { name: '용어집에 등록' }).click();
+  await dsheet.getByRole('button', { name: '내 사전에 뜻 추가' }).click();
   udDlg = page.getByRole('alertdialog');
   if ((await udDlg.locator('#ud-term').inputValue()) !== 'nation') fail('DIC-009: 표제어 기본값');
   await udDlg.getByText('선택: 역사').waitFor();
@@ -1228,7 +1228,7 @@ try {
   await page.locator('.selbar').getByRole('button', { name: '번역' }).click();
   await page.locator('.selbar').getByRole('button', { name: '선택 해제' }).click();
   await page.goto(base + '#/words/dict');
-  await page.getByText('용어 2개 / 전체 2개').waitFor();
+  await page.getByText('항목 2개 / 전체 2개').waitFor();
   await page.screenshot({ path: `${OUT}/03f-user-dict.png` });
   // 5) 검색 실패(E-DIC-002) → 다시 시도 → 결과 없음(E-DIC-001) + 유사 단어 → 이동
   await page.goto(base + '#/register');
@@ -1313,28 +1313,44 @@ try {
   await dsheet.getByRole('button', { name: '단어장에 추가' }).click();
   await page.getByText('"bring forth"을(를) 단어장에 추가했습니다.').waitFor();
   await page.keyboard.press('Escape');
-  // 사전 팝업 "뜻 추가"(내 사전 등록 없이): 사전 뜻 + 새 뜻 한 줄 → 단어장에 등록되고 팝업에 "내가 추가한 뜻"
+  // 사전 창에서 내 사전에 뜻 추가(기본 카테고리 = 패키지 카테고리) + "문장 번역에 적용" 끄기 → 사전 창 "내 사전" 칸, 저장값 translate false
   pt = await wordAt(1, 'endure');
   await page.mouse.dblclick(pt.x, pt.y);
-  await dsheet.getByRole('button', { name: '뜻 추가', exact: true }).click();
-  const mmDlg = page.getByRole('alertdialog');
-  await mmDlg.locator('#mm-ko-0').waitFor();
-  const mmRows = await mmDlg.locator('.sense-edit > li').count();
-  if (mmRows < 2) fail('WBK-003: 뜻 추가 대화상자에 사전 뜻 없음 ' + mmRows);
-  if ((await mmDlg.locator(`#mm-ko-${mmRows - 1}`).inputValue()) !== '') fail('WBK-003: 새 빈 줄 없음');
-  await mmDlg.locator(`#mm-ko-${mmRows - 1}`).fill('지속하다(실무)');
-  await mmDlg.getByRole('button', { name: '저장', exact: true }).click();
-  await page.getByText('"endure" 뜻을 단어장에 저장했습니다.').waitFor();
-  await dsheet.locator('.dict-mine .dict-user-mean', { hasText: '지속하다(실무)' }).waitFor();
-  await dsheet.getByRole('button', { name: '단어장에 있음' }).waitFor();
-  if (await page.evaluate(async () => (await (await import('/src/words/index.js')).listUserDict()).some((e) => e.term === 'endure'))) fail('WBK-003: 내 사전에 등록됨');
-  await page.screenshot({ path: `${OUT}/35b-dict-meaning.png` });
+  await dsheet.getByRole('button', { name: '내 사전에 뜻 추가' }).click();
+  udDlg = page.getByRole('alertdialog');
+  if (!(await udDlg.locator('#ud-translate').isChecked())) fail('DIC-009 ⑥: 문장 번역에 적용 기본값');
+  await udDlg.locator('#ud-ko-0').fill('지속하다(실무)');
+  await udDlg.locator('#ud-translate').uncheck();
+  await udDlg.getByRole('button', { name: '저장', exact: true }).click();
+  await dsheet.locator('.dict-user .dict-user-mean', { hasText: '지속하다(실무)' }).waitFor();
+  if (await dsheet.getByRole('button', { name: '뜻 추가', exact: true }).count()) fail('DIC-009: 사전 창에 별도 "뜻 추가" 남음');
+  const endureUd = await page.evaluate(async () => (await (await import('/src/words/index.js')).listUserDict()).filter((e) => e.term === 'endure'));
+  if (endureUd.length !== 1 || endureUd[0].translate !== false || endureUd[0].categories.join() !== 'p:history') fail('DIC-009 ⑥: 저장값 ' + JSON.stringify(endureUd));
+  await dsheet.getByRole('button', { name: '단어장에 추가' }).click();
+  await page.getByText('"endure"을(를) 단어장에 추가했습니다.').waitFor();
+  await page.screenshot({ path: `${OUT}/35b-dict-mydict.png` });
   await page.keyboard.press('Escape');
+  // 0.37.0 "뜻 추가"로 단어장에 넣은 뜻(mine) → 내 사전(카테고리 없음)으로 옮기고 표시만 지운다
+  const mig = await page.evaluate(async () => {
+    const W = await import('/src/words/index.js'), D = await import('/src/data/index.js');
+    const id = 'mig-test';
+    await D.transaction([D.STORES.vocabulary], 'readwrite', (tx) => tx.objectStore(D.STORES.vocabulary).put({ id, lemma: 'liberty', display: 'liberty', entry_kind: 'word',
+      senses: [{ pos: 'noun', ko: '자유', en: '', examples: [] }, { pos: 'noun', ko: '자유권(실무)', en: '', examples: [], mine: true }], phonetic: '', memo: '', source: 'dict', mastery: 0,
+      next_review_at: new Date().toISOString(), created_at: new Date().toISOString(), updated_at: new Date().toISOString() }));
+    const n = await W.migrateVocabMeanings();
+    const again = await W.migrateVocabMeanings();
+    const ud = (await W.listUserDict()).filter((e) => e.term === 'liberty');
+    const v = (await W.findVocab('liberty'));
+    await W.removeFavorites([id]);
+    await W.deleteUserEntries(ud.map((e) => e.id));
+    return { n, again, ud: ud.map((e) => ({ m: e.meaning, c: e.categories.length, tr: e.translate })), senses: v.senses.length, mine: v.senses.some((x) => x.mine) };
+  });
+  if (mig.n !== 1 || mig.again !== 0 || mig.ud.length !== 1 || mig.ud[0].m !== '자유권(실무)' || mig.ud[0].c || !mig.ud[0].tr || mig.senses !== 2 || mig.mine) fail('DIC-009: 0.37.0 뜻 이전 ' + JSON.stringify(mig));
   // 레이블 만들기(색 선택) + 중복 이름 거부
   await afterOverlay();
   await page.goto(base + '#/words');
   await page.getByText('단어 4개 / 전체 4개').waitFor();
-  // 내 단어 "단어 추가": 단어를 입력하면 사전 창이 열린다(용어집 "용어 추가"와 같은 자리)
+  // 즐겨찾기 "단어 추가": 단어를 입력하면 사전 창이 열린다(내 사전 "뜻 추가"와 같은 자리)
   await page.getByRole('button', { name: '단어 추가' }).click();
   await page.locator('#dlg-in').fill('endure');
   await page.getByRole('alertdialog').getByRole('button', { name: '찾기' }).click();

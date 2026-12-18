@@ -9,7 +9,7 @@ import { h, replaceChildren } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { getSetting, setSetting, newId } from '../../data/index.js';
 import {
-  listVocabulary, listLabels, listAllContexts, selectQuizWords, buildWordQuestions, WordQuizSession, wordResultRecord,
+  listVocabulary, listLabels, listAllContexts, listUserDict, withUserSenses, selectQuizWords, buildWordQuestions, WordQuizSession, wordResultRecord,
   getLemmaOf, WQZ_LIMITS,
 } from '../../words/index.js';
 import { recordWordResults } from '../../learning/index.js';
@@ -56,7 +56,9 @@ function segmented(label, options, current, onPick) {
  * @returns {Promise<() => void>}
  */
 export async function renderWordStudy(main) {
-  const [items, labels] = await Promise.all([listVocabulary(), listLabels()]);
+  const [rawItems, labels, userDict] = await Promise.all([listVocabulary(), listLabels(), listUserDict()]);
+  // 즐겨찾기 단어의 내 사전 뜻을 출제·채점에 함께 쓴다(내 뜻 우선).
+  const items = rawItems.map((x) => ({ ...x, vocab: withUserSenses(x.vocab, userDict) }));
   const labelIds = new Set(labels.map((l) => l.id));
   setup.labels = setup.labels.filter((id) => labelIds.has(id));
   let disposed = false;

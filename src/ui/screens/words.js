@@ -101,7 +101,7 @@ export async function renderWords(main) {
     await reload();
   }
 
-  /** 단어 추가: 단어·구를 입력하면 사전 팝업을 열어 ☆ 또는 "뜻 추가"로 담는다(용어집 "용어 추가"와 같은 자리). */
+  /** 단어 추가: 단어·구를 입력하면 사전 창을 열어 ☆로 담는다(내 사전 "뜻 추가"와 같은 자리). */
   async function addWord() {
     const term = (await promptDialog({ title: t('wbk.addWordTitle'), label: t('wbk.term'), maxlength: 100, confirmLabel: t('wbk.addWordGo') }))?.trim();
     if (!term) return;
@@ -128,8 +128,8 @@ export async function renderWords(main) {
 }
 
 /**
- * 단어장 탭 위쪽 전환(내 단어 / 용어집, SRS-DIC-009 ⑥): 내 단어 = 즐겨찾기한 단어(사전 뜻 보완·단어 학습),
- * 용어집 = 사용자가 정한 실무·전문 용어(카테고리별로 사전·번역에 먼저 적용). 두 화면은 같은 구성으로 그린다.
+ * 단어장 탭 위쪽 전환(즐겨찾기 / 내 사전, SRS-DIC-009 ⑥): 즐겨찾기 = 별표로 담은 단어(단어 학습),
+ * 내 사전 = 사용자가 직접 정한 뜻(사전 뜻 보완·전문 용어, 카테고리별로 사전 창·문장 번역에 먼저 적용). 두 화면은 같은 구성으로 그린다.
  * @param {'words'|'dict'} cur
  */
 export function wordsSwitch(cur) {

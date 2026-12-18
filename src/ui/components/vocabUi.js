@@ -5,7 +5,7 @@
 import { h, replaceChildren } from '../../core/dom.js';
 import { trackOverlay } from '../../core/router.js';
 import { t } from '../../core/i18n.js';
-import { findVocab, addFavorite, updateVocab, removeFavorites, saveLabel, listLabels, setLabelFor, LABEL_COLORS, VOCAB_LIMITS, POS_KEYS } from '../../words/index.js';
+import { findVocab, addFavorite, removeFavorites, saveLabel, listLabels, setLabelFor, LABEL_COLORS, VOCAB_LIMITS, POS_KEYS } from '../../words/index.js';
 import { senseEditor } from './senseEditor.js';
 import { icon } from './icons.js';
 import { toast, confirmDialog, openSheet } from './feedback.js';
@@ -103,7 +103,7 @@ export function posSelect(id, value) {
  */
 export async function openManualEntry(term, context = null) {
   const word = h('input', { id: 'me-term', class: 'input', lang: 'en', value: term, maxlength: 100, required: true });
-  const rows = [{ pos: 'noun', ko: '', en: '', examples: [], mine: true }];
+  const rows = [{ pos: 'noun', ko: '', en: '', examples: [] }];
   const editor = senseEditor({ rows, maxLength: VOCAB_LIMITS.meaning, idPrefix: 'me' });
   const memo = h('textarea', { id: 'me-memo', class: 'textarea', maxlength: VOCAB_LIMITS.memo, style: 'min-height: 72px; font-family: var(--font-ui); font-size: 15px' });
   const content = h('div', { class: 'stack' },
@@ -122,42 +122,6 @@ export async function openManualEntry(term, context = null) {
       senses: rows, memo: memo.value, context });
     toast(t(r.created ? 'wbk.added' : 'wbk.already', { term: r.vocab.display }));
     return r.vocab;
-  } catch (err) { toast(t(err.key || 'wbk.err.save', err.params)); return null; }
-}
-
-/**
- * 사전 팝업의 "뜻 추가": 내 사전에 등록하지 않고 이 단어의 뜻을 더하거나 고친다(단어장에 저장).
- * 단어장에 있으면 그 뜻 목록을, 없으면 사전 뜻을 펼쳐 놓고 빈 줄 하나를 더해 연다. 저장하면 단어장에 없던 단어는 등록된다.
- * @param {any} res 사전 결과
- * @param {VocabContext} context
- * @returns {Promise<any | null>} 저장한 단어
- */
-export async function openMeaningEditor(res, context) {
-  const payload = favoritePayload(res);
-  if (!payload) return null;
-  const saved = await findVocab(payload.term);
-  const rows = (saved ? saved.senses : payload.senses).map((x) => ({ ...x, examples: [...(x.examples || [])] }));
-  rows.push({ pos: rows[0]?.pos || 'noun', ko: '', en: '', examples: [], mine: true });
-  const editor = senseEditor({ rows, maxLength: VOCAB_LIMITS.meaning, idPrefix: 'mm' });
-  const content = h('div', { class: 'stack' },
-    h('p', { class: 'small muted', style: 'margin: 0' }, t(saved ? 'wbk.meaningEditHint' : 'wbk.meaningAddHint')),
-    editor.el);
-  const asked = confirmDialog({ title: t('wbk.meaningTitle', { term: payload.display }), content, confirmLabel: t('common.save'), pinTop: true,
-    onConfirm: () => {
-      if (!rows.some((r) => r.ko.trim())) { editor.focusFirstEmpty(); toast(t('wbk.err.meaning')); return false; }
-      return true;
-    } });
-  editor.focusFirstEmpty(); // 대화상자가 붙은 뒤 새 빈 줄에 바로 입력
-  if (!(await asked)) return null;
-  try {
-    let vocab;
-    if (saved) vocab = await updateVocab(saved.id, { senses: rows });
-    else {
-      const r = await addFavorite({ ...payload, senses: rows, context });
-      vocab = r.vocab;
-    }
-    toast(t(saved ? 'wbk.meaningSaved' : 'wbk.meaningAdded', { term: payload.display }));
-    return vocab;
   } catch (err) { toast(t(err.key || 'wbk.err.save', err.params)); return null; }
 }
 

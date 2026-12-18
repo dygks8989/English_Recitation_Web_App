@@ -10,12 +10,12 @@ import { trackOverlay } from '../../core/router.js';
 import { t } from '../../core/i18n.js';
 import { getSetting } from '../../data/index.js';
 import { getTTSProvider } from '../../audio/index.js';
-import { getDictionary, findVocab, POS_KEYS, PHRASE_MIN, PHRASE_MAX, wordTokens } from '../../words/index.js';
+import { getDictionary, POS_KEYS, PHRASE_MIN, PHRASE_MAX, wordTokens } from '../../words/index.js';
 import { tagWords } from '../../learning/index.js';
 import { icon } from './icons.js';
 import { copyText, errMsg, keepScroll } from './feedback.js';
 import { clearPick } from './wordPick.js';
-import { favoriteButton, openManualEntry, openMeaningEditor, favoritePayload } from './vocabUi.js';
+import { favoriteButton, openManualEntry } from './vocabUi.js';
 import { openUserEntryEditor, userEntriesSection } from './userDictUi.js';
 
 /** 한 번에 보이는 뜻 수(SRS-DIC-007: 10개 초과는 더보기). */
@@ -97,22 +97,6 @@ function sourceNote(entry, online) {
   if (entry) parts.push(t(entry.source === 'bundled:ai' ? 'dict.sourceAi' : entry.source === 'bundled:app' ? 'dict.sourceApp' : 'dict.sourceBundled'));
   if (online) parts.push(t('dict.sourceOnline'));
   return parts.length ? h('p', { class: 'dict-source small muted' }, parts.join(' · ')) : null;
-}
-
-/**
- * 단어장 "내 뜻" 영역: 단어장 단어의 뜻 가운데 사용자가 더하거나 고친 뜻(mine). 없으면 null.
- * @param {any} vocab 단어장 단어(없으면 null)
- * @param {() => void} onEdit
- */
-function vocabMeanings(vocab, onEdit) {
-  const list = (vocab?.senses || []).filter((s) => s.mine && s.ko);
-  if (!list.length) return null;
-  return h('section', { class: 'dict-user dict-mine', 'aria-label': t('wbk.myMeanings') },
-    h('h3', null, icon('starFill', 16), t('wbk.myMeanings')),
-    h('div', { class: 'dict-user-row' },
-      h('ul', { class: 'dict-mine-list' }, list.map((s) => h('li', null,
-        h('span', { class: 'pos-tag', dataset: { pos: s.pos } }, t(`dict.pos.${s.pos}`)), ' ', h('strong', { class: 'dict-user-mean' }, s.ko)))),
-      h('button', { class: 'icon-btn', 'aria-label': t('wbk.meaningEditN', { term: vocab.display }), onClick: onEdit }, icon('edit', 18))));
 }
 
 /**
@@ -247,17 +231,10 @@ export function openDictionary(query, opt = {}) {
       const myTerm = res.type === 'phrase' ? (res.idiom?.term || res.query) : (res.entry?.term || res.lemma);
       const edit = async (entry) => { const r = await openUserEntryEditor(entry ? { entry } : { term: myTerm, categories: cats || [] }); if (r) run(); };
       const mine = await userEntriesSection(res.user, edit, myTerm);
-      // 단어장 "내 뜻": 내 사전에 등록하지 않고 이 단어에 더하거나 고친 뜻(단어장에 저장, 기본 동작일 때만)
-      const payload = opt.actions ? null : favoritePayload(res);
-      const vocab = payload ? await findVocab(payload.term).catch(() => null) : null;
       if (signal.aborted) return;
-      const editMeaning = async () => { if (await openMeaningEditor(res, vocabCtx)) run(); };
-      const myMeanings = vocabMeanings(vocab, editMeaning);
-      const addRow = h('div', { class: 'row dict-user-add' },
-        payload ? h('button', { class: 'btn ghost small-btn', onClick: editMeaning }, icon('plus', 16), t('wbk.meaningAdd')) : null,
-        h('button', { class: 'btn ghost small-btn', onClick: () => edit(null) }, icon('plus', 16), t(res.user?.length ? 'udict.addAnother' : 'udict.addHere')));
+      const addBtn = h('button', { class: 'btn ghost small-btn dict-user-add', onClick: () => edit(null) }, icon('plus', 16), t(res.user?.length ? 'udict.addAnother' : 'udict.addHere'));
       const at = nodes[0]?.classList?.contains('dict-head') ? 1 : 0;
-      nodes.splice(at, 0, myMeanings, mine, addRow);
+      nodes.splice(at, 0, mine, addBtn);
       replaceChildren(body, ...nodes);
     } catch (err) {
       if (signal.aborted) return;

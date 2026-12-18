@@ -9,7 +9,7 @@ const {
 } = require('docx');
 
 const SRC = __dirname;
-const OUT = path.join(SRC, '..', 'SRS_영어발음암송학습웹앱_v1.46.docx');
+const OUT = path.join(SRC, '..', 'SRS_영어발음암송학습웹앱_v1.47.docx');
 const FONT = '맑은 고딕';
 const DOC_TITLE = '영어 발음·암송 학습 웹 애플리케이션';
 
@@ -120,7 +120,7 @@ const LANDSCAPE_W = 16838 - 2 * 1134; // 14570
 
 function headerFooter() {
   return {
-    headers: { default: new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [run(`${DOC_TITLE} 소프트웨어 요구사항 명세서(SRS) v1.46`, { size: 16, color: '7F7F7F' })] })] }) },
+    headers: { default: new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [run(`${DOC_TITLE} 소프트웨어 요구사항 명세서(SRS) v1.47`, { size: 16, color: '7F7F7F' })] })] }) },
     footers: { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ children: ['- ', PageNumber.CURRENT, ' -'], font: FONT, size: 18 })] })] }) },
   };
 }
@@ -132,7 +132,7 @@ front.push(para(DOC_TITLE, { size: 40, bold: true, align: AlignmentType.CENTER, 
 front.push(para('소프트웨어 요구사항 명세서', { size: 48, bold: true, align: AlignmentType.CENTER, after: 120 }));
 front.push(para('(Software Requirements Specification, SRS)', { size: 24, align: AlignmentType.CENTER, after: 1600 }));
 front.push(table(['항목', '내용'], [
-  ['문서 버전', '1.46'],
+  ['문서 버전', '1.47'],
   ['작성일', '2026-12-07'],
   ['상위 문서', '시스템 요구사항 명세서(SSRS) v1.1'],
   ['문서 목적', 'SSRS 요구사항의 소프트웨어 수준 구체화, 정량적 합격 기준 정의 및 시험평가 기준 수립'],
@@ -170,6 +170,7 @@ front.push(table(['버전', '일자', '변경 내용', '작성'], [
   ['1.35', '2026-12-13', '복습을 패키지 단위로 변경(사용자 결정): 하단 복습 탭·문장별 복습일 목록 제거(SYS-006), 암송률 80% 이상 패키지의 복습 일정(처음 30일 7일 간격, 그 뒤 30일, 설정 변경 가능)과 라이브러리 "마지막 학습 n일 전"·"복습 필요" 표시(STA-006, P-27, DEC-011), 패키지 복습 탭에 복습 일정·암송률 낮은 작은 묶음 평가·취약 문장 표시(STA-011, STA-005), 설정에 복습 그룹·음량·음소거(SYS-010)'],
   ['1.36', '2026-12-16', '사용자 요구 일괄 반영: 하단 탭을 라이브러리·단어장·하이라이트·성장·설정으로(SYS-006), 하이라이트 탭(VWR-014), 성장 탭(경험치·레벨·퀘스트·배지, STA-013), 책갈피·독해율·완독 횟수(VWR-013), 문장 번역 저장·내 번역(VWR-011), 번역본·전체 복사·번역율(VWR-015), 패키지 암송률 쓰기:말하기 1:2 가중(STA-010, STA-006, DEC-011), 읽은 시간을 학습 시간에 포함(STA-012, STA-007), 요약정리(PKG-016), 전체 본문 검색(PKG-017), 내 사전 여러 품사·뜻·단어장 안으로 이동(DIC-009), 구조 편집 새 문단 시작(TXT-016), 대기 남은 시간 표시(VCE-007), 자동 생성 단계 순서 변경(끊어 읽기 해석, 묶음마다 쓰기, 단계 수 4+8n, 작은 묶음 최대 12개, CNT-020, P-34), 단계 조건 17종(끊어 읽기 해석·먼저 보며 듣기, CNT-009), 단계 음성 안내(LRN-011), 뜻 서술형 채점(품사 일치+유사도 90%)·패키지 본문 단어 출제(CNT-016), 첫 실행 튜토리얼(USA-008), 기기 내 인식 구간 이음 규칙 보완(ITF-006 ⑥), 데이터 사전 SentenceTranslation·ReadingState·PackageSummary(DB v14), 설정 그룹 도움말(SYS-010)', '개발팀'],
   ['1.37', '2026-12-16', '사용자 요구 반영: 암송률을 말하기 기준으로(말하기 평가가 없으면 쓰기 × 80%, STA-006/010/011, DEC-011), 자동 생성 순서를 작은 묶음마다 문장 순환(듣기 → 끊어 읽기 해석 → 따라 말하기 → 쓰기 → 말하기를 한 문장씩) 뒤 작은 묶음 듣기·쓰기·말하기, 끝에 큰 묶음 듣기·쓰기·말하기로(단계 수 3 + 8n, CNT-020·P-34), 끊어 읽기를 절 단위(4~12단어)로(CNT-009), 튜토리얼을 화면별 코치 마크로(USA-008), 목차 책갈피 표시(VWR-013).'],
+  ['1.47', '2026-12-18', '사용자 요구 반영: 사용자가 정하는 뜻을 내 사전 한 곳으로 통합(단어장 탭 = 즐겨찾기·내 사전, 사전 창 "뜻 추가"는 내 사전 등록 하나로), 항목별 "문장 번역에 적용"(기본 켬)과 카테고리 우선순위 명시(DIC-009), 즐겨찾기 단어 학습에 내 사전 뜻 포함(WBK-003), UserDictEntry.translate 추가.'],
   ['1.46', '2026-12-18', '사용자 요구 반영: 단어장 탭의 두 화면 이름을 "내 단어"(즐겨찾기 단어)·"용어집"(사용자 정의 실무·전문 용어, 이전 "내 사전")으로 바꾸고 같은 구성(검색·필터 칩·개수·정렬·카드 목록·추가 버튼)으로 통일, 내 단어에 "단어 추가"(사전 검색 후 담기) 추가(DIC-009, WBK-002).'],
   ['1.45', '2026-12-18', '사용자 요구 반영: 사전 결과에서 내 사전 등록 없이 단어장 뜻 추가·수정과 "내가 추가한 뜻" 표시, 단어장·내 사전 뜻 편집 화면 통일(WBK-003).'],
   ['1.44', '2026-12-17', '사용자 요구 반영: 요약정리를 읽기 창(뷰어 그대로)과 요약 창으로 나눈 멀티뷰, 경계 끌어 크기 조절(PKG-016).'],
@@ -432,7 +433,7 @@ back.push(table(['엔터티', '구분', '설명', '주요 속성 (FK: 참조 속
   ['SentenceTranslation', '추가', '문장 번역(내 번역·저장 기계 번역)', 'sentence_id(PK, FK), document_id(FK,NN, 인덱스), user_text(내 번역, 2,000자), machine_text, machine_for(번역한 원문), machine_src(내 사전 뜻으로 바꿔 보낸 글), provider, updated_at — 문장 수정 시 machine_* 삭제', 'VWR-011, VWR-015'],
   ['ReadingState', '추가', '읽기 상태(책갈피)', 'document_id(PK, FK), bookmark(sentence_id·where before/after 또는 NULL), rate(독해율 0~100), completions(완독 횟수), completed_at(완독 시각 목록), updated_at', 'VWR-013'],
   ['PackageSummary', '추가', '요약정리', 'document_id(PK, FK), text(20,000자), updated_at', 'PKG-016'],
-  ['UserDictEntry', '추가', '사용자 사전 항목', 'id(PK), term(NN), term_key(정규화 표제어, 인덱스), meaning(NN, 대표 뜻), pos, senses(품사별 뜻 묶음 [{pos, meanings[]}]), note, categories(카테고리 ID 배열, 다중 인덱스, 빈 배열 = 모든 패키지), created_at, updated_at', 'DIC-009'],
+  ['UserDictEntry', '추가', '사용자 사전 항목', 'id(PK), term(NN), term_key(정규화 표제어, 인덱스), meaning(NN, 대표 뜻), pos, senses(품사별 뜻 묶음 [{pos, meanings[]}]), note, categories(카테고리 ID 배열, 다중 인덱스, 빈 배열 = 모든 패키지), translate(문장 번역에 적용, 기본 true), created_at, updated_at', 'DIC-009'],
   ['DictCache', '추가', '외부 사전 결과 캐시', 'key(PK: 공급자:표제어), result(표준 스키마 또는 결과 없음), at(조회 시각) — 30일 유효', 'PRF-005, ITF-012'],
   ['ApiUsage', '추가', 'API 월간 사용량', 'provider, kind, year_month, amount, unit — 복합 PK', 'ITF-015'],
   ['VoiceModel', '추가', '기기 내 음성 모델', 'id(PK), kind(tts·stt), name, locale, version, size, sha256, license, source_url, opfs_path, downloaded_at', 'ITF-016'],

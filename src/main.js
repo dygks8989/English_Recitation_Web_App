@@ -10,7 +10,7 @@ import {
 } from './data/index.js';
 import { toast } from './ui/components/feedback.js';
 import { initAudio, warmAudio } from './audio/index.js';
-import { setTranslateConsentHandler, warmDictionary } from './words/index.js';
+import { setTranslateConsentHandler, warmDictionary, migrateVocabMeanings } from './words/index.js';
 import { setReminderText, startReminderTimer } from './learning/index.js';
 import { askTranslateConsent } from './ui/components/translateConsent.js';
 import { mountTtsActivity } from './ui/components/ttsActivity.js';
@@ -110,6 +110,7 @@ async function main() {
   try {
     await loadSettings();
     purgeRetiredSecrets().catch(() => {}); // 옛 버전의 Azure 키·발음 평가 설정 정리(DEC-002 v1.32)
+    migrateVocabMeanings().catch(() => {}); // 0.37.0 "뜻 추가"로 단어장에 넣은 뜻을 내 사전으로 옮김(0.39.0)
   } catch (err) {
     console.error(err);
     root.textContent = t('error.db');

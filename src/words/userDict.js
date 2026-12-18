@@ -99,7 +99,8 @@ export function cleanEntry(input, validCats) {
   const categories = [...new Set((input.categories || []).filter((c) => typeof c === 'string' && (!validCats || validCats.has(c))))];
   if (categories.length > USER_DICT_LIMITS.categories) throw new KeyedError('udict.err.cats', { max: USER_DICT_LIMITS.categories });
   // pos·meaning은 대표(첫 품사·모든 뜻 한 줄)로 함께 둔다(이전 형식 읽기·검색·기계 번역 대표 뜻).
-  return { term, term_key: termKey(term), meaning, note, pos: senses[0]?.pos || '', senses, categories };
+  // translate: 문장 번역 때 원문 속 이 용어를 뜻으로 바꿔 보낸다(기본 켬, 사용자가 항목마다 끌 수 있음).
+  return { term, term_key: termKey(term), meaning, note, pos: senses[0]?.pos || '', senses, categories, translate: input.translate !== false };
 }
 
 /** @type {any[] | null} 메모리 사본(검색마다 저장소를 읽지 않게). 쓰기 때 비운다. */
@@ -113,7 +114,7 @@ export async function listUserDict() {
 
 /**
  * 항목 저장(새로 만들기·고치기).
- * @param {{ id?: string, term: string, meaning?: string, pos?: string, senses?: { pos: string, meanings: string[] | string }[], note?: string, categories?: string[] }} input
+ * @param {{ id?: string, term: string, meaning?: string, pos?: string, senses?: { pos: string, meanings: string[] | string }[], note?: string, categories?: string[], translate?: boolean }} input
  * @param {Set<string>} [validCats]
  */
 export async function saveUserEntry(input, validCats) {
@@ -198,17 +199,18 @@ export const entryGloss = (e) => glossMeaning(entrySenses(e)[0]?.meanings[0] || 
 
 /**
  * 내 사전을 기계 번역에 우선 적용하기 위한 원문 치환(SRS-DIC-009).
- * 번역기에는 용어집 기능이 없으므로(브라우저 번역기·MyMemory), 번역 전에 원문 속 내 사전 용어를 그 대표 뜻(한국어)으로 바꿔 보낸다.
+ * 번역기에는 사용자 용어 지정 기능이 없으므로(브라우저 번역기·MyMemory), 번역 전에 원문 속 내 사전 용어를 그 대표 뜻(한국어)으로 바꿔 보낸다.
  * 번역기는 이미 한국어인 부분을 그대로 두므로 번역문에 내 뜻이 들어간다.
  * - 여러 단어 항목을 먼저(긴 것 우선) 찾고, 한 단어 항목은 토큰의 원문 형태·원형 후보로 찾는다. 겹치는 자리는 먼저 잡은 것이 이긴다.
- * - 같은 표제어가 여러 번 나오면 모두 바꾼다. 항목 우선순위는 rankEntries(카테고리가 겹치는 뜻 → 공통 뜻).
+ * - 같은 표제어가 여러 번 나오면 모두 바꾼다. 항목 우선순위는 rankEntries(카테고리가 겹치는 뜻 → 공통 뜻), 패키지 카테고리와 겹치지 않는 항목은 쓰지 않는다(기본 뜻 = 번역기에 맡김).
  * @param {string} text
  * @param {string[] | undefined | null} cats
  * @param {{ lemmaDict?: Map<string, any> | Record<string, any> | null, list?: any[] }} [opt]
  * @returns {Promise<{ text: string, applied: { term: string, meaning: string }[] }>}
  */
 export async function glossaryText(text, cats, opt = {}) {
-  const all = rankEntries((opt.list || await listUserDict()).filter((e) => appliesTo(e, cats) && entryGloss(e)), cats);
+  // "문장 번역에 적용"을 끈 항목(translate === false)은 바꾸지 않는다(이전 항목은 값이 없어 켠 것으로 본다).
+  const all = rankEntries((opt.list || await listUserDict()).filter((e) => e.translate !== false && appliesTo(e, cats) && entryGloss(e)), cats);
   if (!all.length || !text) return { text, applied: [] };
   const byKey = new Map();
   for (const e of all) if (!byKey.has(e.term_key)) byKey.set(e.term_key, e);
@@ -236,4 +238,55 @@ export async function glossaryText(text, cats, opt = {}) {
   out += text.slice(at);
   const applied = [...new Map(spans.map((x) => [x.term, { term: x.term, meaning: x.mean }])).values()];
   return { text: out, applied };
+}
+
+/**
+ * 단어 학습용: 즐겨찾기 단어의 뜻 앞에 내 사전 뜻을 붙인다(내 뜻 우선, 같은 품사·뜻은 한 번만).
+ * 패키지 밖이므로 카테고리와 관계없이 표제어가 같은 항목을 모두 쓰되, 공통 항목을 먼저 둔다(rankEntries).
+ * @param {{ lemma: string, senses?: any[] }} vocab
+ * @param {any[]} list 내 사전 전체
+ * @returns {any} 뜻을 합친 사본(내 사전 뜻이 없으면 원본)
+ */
+export function withUserSenses(vocab, list) {
+  const key = termKey(vocab.lemma);
+  const mine = rankEntries(list.filter((e) => e.term_key === key), undefined)
+    .flatMap((e) => entrySenses(e).flatMap((x) => x.meanings.map((m) => ({ pos: x.pos || 'other', ko: m, en: '', examples: [] }))));
+  if (!mine.length) return vocab;
+  const seen = new Set();
+  const senses = [...mine, ...(vocab.senses || [])].filter((s) => { const k = `${s.pos}|${s.ko}`; if (s.ko && seen.has(k)) return false; seen.add(k); return true; });
+  return { ...vocab, senses };
+}
+
+/**
+ * 0.37.0에서 사전 창 "뜻 추가"로 단어장에 넣은 뜻(mine 표시)을 내 사전으로 옮긴다(0.39.0, 한 번만 일어나는 정리).
+ * 단어마다 카테고리 없는 항목 하나로 모으고(같은 표제어의 공통 항목이 있으면 거기에 더함), 단어장 뜻은 남기고 mine 표시만 지운다.
+ * 한 트랜잭션이라 중간에 멈춰도 반쯤 옮겨진 상태가 남지 않고, 표시를 지우므로 다시 불러도 아무 일도 없다.
+ * @returns {Promise<number>} 옮긴 단어 수
+ */
+export async function migrateVocabMeanings() {
+  const V = STORES.vocabulary, U = STORES.userDict;
+  const moved = await transaction([V, U], 'readwrite', async (tx) => {
+    const vs = tx.objectStore(V), us = tx.objectStore(U);
+    const vocab = (await promisify(vs.getAll())).filter((v) => (v.senses || []).some((x) => x.mine));
+    if (!vocab.length) return 0;
+    const entries = await promisify(us.getAll());
+    for (const v of vocab) {
+      const mineSenses = v.senses.filter((x) => x.mine && String(x.ko || '').trim()).map((x) => ({ pos: x.pos === 'other' ? '' : x.pos, meanings: [x.ko] }));
+      if (mineSenses.length) {
+        const key = termKey(v.display || v.lemma);
+        const cur = entries.find((e) => e.term_key === key && !(e.categories || []).length);
+        try {
+          const clean = cleanEntry({ term: cur ? cur.term : (v.display || v.lemma), senses: [...(cur ? entrySenses(cur) : []), ...mineSenses], note: cur?.note || '', categories: [], translate: cur ? cur.translate !== false : true });
+          const at = now();
+          const rec = { ...(cur || { id: newId(), created_at: at }), ...clean, updated_at: at };
+          await promisify(us.put(rec));
+          if (!cur) entries.push(rec);
+        } catch { /* 한도를 넘는 뜻은 옮기지 않고 단어장에 남긴다 */ }
+      }
+      await promisify(vs.put({ ...v, senses: v.senses.map(({ mine, ...x }) => x) }));
+    }
+    return vocab.length;
+  });
+  if (moved) memo = null;
+  return moved;
 }

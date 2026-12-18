@@ -179,7 +179,7 @@ export async function getLemmaOf() {
 }
 
 export { USER_DICT_LIMITS, termKey, appliesTo, rankEntries, cleanEntry, listUserDict, saveUserEntry, deleteUserEntries, invalidateUserDict,
-  findUserEntries, glossMeaning, normalizeSenses, entrySenses, sensesText } from './userDict.js';
+  findUserEntries, glossMeaning, normalizeSenses, entrySenses, sensesText, withUserSenses, migrateVocabMeanings } from './userDict.js';
 
 /**
  * 문장 기계 번역(내 사전 우선 적용, SRS-DIC-009·VWR-011). 원문 속 내 사전 용어를 대표 뜻으로 바꿔 번역기에 보낸다

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { termKey, appliesTo, rankEntries, cleanEntry, findUserEntries, termsInText, glossaryText, glossMeaning, USER_DICT_LIMITS } from '../src/words/userDict.js';
+import { termKey, appliesTo, rankEntries, cleanEntry, findUserEntries, termsInText, glossaryText, glossMeaning, withUserSenses, USER_DICT_LIMITS } from '../src/words/userDict.js';
 import { DictData, createBundledDictionary, createDictionaryService } from '../src/words/index.js';
 import { queryPackages } from '../src/document/packageQuery.js';
 import { PRESET_CATEGORIES, CATEGORY_GROUPS, categoryNameKey } from '../src/data/categoryPresets.js';
@@ -49,7 +49,7 @@ test('TC-DIC-009 ④: 입력 검증(빈 값·길이·카테고리 수·없는 �
   const many = Array.from({ length: USER_DICT_LIMITS.categories + 1 }, (_, i) => `c:${i}`);
   assert.throws(() => cleanEntry({ term: 'a', meaning: 'x', categories: many }), { key: 'udict.err.cats' });
   const c = cleanEntry({ term: ' Set  off ', meaning: ' 상계하다 ', pos: 'verb', categories: ['p:accounting', 'p:accounting', 'gone'] }, new Set(['p:accounting']));
-  assert.deepEqual(c, { term: 'Set off', term_key: 'set off', meaning: '상계하다', note: '', pos: 'verb', senses: [{ pos: 'verb', meanings: ['상계하다'] }], categories: ['p:accounting'] });
+  assert.deepEqual(c, { term: 'Set off', term_key: 'set off', meaning: '상계하다', note: '', pos: 'verb', senses: [{ pos: 'verb', meanings: ['상계하다'] }], categories: ['p:accounting'], translate: true });
   assert.equal(cleanEntry({ term: 'a', meaning: 'x', pos: 'bogus' }).pos, '');
 });
 
@@ -123,4 +123,30 @@ test('TC-PKG-015 ②: 패키지 목록 카테고리 필터(복수 소속)·이�
   assert.deepEqual(queryPackages(items, { category: 'p:history', names }).items.map((it) => it.pkg.id), ['a']);
   assert.deepEqual(queryPackages(items, { q: '회계', names }).items.map((it) => it.pkg.id), ['b']);
   assert.deepEqual(queryPackages(items, { names }).categories, ['p:christianity', 'p:history', 'p:accounting'].sort((x, y) => names.get(x).localeCompare(names.get(y), 'ko')));
+});
+
+test('TC-DIC-009 ⑨: "문장 번역에 적용"(기본 켬)·카테고리 우선순위', async () => {
+  assert.equal(cleanEntry({ term: 'grace', meaning: '은혜' }).translate, true);
+  assert.equal(cleanEntry({ term: 'grace', meaning: '은혜', translate: false }).translate, false);
+  // 패키지 카테고리에 맞는 뜻 → 카테고리 없는 뜻 순, 카테고리가 안 맞는 뜻은 쓰지 않는다(기본 뜻 = 번역기)
+  assert.equal((await glossaryText('By grace alone.', ['p:christianity'], { list: LIST })).text, 'By 은혜 alone.');
+  assert.equal((await glossaryText('By grace alone.', ['p:history'], { list: LIST })).text, 'By 우아함 alone.');
+  assert.equal((await glossaryText('The ledger.', ['p:history'], { list: LIST })).text, 'The ledger.');
+  // 번역 적용을 끈 항목은 건너뛰고 다음 우선 항목을 쓴다
+  const off = LIST.map((e) => (e.id === '1' ? { ...e, translate: false } : e));
+  assert.equal((await glossaryText('By grace alone.', ['p:christianity'], { list: off })).text, 'By 우아함 alone.');
+  const allOff = LIST.map((e) => (e.term_key === 'grace' ? { ...e, translate: false } : e));
+  assert.equal((await glossaryText('By grace alone.', ['p:christianity'], { list: allOff })).text, 'By grace alone.');
+});
+
+test('TC-WBK-003 ③: 즐겨찾기 단어 학습에 내 사전 뜻을 먼저 합친다(공통 항목 먼저, 중복 제거)', () => {
+  const vocab = { lemma: 'grace', senses: [{ pos: 'noun', ko: '은혜', en: 'favor', examples: [] }, { pos: 'noun', ko: '품위', en: '', examples: [] }] };
+  const list = [
+    { ...E('1', 'grace', '은혜', ['p:christianity']), senses: [{ pos: 'noun', meanings: ['은혜'] }] },
+    { ...E('2', 'grace', '우아함'), senses: [{ pos: '', meanings: ['우아함'] }] },
+  ];
+  const out = withUserSenses(vocab, list);
+  assert.deepEqual(out.senses.map((s) => `${s.pos}:${s.ko}`), ['other:우아함', 'noun:은혜', 'noun:품위']);
+  assert.equal(withUserSenses({ lemma: 'ledger', senses: [] }, list).senses.length, 0);
+  assert.equal(vocab.senses.length, 2); // 원본은 그대로
 });
