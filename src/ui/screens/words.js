@@ -4,12 +4,14 @@
  */
 import { h, replaceChildren } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
-import { listVocabulary, listLabels, filterSortVocab, removeFavorites } from '../../words/index.js';
+import { listVocabulary, listLabels, filterSortVocab, removeFavorites, listUserDict, termKey, rankEntries, entrySenses } from '../../words/index.js';
+import { listAllCategories, categoryMap } from '../../data/index.js';
+import { categoryChips } from '../components/categoryUi.js';
 import { appBar } from '../components/shell.js';
 import { icon } from '../components/icons.js';
 import { toast, confirmDialog, promptDialog } from '../components/feedback.js';
 import { openDictionary } from '../components/dictPopup.js';
-import { labelChip, openLabelAssign } from '../components/vocabUi.js';
+import { labelChip, openLabelAssign, meaningsView } from '../components/vocabUi.js';
 import { presetWordStudy } from './wordStudy.js';
 
 /** 화면 간 유지하는 필터 상태. */
@@ -17,7 +19,11 @@ const view = { labels: /** @type {string[]} */ ([]), mode: /** @type {'and'|'or'
 
 /** @param {HTMLElement} main */
 export async function renderWords(main) {
-  let items = await listVocabulary();
+  let [items, userDict, cats] = await Promise.all([listVocabulary(), listUserDict(), listAllCategories()]);
+  const catById = categoryMap(cats);
+  // 표제어 → 내 사전 항목(카테고리 묶음). 공통 뜻 먼저(rankEntries).
+  const mineByKey = new Map();
+  for (const e of rankEntries(userDict, undefined)) mineByKey.set(e.term_key, [...(mineByKey.get(e.term_key) || []), e]);
   let labels = await listLabels();
   const labelById = new Map(labels.map((l) => [l.id, l]));
   view.labels = view.labels.filter((id) => labelById.has(id));
@@ -51,12 +57,19 @@ export async function renderWords(main) {
     countEl.textContent = t('wbk.count', { n: shown.length, total: items.length });
     selectBtn.textContent = t(selecting ? 'common.cancel' : 'wbk.select');
     replaceChildren(listEl, ...shown.map(({ vocab: v, labelIds, stats }) => {
-      const first = v.senses.find((s) => s.ko)?.ko || v.senses[0]?.en || '';
+      // 누르기 전에 여러 뜻을 본다: 내 사전 뜻(카테고리 묶음마다 카테고리 칩) → 사전 뜻(품사별), 최대 3줄.
+      const mine = mineByKey.get(termKey(v.lemma)) || [];
+      const means = [
+        ...mine.map((e) => h('span', { class: 'my-means' }, icon('book', 13),
+          meaningsView(entrySenses(e).flatMap((x) => x.meanings.map((m) => ({ pos: x.pos || 'other', ko: m })))),
+          categoryChips(e.categories, catById, 2))),
+        meaningsView(v.senses),
+      ];
       const body = [
         h('span', { class: 'vocab-head' }, h('strong', { lang: 'en' }, v.display),
           v.entry_kind !== 'word' ? h('span', { class: 'chip small-chip' }, t(`wbk.kind.${v.entry_kind}`)) : null,
           v.source === 'manual' ? h('span', { class: 'chip plain small-chip' }, t('wbk.manualChip')) : null),
-        h('span', { class: 'vocab-mean' }, first),
+        h('span', { class: 'vocab-mean vocab-means' }, means),
         h('span', { class: 'vocab-meta small muted' },
           labelIds.map((id) => labelById.get(id)).filter(Boolean).map((l) => h('i', { class: 'dot', style: `background: ${l.color}`, title: l.name })),
           stats.total ? t('wbk.rate', { rate: stats.rate }) : t('wbk.noStudy')),

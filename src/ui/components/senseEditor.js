@@ -9,12 +9,14 @@ import { icon } from './icons.js';
 
 /**
  * @param {{ rows: { pos: string, ko: string, en?: string, examples?: string[] }[], allowNoPos?: boolean, max?: number,
- *           maxLength?: number, placeholder?: string, idPrefix?: string, onChange?: () => void }} opt
+ *           maxLength?: number, placeholder?: string, idPrefix?: string, onChange?: () => void,
+ *           rowExtra?: (row: any, i: number) => Node | null, newRow?: (last: any) => object }} opt
  *   rows: 고칠 배열(직접 바꾼다). allowNoPos: 품사 "지정 안 함" 허용(내 사전).
+ *   rowExtra: 줄 아래에 붙일 요소(내 사전의 뜻별 카테고리). newRow: "뜻 추가"로 만드는 줄의 추가 값(바로 앞 줄을 받는다).
  * @returns {{ el: HTMLElement, focusFirstEmpty: () => void, firstInput: () => HTMLInputElement | null }}
  */
 export function senseEditor(opt) {
-  const { rows, allowNoPos = false, max = 30, maxLength = 200, placeholder = t('wbk.meaningPh'), idPrefix = 'se', onChange = () => {} } = opt;
+  const { rows, allowNoPos = false, max = 30, maxLength = 200, placeholder = t('wbk.meaningPh'), idPrefix = 'se', onChange = () => {}, rowExtra = null, newRow = () => ({}) } = opt;
   const list = h('ol', { class: 'sense-edit' });
   const wrap = h('div', { class: 'sense-editor' }, list);
   const defaultPos = () => rows[rows.length - 1]?.pos || (allowNoPos ? '' : 'noun');
@@ -29,7 +31,8 @@ export function senseEditor(opt) {
       return h('li', null,
         h('div', { class: 'row', style: 'gap: 6px' }, pos, ko,
           h('button', { type: 'button', class: 'icon-btn sm', 'aria-label': t('wbk.removeSense', { n: i + 1 }),
-            onClick: () => { rows.splice(i, 1); if (!rows.length) rows.push({ pos: defaultPos(), ko: '' }); paint(); onChange(); } }, icon('close', 18))),
+            onClick: () => { rows.splice(i, 1); if (!rows.length) rows.push({ ...newRow(undefined), pos: defaultPos(), ko: '' }); paint(); onChange(); } }, icon('close', 18))),
+        rowExtra ? rowExtra(s, i) : null,
         s.en ? h('span', { class: 'small muted', lang: 'en' }, s.en) : null,
         s.examples?.length ? h('ul', { class: 'examples' }, s.examples.map((x) => h('li', { lang: 'en' }, x))) : null);
     }),
@@ -37,7 +40,7 @@ export function senseEditor(opt) {
     addBtn.hidden = rows.length >= max;
   }
   const addBtn = h('button', { type: 'button', class: 'btn ghost', style: 'align-self: flex-start', onClick: () => {
-    rows.push({ pos: defaultPos(), ko: '', en: '', examples: [] });
+    rows.push({ ...newRow(rows[rows.length - 1]), pos: defaultPos(), ko: '', en: '', examples: [] });
     paint();
     /** @type {HTMLElement | null} */ (list.lastElementChild?.querySelector('input'))?.focus();
   } }, icon('plus', 18), t('wbk.addSense'));

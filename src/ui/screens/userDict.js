@@ -38,23 +38,27 @@ export async function renderUserDict(main) {
       onClick: () => { view.cat = view.cat === id ? '' : id; paintFilters(); paint(); } }, label);
     replaceChildren(filterRow, chip('_all', t('udict.allPackages')), ...used.map((id) => chip(id, map.get(id).name)));
   }
+  // 단어(표제어) 단위로 묶는다: 같은 단어의 카테고리별 항목은 카드 하나 안에 뜻 묶음으로 보인다.
+  const terms = [...entries.reduce((m, e) => m.set(e.term_key, [...(m.get(e.term_key) || []), e]), new Map()).values()]
+    .map((list) => list.sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || String(a.created_at).localeCompare(String(b.created_at))))
+    .map((list) => ({ key: list[0].term_key, term: list[0].term, list, updated: list.map((e) => String(e.updated_at)).sort().pop() }));
+  const catOk = (e) => !view.cat || (view.cat === '_all' ? !(e.categories || []).length : (e.categories || []).includes(view.cat));
   function paint() {
     const q = termKey(view.q);
     const qn = view.q.trim().toLowerCase();
-    const shown = entries.filter((e) => (!view.cat || (view.cat === '_all' ? !(e.categories || []).length : (e.categories || []).includes(view.cat)))
-      && (!qn || e.term_key.includes(q) || e.meaning.toLowerCase().includes(qn)))
-      .sort((a, b) => (view.sort === 'date' ? String(b.updated_at).localeCompare(String(a.updated_at)) : a.term_key.localeCompare(b.term_key))
-        || String(b.updated_at).localeCompare(String(a.updated_at)));
-    count.textContent = t('udict.count', { n: shown.length, total: entries.length });
+    const shown = terms.filter((g) => g.list.some(catOk) && (!qn || g.key.includes(q) || g.list.some((e) => e.meaning.toLowerCase().includes(qn))))
+      .sort((a, b) => (view.sort === 'date' ? b.updated.localeCompare(a.updated) : a.key.localeCompare(b.key)) || b.updated.localeCompare(a.updated));
+    count.textContent = t('udict.count', { n: shown.length, total: terms.length });
     if (!entries.length) {
       replaceChildren(list, h('li', { class: 'empty' }, h('h2', null, t('udict.empty')), h('p', { class: 'muted', style: 'margin: 0' }, t('udict.emptyBody'))));
       return;
     }
     if (!shown.length) { replaceChildren(list, h('li', { class: 'muted small', style: 'padding: 16px 4px' }, t('udict.noMatch'))); return; }
-    replaceChildren(list, ...shown.map((e) => h('li', null, h('button', { class: 'vocab-item udict-item', onClick: async () => { if (await openUserEntryEditor({ entry: e })) rerender(); } },
-      h('span', { class: 'vocab-head' }, h('strong', { lang: 'en' }, e.term)),
-      h('span', { class: 'vocab-mean udict-mean' }, sensesView(e)),
-      h('span', { class: 'vocab-meta small muted' }, categoryChips(e.categories, map, 3) || h('span', { class: 'chip plain cat-chip' }, t('udict.allPackages'))),
+    replaceChildren(list, ...shown.map((g) => h('li', null, h('button', { class: 'vocab-item udict-item', onClick: async () => { if (await openUserEntryEditor({ entry: g.list[0] })) rerender(); } },
+      h('span', { class: 'vocab-head' }, h('strong', { lang: 'en' }, g.term)),
+      h('span', { class: 'vocab-mean udict-mean udict-groups' }, g.list.map((e) => h('span', { class: 'udict-group' },
+        sensesView(e),
+        h('span', { class: 'vocab-meta small muted' }, categoryChips(e.categories, map, 3) || h('span', { class: 'chip plain cat-chip' }, t('udict.allPackages')))))),
       icon('chevron', 18)))));
   }
   const search = h('input', { class: 'input', type: 'search', value: view.q, placeholder: t('udict.searchPh'), 'aria-label': t('udict.search'),

@@ -6,7 +6,7 @@ import { h, replaceChildren } from '../../core/dom.js';
 import { trackOverlay } from '../../core/router.js';
 import { t } from '../../core/i18n.js';
 import { findVocab, addFavorite, removeFavorites, saveLabel, listLabels, setLabelFor, LABEL_COLORS, VOCAB_LIMITS, POS_KEYS } from '../../words/index.js';
-import { senseEditor } from './senseEditor.js';
+import { openUserEntryEditor } from './userDictUi.js';
 import { icon } from './icons.js';
 import { toast, confirmDialog, openSheet } from './feedback.js';
 
@@ -85,6 +85,28 @@ export function favoriteButton(res, context) {
   return btn;
 }
 
+/**
+ * 단어 뜻 요약(즐겨찾기 목록·상세): 품사별로 "[명사] 국가, 민족 [동사] 세우다". 내 사전 뜻을 앞에 합친 senses(withUserSenses)를 받는다.
+ * @param {{ pos: string, ko?: string, en?: string }[]} senses
+ * @param {{ maxPos?: number, maxPerPos?: number }} [opt]
+ */
+export function meaningsView(senses, opt = {}) {
+  const { maxPos = 4, maxPerPos = 5 } = opt;
+  const byPos = new Map();
+  for (const sn of senses || []) {
+    const m = String(sn.ko || sn.en || '').trim();
+    if (!m) continue;
+    const pos = sn.pos || 'other';
+    const list = byPos.get(pos) || [];
+    if (!list.includes(m)) list.push(m);
+    byPos.set(pos, list);
+  }
+  const groups = [...byPos].slice(0, maxPos);
+  return h('span', { class: 'meanings-view' }, groups.map(([pos, ms]) => h('span', { class: 'meanings-pos' },
+    pos !== 'other' ? h('span', { class: 'pos-tag', dataset: { pos } }, t(`dict.pos.${pos}`)) : null,
+    h('span', null, ms.slice(0, maxPerPos).join(', ') + (ms.length > maxPerPos ? ' …' : '')))));
+}
+
 /** 필드 하나(라벨 + 입력). */
 function field(id, label, control, hint) {
   return h('div', { class: 'field' }, h('label', { for: id }, label), control, hint ? h('span', { class: 'small muted' }, hint) : null);
@@ -96,31 +118,20 @@ export function posSelect(id, value) {
 }
 
 /**
- * 직접 등록(SRS-ITF-014 ③): 사전에 없거나 검색에 실패한 단어를 뜻·품사·메모로 등록한다.
+ * 직접 등록(SRS-ITF-014 ③): 사전에 없거나 검색에 실패한 단어. 뜻은 즐겨찾기가 아니라 내 사전에 넣고(뜻 편집은 내 사전 한 곳, v0.41.0),
+ * 단어는 즐겨찾기에 함께 등록한다(뜻 표시·단어 학습은 내 사전 뜻을 합쳐 쓴다).
  * @param {string} term
  * @param {VocabContext} [context]
+ * @param {string[]} [categories] 새 뜻의 기본 카테고리(지금 패키지)
  * @returns {Promise<any | null>} 등록한 단어
  */
-export async function openManualEntry(term, context = null) {
-  const word = h('input', { id: 'me-term', class: 'input', lang: 'en', value: term, maxlength: 100, required: true });
-  const rows = [{ pos: 'noun', ko: '', en: '', examples: [] }];
-  const editor = senseEditor({ rows, maxLength: VOCAB_LIMITS.meaning, idPrefix: 'me' });
-  const memo = h('textarea', { id: 'me-memo', class: 'textarea', maxlength: VOCAB_LIMITS.memo, style: 'min-height: 72px; font-family: var(--font-ui); font-size: 15px' });
-  const content = h('div', { class: 'stack' },
-    field('me-term', t('wbk.term'), word),
-    h('div', { class: 'field' }, h('span', { class: 'label' }, t('wbk.meanings')), editor.el),
-    field('me-memo', t('wbk.memo'), memo, t('wbk.memoHint', { max: VOCAB_LIMITS.memo })));
-  const ok = await confirmDialog({ title: t('wbk.manualTitle'), content, confirmLabel: t('wbk.addShort'), pinTop: true,
-    onConfirm: () => {
-      if (!word.value.trim()) { word.focus(); toast(t('wbk.err.term')); return false; }
-      if (!rows.some((r) => r.ko.trim())) { editor.focusFirstEmpty(); toast(t('wbk.err.meaning')); return false; }
-      return true;
-    } });
-  if (!ok) return null;
+export async function openManualEntry(term, context = null, categories = []) {
+  const saved = await openUserEntryEditor({ term, categories });
+  if (!saved || saved.deleted) return null;
   try {
-    const r = await addFavorite({ term: word.value, display: word.value.trim(), kind: word.value.trim().includes(' ') ? 'phrase' : 'word', source: 'manual',
-      senses: rows, memo: memo.value, context });
-    toast(t(r.created ? 'wbk.added' : 'wbk.already', { term: r.vocab.display }));
+    const word = saved.term;
+    const r = await addFavorite({ term: word, display: word, kind: word.includes(' ') ? 'phrase' : 'word', source: 'manual', senses: [], memo: '', context });
+    toast(t(r.created ? 'wbk.addedManual' : 'wbk.already', { term: r.vocab.display }));
     return r.vocab;
   } catch (err) { toast(t(err.key || 'wbk.err.save', err.params)); return null; }
 }

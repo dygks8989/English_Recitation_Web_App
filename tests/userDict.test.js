@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { termKey, appliesTo, rankEntries, cleanEntry, findUserEntries, termsInText, glossaryText, glossMeaning, withUserSenses, USER_DICT_LIMITS } from '../src/words/userDict.js';
+import { termKey, appliesTo, rankEntries, cleanEntry, findUserEntries, termsInText, glossaryText, glossMeaning, withUserSenses, USER_DICT_LIMITS, groupRowsByCategories, termEntries, entrySenses } from '../src/words/userDict.js';
 import { DictData, createBundledDictionary, createDictionaryService } from '../src/words/index.js';
 import { queryPackages } from '../src/document/packageQuery.js';
 import { PRESET_CATEGORIES, CATEGORY_GROUPS, categoryNameKey } from '../src/data/categoryPresets.js';
@@ -149,4 +149,33 @@ test('TC-WBK-003 ③: 즐겨찾기 단어 학습에 내 사전 뜻을 먼저 합
   assert.deepEqual(out.senses.map((s) => `${s.pos}:${s.ko}`), ['other:우아함', 'noun:은혜', 'noun:품위']);
   assert.equal(withUserSenses({ lemma: 'ledger', senses: [] }, list).senses.length, 0);
   assert.equal(vocab.senses.length, 2); // 원본은 그대로
+});
+
+test('TC-DIC-009 ⑩: 뜻별 카테고리 — 같은 카테고리 집합의 줄끼리 항목 하나로, 빈 줄 제외·카테고리 순서 무시', () => {
+  const groups = groupRowsByCategories([
+    { pos: 'noun', ko: '성령', cats: ['p:christianity'] },
+    { pos: 'noun', ko: '정신, 기백', cats: [] },
+    { pos: 'verb', ko: '북돋우다', cats: [] },
+    { pos: 'noun', ko: '  ', cats: ['p:philosophy'] },
+    { pos: 'noun', ko: '영(靈)', cats: ['p:philosophy', 'p:christianity'] },
+    { pos: 'noun', ko: '혼', cats: ['p:christianity', 'p:philosophy'] },
+  ]);
+  assert.deepEqual(groups.map((g) => g.categories), [['p:christianity'], [], ['p:christianity', 'p:philosophy']]);
+  assert.deepEqual(groups[2].senses.map((x) => x.meanings), ['영(靈)', '혼']);
+  // 묶음마다 항목으로 정리하면 한 줄의 쉼표 뜻은 따로 채점되는 뜻 둘이 되고, 같은 품사는 합쳐진다.
+  const e = cleanEntry({ term: 'spirit', senses: groups[1].senses, categories: groups[1].categories });
+  assert.deepEqual(entrySenses(e), [{ pos: 'noun', meanings: ['정신', '기백'] }, { pos: 'verb', meanings: ['북돋우다'] }]);
+  // 편집기는 품사마다 한 줄("정신, 기백")로 다시 보인다 → 저장·열기를 되풀이해도 같은 결과
+  const again = groupRowsByCategories(entrySenses(e).map((sn) => ({ pos: sn.pos, ko: sn.meanings.join(', '), cats: e.categories })));
+  assert.deepEqual(cleanEntry({ term: 'spirit', senses: again[0].senses }).senses, e.senses);
+});
+
+test('TC-DIC-009 ⑩: 한 표제어의 항목은 저장 순서(order) → 만든 순으로 모은다', async () => {
+  const list = [
+    { ...E('a', 'Spirit', '정신'), order: 1, created_at: '2026-01-01' },
+    { ...E('b', 'spirit', '성령', ['p:christianity']), order: 0, created_at: '2026-02-01' },
+    { ...E('c', 'grace', '은혜'), created_at: '2026-01-01' },
+  ];
+  assert.deepEqual((await termEntries('SPIRIT', list)).map((x) => x.id), ['b', 'a']);
+  assert.deepEqual(await termEntries('', list), []);
 });

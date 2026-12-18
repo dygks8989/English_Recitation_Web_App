@@ -132,6 +132,70 @@ export async function saveUserEntry(input, validCats) {
   return rec;
 }
 
+/**
+ * 한 표제어의 항목 전체(편집기가 한 단어의 뜻을 카테고리별로 모아 보인다). 저장 순서(order) → 만든 순.
+ * @param {string} term
+ * @param {any[]} [list] 시험용 목록
+ */
+export async function termEntries(term, list) {
+  const key = termKey(term);
+  if (!key) return [];
+  return (list || await listUserDict()).filter((e) => e.term_key === key)
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || String(a.created_at).localeCompare(String(b.created_at)));
+}
+
+/**
+ * 같은 카테고리 묶음끼리 모은다(뜻별 카테고리 → 항목). 카테고리 순서와 관계없이 같은 집합이면 한 묶음, 묶음 순서 = 처음 나온 순.
+ * @param {{ pos: string, ko: string, cats?: string[] }[]} rows 편집기 줄
+ * @returns {{ categories: string[], senses: { pos: string, meanings: string }[] }[]}
+ */
+export function groupRowsByCategories(rows) {
+  const groups = new Map();
+  for (const r of rows) {
+    if (!String(r.ko || '').trim()) continue;
+    const categories = [...new Set(r.cats || [])].sort();
+    const k = categories.join('\u0001');
+    if (!groups.has(k)) groups.set(k, { categories, senses: [] });
+    groups.get(k).senses.push({ pos: r.pos, meanings: r.ko });
+  }
+  return [...groups.values()];
+}
+
+/**
+ * 한 표제어의 뜻을 뜻별 카테고리로 저장한다(SRS-DIC-009). 카테고리가 같은 뜻끼리 항목 하나가 되고(저장 구조는 항목 = 카테고리 묶음 그대로),
+ * 이전 항목 중 카테고리가 같은 것은 ID를 이어 쓰며, 남은 이전 항목은 지운다. 메모·문장 번역 적용은 표제어 단위로 모든 항목에 같게 둔다.
+ * 한 트랜잭션이라 중간에 실패하면 아무것도 바뀌지 않는다.
+ * @param {{ ids: string[], term: string, rows: { pos: string, ko: string, cats?: string[] }[], note?: string, translate?: boolean }} input
+ *   ids: 이 편집기가 연 이전 항목들
+ * @param {Set<string>} [validCats]
+ * @returns {Promise<any[]>} 저장한 항목(묶음 순)
+ */
+export async function saveUserTerm(input, validCats) {
+  const groups = groupRowsByCategories(input.rows);
+  if (!groups.length) throw new KeyedError('udict.err.meaning');
+  const cleans = groups.map((g) => cleanEntry({ term: input.term, senses: g.senses, note: input.note, categories: g.categories, translate: input.translate }, validCats));
+  const recs = await transaction([STORES.userDict], 'readwrite', async (tx) => {
+    const os = tx.objectStore(STORES.userDict);
+    const old = (await Promise.all((input.ids || []).map((id) => promisify(os.get(id))))).filter(Boolean);
+    const count = await promisify(os.count());
+    if (count - old.length + cleans.length > USER_DICT_LIMITS.entries && cleans.length > old.length) throw new KeyedError('udict.err.max', { max: USER_DICT_LIMITS.entries });
+    const t = now();
+    const free = [...old];
+    const out = cleans.map((c, i) => {
+      // 카테고리가 같은 이전 항목의 ID·만든 시각을 이어 쓴다(카테고리 ID는 cleanEntry가 거른 값으로 비교).
+      const at = free.findIndex((o) => [...(o.categories || [])].sort().join() === [...c.categories].sort().join());
+      const prev = at >= 0 ? free.splice(at, 1)[0] : null;
+      const r = { ...(prev || { id: newId(), created_at: t }), ...c, order: i, updated_at: t };
+      os.put(r);
+      return r;
+    });
+    for (const o of free) os.delete(o.id);
+    return out;
+  });
+  memo = null;
+  return recs;
+}
+
 /** 항목 삭제. @param {string[]} ids */
 export async function deleteUserEntries(ids) {
   await transaction([STORES.userDict], 'readwrite', (tx) => { for (const id of ids) tx.objectStore(STORES.userDict).delete(id); });

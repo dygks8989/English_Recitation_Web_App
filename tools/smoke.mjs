@@ -1192,15 +1192,27 @@ try {
   let udDlg = page.getByRole('alertdialog');
   await udDlg.locator('#ud-term').fill('nation');
   await udDlg.locator('#ud-ko-0').fill('민족(교회)');
-  // 여러 품사·품사별 여러 뜻(DIC-009 ⑤)
+  // 뜻별 적용 카테고리(DIC-009 ⑩): 뜻 1 아래 버튼 → 카테고리 창(대화상자 위에 겹침) → 기독교
+  await udDlg.locator('#ud-cats-0').click();
+  const rowCatDlg = page.getByRole('alertdialog').last();
+  await rowCatDlg.locator('summary', { hasText: '종교' }).click();
+  await rowCatDlg.getByRole('button', { name: '기독교', exact: true }).click();
+  await rowCatDlg.getByRole('button', { name: '확인', exact: true }).click();
+  await udDlg.locator('#ud-cats-0.on', { hasText: '기독교' }).waitFor({ timeout: 3000 }).catch(() => fail('DIC-009 ⑩: 뜻 1 카테고리 표시'));
+  // 여러 품사·품사별 여러 뜻(DIC-009 ⑤): 새 줄은 앞 줄의 카테고리를 이어받는다
   await udDlg.getByRole('button', { name: '뜻 추가' }).click();
   await udDlg.getByLabel('뜻 2 품사', { exact: true }).selectOption('verb');
   await udDlg.getByLabel('뜻 2', { exact: true }).fill('나라를 세우다, 민족을 이루다');
-  await udDlg.locator('summary', { hasText: '종교' }).click();
-  await udDlg.getByRole('button', { name: '기독교', exact: true }).click();
+  if ((await udDlg.locator('#ud-cats-1').innerText()).trim() !== '기독교') fail('DIC-009 ⑩: 새 줄 카테고리 이어받기');
+  await page.screenshot({ path: `${OUT}/03c2-udict-row-cats.png` });
   await udDlg.getByRole('button', { name: '저장', exact: true }).click();
   await page.locator('.udict-item', { hasText: '민족(교회)' }).locator('.cat-chip', { hasText: '기독교' }).waitFor();
   await page.locator('.udict-item .ud-sense-view', { hasText: '나라를 세우다, 민족을 이루다' }).locator('.pos-tag', { hasText: '동사' }).waitFor();
+  // 다시 열면 한 줄에 쉼표로 넣은 뜻이 그대로 한 줄이다
+  await page.locator('.udict-item', { hasText: '민족(교회)' }).click();
+  udDlg = page.getByRole('alertdialog');
+  if ((await udDlg.locator('#ud-ko-1').inputValue()) !== '나라를 세우다, 민족을 이루다' || await udDlg.locator('#ud-ko-2').count()) fail('DIC-009 ⑩: 쉼표 뜻 줄 유지');
+  await udDlg.getByRole('button', { name: '취소', exact: true }).click();
   // 사전 팝업에서 바로 추가(기본 카테고리 = 패키지 카테고리 "역사")
   await page.goto(base + `#/doc/${gid}`);
   await page.locator('.reader .s').first().waitFor();
@@ -1211,8 +1223,9 @@ try {
   await dsheet.getByRole('button', { name: '내 사전에 뜻 추가' }).click();
   udDlg = page.getByRole('alertdialog');
   if ((await udDlg.locator('#ud-term').inputValue()) !== 'nation') fail('DIC-009: 표제어 기본값');
-  await udDlg.getByText('선택: 역사').waitFor();
-  await udDlg.locator('#ud-ko-0').fill('국가(역사)');
+  // 이미 있는 이 단어의 뜻(기독교 2줄) 아래에 패키지 카테고리(역사)로 새 줄이 열린다
+  if ((await udDlg.locator('#ud-cats-2').innerText()).trim() !== '역사') fail('DIC-009 ⑩: 새 줄 기본 카테고리 = 패키지 카테고리');
+  await udDlg.locator('#ud-ko-2').fill('국가(역사)');
   await udDlg.getByRole('button', { name: '저장', exact: true }).click();
   await dsheet.locator('.dict-user .dict-user-mean', { hasText: '국가(역사)' }).waitFor();
   if (await dsheet.locator('.dict-user', { hasText: '민족(교회)' }).count()) fail('DIC-009: 카테고리 밖 뜻 표시');
@@ -1228,7 +1241,10 @@ try {
   await page.locator('.selbar').getByRole('button', { name: '번역' }).click();
   await page.locator('.selbar').getByRole('button', { name: '선택 해제' }).click();
   await page.goto(base + '#/words/dict');
-  await page.getByText('항목 2개 / 전체 2개').waitFor();
+  await page.getByText('단어 1개 / 전체 1개').waitFor();
+  if ((await page.locator('.udict-item .udict-group').count()) !== 2) fail('DIC-009 ⑩: 한 단어 카드 안 카테고리별 뜻 묶음');
+  const nationUd = await page.evaluate(async () => (await (await import('/src/words/index.js')).listUserDict()).filter((e) => e.term_key === 'nation').map((e) => e.categories.join()).sort());
+  if (nationUd.join('|') !== 'p:christianity|p:history') fail('DIC-009 ⑩: 저장 항목 ' + nationUd.join('|'));
   await page.screenshot({ path: `${OUT}/03f-user-dict.png` });
   // 5) 검색 실패(E-DIC-002) → 다시 시도 → 결과 없음(E-DIC-001) + 유사 단어 → 이동
   await page.goto(base + '#/register');
@@ -1280,11 +1296,12 @@ try {
   // 직접 등록(ITF-014 ③): 결과 없음 → 뜻·품사·메모
   pt = await wordAt(0, 'qwzlt');
   await page.mouse.dblclick(pt.x, pt.y);
-  await dsheet.getByRole('button', { name: '직접 등록' }).click();
-  await page.locator('#me-ko-0').fill('시험 단어');
-  await page.locator('#me-memo').fill('직접 입력');
-  await page.getByRole('alertdialog').getByRole('button', { name: '등록' }).click();
-  await page.getByText('"qwzlt"을(를) 단어장에 추가했습니다.').waitFor();
+  // 뜻은 내 사전에(즐겨찾기에서 뜻을 받지 않음, v0.41.0), 단어는 즐겨찾기에 함께 등록
+  await dsheet.getByRole('button', { name: '내 사전에 직접 등록' }).click();
+  await page.locator('#ud-ko-0').fill('시험 단어');
+  await page.locator('#ud-note').fill('직접 입력');
+  await page.getByRole('alertdialog').getByRole('button', { name: '저장', exact: true }).click();
+  await page.getByText('"qwzlt"을(를) 즐겨찾기에 추가했습니다. 뜻은 내 사전에 있어요.').waitFor();
 
   // ---------- S6 ② 단어장·레이블 ----------
   await page.goto(base + `#/doc/${gid}`);
@@ -1385,7 +1402,14 @@ try {
   await page.getByRole('checkbox', { name: /verbs/ }).click();
   await page.getByRole('dialog').getByRole('button', { name: '완료' }).click();
   await page.locator('.label-chip', { hasText: 'verbs' }).waitFor();
-  await page.getByLabel('뜻 1', { exact: true }).fill('견디다, 오래가다');
+  // 뜻은 보기 전용(편집 칸 없음) → "다른 카테고리용 뜻 추가"(이미 실무 뜻이 내 사전에 있음) → 내 사전 편집기에 새 줄
+  if (await page.locator('.word-detail #ws-ko-0, .word-detail .sense-edit').count()) fail('WBK-003: 즐겨찾기 상세에 뜻 편집 칸이 남음');
+  await page.locator('.word-detail .dict-user .dict-user-mean', { hasText: '지속하다(실무)' }).waitFor();
+  await page.getByRole('button', { name: '다른 카테고리용 뜻 추가' }).click();
+  udDlg = page.getByRole('alertdialog');
+  await udDlg.locator('#ud-ko-1').fill('견디다, 오래가다');
+  await udDlg.getByRole('button', { name: '저장', exact: true }).click();
+  await page.locator('.word-detail .dict-user .dict-user-mean', { hasText: '견디다, 오래가다' }).waitFor();
   await page.locator('#wd-memo').fill('long endure = 오래 지속되다');
   await page.getByText(/자동 저장됨/).waitFor();
   await page.screenshot({ path: `${OUT}/36-word-detail.png` });
@@ -1402,7 +1426,9 @@ try {
   await page.getByLabel('정렬').selectOption('alpha');
   const order = await page.locator('.vocab-head strong').allInnerTexts();
   if (order.join(',') !== 'bring forth,endure,nation,qwzlt') fail('WBK-009: 알파벳 정렬 ' + order);
-  if ((await page.locator('.vocab-item', { hasText: 'endure' }).locator('.vocab-mean').innerText()) !== '견디다, 오래가다') fail('WBK-003: 뜻 수정 저장');
+  // 목록에서 누르기 전에 여러 뜻이 보인다(내 사전 뜻 먼저, 품사별)
+  const endureMean = await page.locator('.vocab-item', { hasText: 'endure' }).locator('.vocab-mean').innerText();
+  if (!endureMean.startsWith('견디다, 오래가다') || !endureMean.includes('지속하다(실무)')) fail('WBK-003: 목록 뜻 표시 ' + endureMean);
   await page.screenshot({ path: `${OUT}/37-words.png` });
   // 레이블 삭제: 연결 단어 수 확인, 단어 유지
   await page.goto(base + '#/words/labels');

@@ -1,18 +1,18 @@
 /**
- * 단어 상세(SRS-WBK-003/004/010): 뜻·품사(수정), 예문, 메모(0~500자), 레이블, 문맥 원문 문장(문서 위치 이동),
- * 단어 학습 정답률. 뜻·메모 수정은 자동 저장(SRS-REL-008).
+ * 단어 상세(SRS-WBK-003/004/010): 뜻(내 사전 뜻 + 사전 뜻, 보기 전용), 예문, 메모(0~500자), 레이블, 문맥 원문 문장(문서 위치 이동),
+ * 단어 학습 정답률. 뜻은 즐겨찾기에서 고치지 않고 "내 사전에 뜻 추가"로 내 사전에 넣는다(v0.41.0 사용자 결정). 메모는 자동 저장(SRS-REL-008).
  */
 import { h, replaceChildren } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { goBack } from '../../core/router.js';
 import { AutoSaver, getSetting } from '../../data/index.js';
 import { getTTSProvider } from '../../audio/index.js';
-import { getVocabDetail, updateVocab, removeFavorites, removeContext, VOCAB_LIMITS, wordTokens } from '../../words/index.js';
+import { getVocabDetail, updateVocab, removeFavorites, removeContext, VOCAB_LIMITS, wordTokens, termEntries } from '../../words/index.js';
 import { appBar } from '../components/shell.js';
 import { icon } from '../components/icons.js';
 import { toast, confirmDialog } from '../components/feedback.js';
 import { labelChip, openLabelAssign } from '../components/vocabUi.js';
-import { senseEditor } from '../components/senseEditor.js';
+import { openUserEntryEditor, userEntriesSection } from '../components/userDictUi.js';
 
 const fmtTime = (d) => d.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
 const fmtDate = (iso) => new Date(iso).toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric' });
@@ -47,11 +47,10 @@ export async function renderWordDetail(main, id) {
   }
   const { vocab: v, contexts, stats } = data;
   let labels = data.labels;
-  let senses = v.senses.map((s) => ({ ...s }));
   let memo = v.memo || '';
 
   const statusEl = h('span', { class: 'sub', role: 'status' }, t('wbk.autosave'));
-  const saver = new AutoSaver(async () => { await updateVocab(id, { senses, memo }); }, {
+  const saver = new AutoSaver(async () => { await updateVocab(id, { memo }); }, {
     onStatus: (s, info) => {
       if (s === 'pending' || s === 'saving') statusEl.textContent = t('editor.status.saving');
       else if (s === 'saved') statusEl.textContent = t('wbk.savedAt', { time: fmtTime(info.at) });
@@ -60,8 +59,34 @@ export async function renderWordDetail(main, id) {
   });
   const changed = () => saver.change(null);
 
-  // ---------- 뜻(공용 편집기: 사전 팝업 "뜻 추가"·내 사전과 같은 모양) ----------
-  const senseEd = senseEditor({ rows: senses, maxLength: VOCAB_LIMITS.meaning, idPrefix: 'ws', onChange: changed });
+  // ---------- 뜻(보기 전용): 내 사전 뜻(모든 카테고리, 고치기 버튼) → 즐겨찾기할 때 담은 사전 뜻 ----------
+  const meanBox = h('div', { class: 'stack' });
+  const dictSenses = () => {
+    const byPos = new Map();
+    for (const sn of v.senses) {
+      if (!sn.ko && !sn.en) continue;
+      const list = byPos.get(sn.pos) || [];
+      list.push(sn);
+      byPos.set(sn.pos, list);
+    }
+    if (!byPos.size) return null;
+    return h('div', { class: 'wd-dict-senses' }, h('h4', { class: 'small muted', style: 'margin: 0' }, t('wbk.dictMeanings')),
+      h('ul', { class: 'dict-senses' }, [...byPos].map(([pos, list]) => h('li', null,
+        pos && pos !== 'other' ? h('span', { class: 'pos-tag', dataset: { pos } }, t(`dict.pos.${pos}`)) : null,
+        h('span', null, list.map((x) => x.ko || x.en).join(', ')),
+        ...list.flatMap((x) => (x.examples || []).slice(0, 2)).slice(0, 3).map((ex) => h('p', { class: 'small muted', lang: 'en', style: 'margin: 2px 0 0; font-style: italic' }, ex))))));
+  };
+  async function paintMeanings() {
+    const mine = await termEntries(v.lemma);
+    const edit = async (entry) => { if (await openUserEntryEditor(entry ? { entry } : { term: v.display })) paintMeanings(); };
+    replaceChildren(meanBox,
+      await userEntriesSection(mine, edit, v.display),
+      dictSenses(),
+      !mine.length && !v.senses.some((x) => x.ko || x.en) ? h('p', { class: 'small muted', style: 'margin: 0' }, t('wbk.noMeanings')) : null,
+      h('button', { class: 'btn ghost small-btn', style: 'align-self: flex-start', onClick: () => edit(null) }, icon('plus', 16), t(mine.length ? 'udict.addAnother' : 'udict.addHere')),
+      h('p', { class: 'small muted', style: 'margin: 0' }, t('wbk.meaningsHint')));
+  }
+  await paintMeanings();
 
   // ---------- 메모 ----------
   const memoCount = h('span', { class: 'small muted' }, `${memo.length}/${VOCAB_LIMITS.memo}`);
@@ -114,7 +139,7 @@ export async function renderWordDetail(main, id) {
         h('p', { class: 'small', style: 'margin: 0' }, stats.total ? t('wbk.statLine', { rate: stats.rate, correct: stats.correct, total: stats.total }) : t('wbk.noStudyLong')),
         h('p', { class: 'small muted', style: 'margin: 0' }, t('wbk.addedAt', { date: fmtDate(v.created_at) }))),
       h('section', { class: 'card stack', 'aria-labelledby': 'wd-lb' }, h('h3', { id: 'wd-lb', class: 'settings-sub' }, t('wbk.labels')), labelRow),
-      h('section', { class: 'card stack', 'aria-labelledby': 'wd-mean' }, h('h3', { id: 'wd-mean', class: 'settings-sub' }, t('wbk.meanings')), senseEd.el),
+      h('section', { class: 'card stack', 'aria-labelledby': 'wd-mean' }, h('h3', { id: 'wd-mean', class: 'settings-sub' }, t('wbk.meanings')), meanBox),
       h('section', { class: 'card stack', 'aria-labelledby': 'wd-memo-h' },
         h('div', { class: 'row' }, h('h3', { id: 'wd-memo-h', class: 'settings-sub', style: 'flex: 1' }, h('label', { for: 'wd-memo' }, t('wbk.memo'))), memoCount), memoEl),
       h('section', { class: 'card stack', 'aria-labelledby': 'wd-ctx' }, h('h3', { id: 'wd-ctx', class: 'settings-sub' }, t('wbk.contexts', { n: contexts.length, max: VOCAB_LIMITS.contexts })), ctxList)),

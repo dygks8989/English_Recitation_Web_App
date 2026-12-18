@@ -178,7 +178,7 @@ export async function getLemmaOf() {
   return (w) => lemmaCandidates(w, dict);
 }
 
-export { USER_DICT_LIMITS, termKey, appliesTo, rankEntries, cleanEntry, listUserDict, saveUserEntry, deleteUserEntries, invalidateUserDict,
+export { USER_DICT_LIMITS, termKey, appliesTo, rankEntries, cleanEntry, listUserDict, saveUserEntry, saveUserTerm, termEntries, groupRowsByCategories, deleteUserEntries, invalidateUserDict,
   findUserEntries, glossMeaning, normalizeSenses, entrySenses, sensesText, withUserSenses, migrateVocabMeanings } from './userDict.js';
 
 /**

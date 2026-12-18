@@ -311,7 +311,7 @@ details[open] > .more-summary::after { transform: rotate(180deg); }
 .review-plan.due { background: var(--warn-bg); }
 .group-item { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
 .group-item .review-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.group-first { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+.group-first { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; }
 .all-groups > .review-list { margin-top: 8px; }
 
 /* ---------- 편집 모드: 콘텐츠 목록·단계 편집(SRS-CNT) ---------- */
@@ -1117,3 +1117,23 @@ button.vocab-item { width: 100%; text-align: left; color: inherit; font: inherit
 .legal-sec { display: flex; flex-direction: column; gap: 6px; }
 .legal-sec h2 { margin: 8px 0 0; font-size: 15px; }
 .legal-list { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
+
+/* 내 사전 편집기: 뜻 줄 아래 적용 카테고리 */
+.ud-row-cats { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; margin: 4px 0 2px; padding: 0 10px; border-radius: 16px;
+  border: 1px dashed var(--line); background: none; color: var(--sub); font: inherit; font-size: 12.5px; cursor: pointer; max-width: 100%; text-align: left; }
+.ud-row-cats.on { border-style: solid; border-color: var(--accent); color: var(--accent-ink, var(--accent)); background: var(--accent-soft); }
+.udict-groups { display: flex; flex-direction: column; gap: 4px; }
+.udict-group { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+
+/* 즐겨찾기 목록: 내 사전 뜻(카테고리 칩) → 사전 뜻, 품사별(세 줄까지) */
+.vocab-mean.vocab-means { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+.meanings-view .meanings-pos { margin-right: 8px; }
+.meanings-view .pos-tag { margin-right: 4px; vertical-align: 1px; line-height: 18px; }
+.wd-dict-senses { display: flex; flex-direction: column; gap: 6px; }
+.dict-senses { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.dict-senses .pos-tag { margin-right: 6px; }
+.my-means { margin-right: 8px; color: var(--ink); }
+.my-means > svg { vertical-align: -2px; margin-right: 3px; color: var(--accent); }
+.my-means .meanings-view .meanings-pos { margin-right: 4px; }
+.my-means .cat-chips { display: inline; margin-right: 2px; }
+.my-means .cat-chip { font-size: 11px; vertical-align: 1px; }

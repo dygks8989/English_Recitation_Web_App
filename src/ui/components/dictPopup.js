@@ -109,7 +109,7 @@ export function openDictionary(query, opt = {}) {
   const prevFocus = document.activeElement;
   const vocabCtx = opt.context ? { text: opt.context.text, sentenceId: opt.sentenceId || null, documentId: opt.documentId || null } : null;
   const actions = opt.actions || ((res) => favoriteButton(res, vocabCtx));
-  const onManual = opt.onManual || ((term) => { openManualEntry(term, vocabCtx); });
+  const onManual = opt.onManual || ((term) => { openManualEntry(term, vocabCtx, opt.categories || []); });
   /** @type {DictQuery[]} */
   const stack = [];
   let current = query;

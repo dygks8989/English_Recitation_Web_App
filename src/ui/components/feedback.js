@@ -141,6 +141,9 @@ export function keepScroll(overlay) {
   };
 }
 
+/** 대화상자 제목 ID 일련번호(겹쳐 열린 창끼리 ID가 겹치지 않게). */
+let dialogSeq = 0;
+
 /**
  * 공통 대화상자(SRS-USA-002): 버튼 순서는 [취소][확인]으로 통일한다.
  * @param {{ title: string, body?: string | Node, confirmLabel?: string, danger?: boolean, content?: Node,
@@ -154,10 +157,12 @@ export function confirmDialog(opt) {
     let restoreScroll = () => {};
     let open = true;
     const done = (v) => { if (!open) return; open = false; untrack(); unwatch(); scrim.remove(); document.removeEventListener('keydown', onKey); prevFocus?.focus?.({ preventScroll: true }); restoreScroll(); resolve(v); };
-    const onKey = (e) => { if (e.key === 'Escape') done(false); };
+    // 대화상자 위에 대화상자를 겹쳐 열 수 있다(내 사전 뜻별 카테고리) → Esc는 맨 위 창만 닫는다.
+    const onKey = (e) => { if (e.key === 'Escape' && [...document.querySelectorAll('.sheet-scrim')].pop() === scrim) done(false); };
     const ok = h('button', { class: 'btn ' + (opt.danger ? 'danger' : 'primary'), onClick: () => { if (opt.onConfirm?.() !== false) done(true); } }, opt.confirmLabel || t('common.ok'));
-    const box = h('div', { class: 'dialog', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'dlg-t' },
-      h('h2', { id: 'dlg-t' }, opt.title),
+    const titleId = `dlg-t${++dialogSeq}`;
+    const box = h('div', { class: 'dialog', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': titleId },
+      h('h2', { id: titleId }, opt.title),
       opt.body ? h('div', { class: 'dialog-body' }, opt.body) : null,
       opt.content || null,
       h('div', { class: 'dialog-actions' }, h('button', { class: 'btn', onClick: () => done(false) }, t('common.cancel')), ok));
