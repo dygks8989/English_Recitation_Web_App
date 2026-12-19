@@ -76,14 +76,14 @@ function mountToTop(root) {
 
 /**
  * 상단 앱 바.
- * @param {{ title: string, sub?: string, back?: string, actions?: Node[], root?: boolean, logo?: boolean }} opt (logo: 제목 앞 앱 로고 — 홈)
+ * @param {{ title: string, sub?: string, back?: string, actions?: Node[], root?: boolean, logo?: boolean }} opt (logo: 제목 앞 앱 로고 — 주메뉴(root) 화면은 기본으로 붙는다)
  */
 export function appBar(opt) {
   return h('header', { class: 'appbar' + (opt.root ? ' root' : '') },
     // ← = 실제 뒤로 가기(앞 화면이 목적지면 기록을 되돌린다). 떠난 화면이 기록에 남지 않게 한다.
     typeof opt.back === 'function' ? h('button', { class: 'icon-btn', 'aria-label': t('common.back'), onClick: opt.back }, icon('back'))
       : opt.back && h('a', { class: 'icon-btn', href: opt.back, 'aria-label': t('common.back'), dataset: { back: '' } }, icon('back')),
-    h('h1', null, opt.logo && h('img', { class: 'appbar-logo', src: 'assets/icons/icon.svg', alt: '', width: '32', height: '32' }), opt.title, opt.sub && h('span', { class: 'sub' }, opt.sub)),
+    h('h1', null, (opt.logo ?? opt.root) && h('img', { class: 'appbar-logo', src: 'assets/icons/icon.svg', alt: '', width: '40', height: '40' }), opt.title, opt.sub && h('span', { class: 'sub' }, opt.sub)),
     ...(opt.actions || []),
   );
 }

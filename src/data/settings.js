@@ -64,6 +64,7 @@ export const DEFAULTS = Object.freeze({
   'library.view': 'card', // card | list
   'library.pageSize': 20, // 20 | 50 | 100
   'notice.lastBackupAt': null, // 마지막 백업 시각(기기별, 백업·복원 대상 아님)
+  'notice.installDismissed': false, // 홈 화면 설치 권유 카드를 닫음(기기별)
   'notice.installedAt': null, // 첫 실행 시각(백업한 적이 없을 때 알림 기준)
   'notice.translateConsent': false, // 온라인 번역 외부 전송 동의(SRS-SEC-003). 기본값 복원 대상 아님.
   'notice.copyrightAck': false, // 저작권 고지 최초 확인(SRS-DOC-008). GROUPS에 넣지 않아 기본값 복원 대상이 아니다.

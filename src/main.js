@@ -14,6 +14,7 @@ import { setTranslateConsentHandler, warmDictionary, migrateVocabMeanings } from
 import { setReminderText, startReminderTimer } from './learning/index.js';
 import { askTranslateConsent } from './ui/components/translateConsent.js';
 import { mountTtsActivity } from './ui/components/ttsActivity.js';
+import './ui/components/install.js'; // 설치 요청 이벤트(beforeinstallprompt)를 첫 화면 전부터 듣는다
 import { showSplash, hideSplash, hideSplashWhenReady } from './ui/components/splash.js';
 import { applyTheme, computeTheme } from './ui/theme.js';
 import { createShell } from './ui/components/shell.js';

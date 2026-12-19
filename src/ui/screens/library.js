@@ -20,6 +20,7 @@ import { openRecitationEntry } from './recitationEntry.js';
 import { startSample } from '../components/quickStart.js';
 import { navigate } from '../../core/router.js';
 import { runBackup, backupReminderDays } from '../components/backupUi.js';
+import { installBanner } from '../components/install.js';
 
 /** 패키지 표지 타일 색(ID 해시 → 테마·민트·노랑). */
 const coverTone = (id) => ['accent', 'mint', 'sun'][[...String(id)].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % 3];
@@ -80,11 +81,12 @@ export async function renderLibrary(main) {
       h('a', { class: 'btn', href: '#/register' }, icon('plus', 20), t('library.add')),
       h('button', { class: 'btn', onClick: () => importThen(main) }, icon('upload', 20), t('pkg.import'))));
   replaceChildren(main, ...[
-    appBar({ title: t('library.title'), root: true, logo: true, actions: [
+    appBar({ title: t('library.title'), root: true, actions: [
       h('a', { class: 'icon-btn', href: '#/search', 'aria-label': t('ts.title') }, icon('search')),
       h('button', { class: 'icon-btn', 'aria-label': t('pkg.import'), onClick: () => importThen(main) }, icon('upload')),
       h('a', { class: 'icon-btn', href: '#/settings', 'aria-label': t('nav.settings') }, icon('settings'))] }),
     storageCard,
+    installBanner(),
     todayCard,
     backupCard,
     reviewSlot,

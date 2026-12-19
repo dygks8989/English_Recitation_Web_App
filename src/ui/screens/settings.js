@@ -19,6 +19,7 @@ import { runBackup, pickAndRestore, lastBackupText } from '../components/backupU
 import { BACKUP_REMIND_DAYS, APP_VERSION } from '../../data/index.js';
 import { logSection, onlineUsageLines } from '../components/logSettings.js';
 import { replayTours } from '../components/tutorial.js';
+import { installSettingRow } from '../components/install.js';
 import { REMINDER_TIMES, reminderStatus, enableReminder, disableReminder, startReminderTimer } from '../../learning/index.js';
 
 /**
@@ -282,7 +283,8 @@ export async function renderSettings(main, focus, again = false) {
     h('button', { class: 'row', style: 'gap: 8px; min-height: 44px; background: none; border: 0; padding: 0; color: inherit; text-align: left; font: inherit; cursor: pointer', onClick: () => replayTours() },
       h('span', { style: 'flex: 1' }, h('span', { style: 'display: block' }, t('settings.tutorial')),
         h('span', { class: 'small muted' }, t('settings.tutorialMeta'))),
-      icon('chevron', 20)));
+      icon('chevron', 20)),
+    installSettingRow());
 
   // ---------- 정보: 이용약관·개인정보처리방침·오픈 소스 라이선스(SRS-MNT-005) ----------
   const aboutGroup = h('section', { class: 'card', style: 'display: flex; flex-direction: column; gap: 8px', 'aria-labelledby': 'g-about' },

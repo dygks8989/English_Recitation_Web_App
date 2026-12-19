@@ -76,7 +76,7 @@ svg { flex-shrink: 0; }
 .appbar.two-line h1 { white-space: normal; font-size: 15px; line-height: 1.2; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
 .appbar .sub { display: block; font-size: 12px; font-weight: 400; color: var(--sub); }
 .appbar.root h1 { padding-left: 16px; font-size: 24px; font-weight: 800; letter-spacing: -.5px; }
-.appbar-logo { width: 32px; height: 32px; border-radius: 9px; vertical-align: -6px; margin-right: 10px; }
+.appbar-logo { width: 40px; height: 40px; border-radius: 11px; vertical-align: -10px; margin-right: 10px; }
 .icon-btn { width: var(--tap); height: var(--tap); border: 0; background: none; border-radius: 50%; display: inline-grid; place-items: center; color: var(--ink); }
 .icon-btn:hover { background: var(--surface-2); }
 .page { width: 100%; max-width: 760px; margin: 0 auto; padding: 4px 16px 24px; display: flex; flex-direction: column; gap: 14px; }
