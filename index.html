@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#2F4FD0">
 <meta name="description" content="영어 문장 발음 듣기와 암송 학습">
-<title>영어 암송</title>
+<title>Memoread</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="assets/icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="assets/icons/icon-192.png">
@@ -32,11 +32,11 @@
   :root[data-mode='dark'] #splash { background: #121214; color: #F4F4F5; }
   #splash.now { animation-delay: 0s; }
   #splash.out { opacity: 0; pointer-events: none; }
-  #splash img { width: 96px; height: 96px; border-radius: 22px; box-shadow: 0 6px 20px rgba(47, 79, 208, .25); }
-  #splash .sp-name { font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
+  #splash img { width: 112px; height: 112px; border-radius: 26px; box-shadow: 0 6px 20px rgba(46, 159, 230, .25); }
+  #splash .sp-name { font-size: 26px; font-weight: 700; letter-spacing: -.01em; color: #2E9FE6; }
   #splash .sp-msg { font-size: 14px; opacity: .7; min-height: 1.4em; }
   #splash .sp-bar { width: 120px; height: 4px; border-radius: 2px; overflow: hidden; background: rgba(127, 127, 127, .2); }
-  #splash .sp-bar::after { content: ''; display: block; width: 40%; height: 100%; border-radius: 2px; background: var(--accent, #2F4FD0); animation: splash-bar 1.1s ease-in-out infinite; }
+  #splash .sp-bar::after { content: ''; display: block; width: 40%; height: 100%; border-radius: 2px; background: #2E9FE6; animation: splash-bar 1.1s ease-in-out infinite; }
   @keyframes splash-in { from { opacity: 0; } to { opacity: 1; } }
   @keyframes splash-bar { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
   @media (prefers-reduced-motion: reduce) { #splash, #splash .sp-bar::after { animation: none; } }
@@ -51,7 +51,7 @@
 <div id="app" class="app"></div>
 <div id="splash" role="status" aria-live="polite">
   <img src="assets/icons/icon.svg" alt="">
-  <div class="sp-name">영어 암송</div>
+  <div class="sp-name">Memoread</div>
   <div class="sp-msg">불러오는 중…</div>
   <div class="sp-bar" aria-hidden="true"></div>
 </div>
