@@ -2132,6 +2132,10 @@
   "udict.rowCatsTitle": "뜻 {n} 적용 카테고리",
   "wbk.addedManual": "\"{term}\"을(를) 즐겨찾기에 추가했습니다. 뜻은 내 사전에 있어요.",
   "wbk.dictMeanings": "사전 뜻",
+  "wbk.posTitle": "품사 고르기",
+  "wbk.posChange": "품사 바꾸기",
+  "wbk.posChangeFor": "{meaning} — 품사 {pos}, 눌러서 바꾸기",
+  "wbk.posSaved": "품사를 {pos}(으)로 정했어요.",
   "wbk.noMeanings": "아직 뜻이 없어요. 내 사전에 뜻을 추가하세요.",
-  "wbk.meaningsHint": "즐겨찾기에서는 뜻을 고치지 않아요. 내 뜻은 내 사전에 넣으면 사전 창·문장 번역·단어 학습에 함께 쓰여요."
+  "wbk.meaningsHint": "사전 뜻은 고치지 않고 품사만 정할 수 있어요(품사 태그를 누르세요). 내 뜻은 내 사전에 넣으면 사전 창·문장 번역·단어 학습에 함께 쓰여요."
 }

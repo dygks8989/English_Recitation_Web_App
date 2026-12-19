@@ -7,10 +7,10 @@ import { t } from '../../core/i18n.js';
 import { goBack } from '../../core/router.js';
 import { AutoSaver, getSetting } from '../../data/index.js';
 import { getTTSProvider } from '../../audio/index.js';
-import { getVocabDetail, updateVocab, removeFavorites, removeContext, VOCAB_LIMITS, wordTokens, termEntries } from '../../words/index.js';
+import { getVocabDetail, updateVocab, removeFavorites, removeContext, VOCAB_LIMITS, wordTokens, termEntries, POS_KEYS } from '../../words/index.js';
 import { appBar } from '../components/shell.js';
 import { icon } from '../components/icons.js';
-import { toast, confirmDialog } from '../components/feedback.js';
+import { toast, confirmDialog, openSheet } from '../components/feedback.js';
 import { labelChip, openLabelAssign } from '../components/vocabUi.js';
 import { openUserEntryEditor, userEntriesSection } from '../components/userDictUi.js';
 
@@ -45,7 +45,8 @@ export async function renderWordDetail(main, id) {
     replaceChildren(main, appBar({ title: t('wbk.notFound'), back: '#/words' }));
     return () => {};
   }
-  const { vocab: v, contexts, stats } = data;
+  let v = data.vocab;
+  const { contexts, stats } = data;
   let labels = data.labels;
   let memo = v.memo || '';
 
@@ -59,22 +60,39 @@ export async function renderWordDetail(main, id) {
   });
   const changed = () => saver.change(null);
 
-  // ---------- 뜻(보기 전용): 내 사전 뜻(모든 카테고리, 고치기 버튼) → 즐겨찾기할 때 담은 사전 뜻 ----------
+  // ---------- 뜻: 내 사전 뜻(모든 카테고리, 고치기 버튼) → 즐겨찾기할 때 담은 사전 뜻 ----------
+  // 사전 뜻의 글은 고치지 않지만(뜻 편집은 내 사전 한 곳) 품사는 뜻마다 직접 정할 수 있다(사전에 품사가 없으면 "기타", v0.47.0).
   const meanBox = h('div', { class: 'stack' });
+  /** i번째 사전 뜻의 품사를 고른다. */
+  const pickPos = (i) => {
+    const sn = v.senses[i];
+    const cur = sn.pos || 'other';
+    openSheet({
+      title: t('wbk.posTitle'), sub: sn.ko || sn.en,
+      items: POS_KEYS.map((p) => ({ label: t(`dict.pos.${p}`), icon: p === cur ? icon('check', 20) : h('span', { style: 'width: 20px' }), primary: p === cur,
+        onSelect: async () => {
+          if (p === cur) return;
+          try {
+            v = await updateVocab(id, { senses: v.senses.map((x, k) => (k === i ? { ...x, pos: p } : x)) });
+            toast(t('wbk.posSaved', { pos: t(`dict.pos.${p}`) }));
+            paintMeanings();
+          } catch (err) { toast(t(err.key || 'wbk.err.save', err.params)); }
+        } })),
+    });
+  };
   const dictSenses = () => {
-    const byPos = new Map();
-    for (const sn of v.senses) {
-      if (!sn.ko && !sn.en) continue;
-      const list = byPos.get(sn.pos) || [];
-      list.push(sn);
-      byPos.set(sn.pos, list);
-    }
-    if (!byPos.size) return null;
+    const rows = v.senses.map((sn, i) => ({ sn, i })).filter(({ sn }) => sn.ko || sn.en);
+    if (!rows.length) return null;
     return h('div', { class: 'wd-dict-senses' }, h('h4', { class: 'small muted', style: 'margin: 0' }, t('wbk.dictMeanings')),
-      h('ul', { class: 'dict-senses' }, [...byPos].map(([pos, list]) => h('li', null,
-        pos && pos !== 'other' ? h('span', { class: 'pos-tag', dataset: { pos } }, t(`dict.pos.${pos}`)) : null,
-        h('span', null, list.map((x) => x.ko || x.en).join(', ')),
-        ...list.flatMap((x) => (x.examples || []).slice(0, 2)).slice(0, 3).map((ex) => h('p', { class: 'small muted', lang: 'en', style: 'margin: 2px 0 0; font-style: italic' }, ex))))));
+      h('ul', { class: 'dict-senses' }, rows.map(({ sn, i }) => {
+        const pos = sn.pos || 'other';
+        return h('li', null,
+          h('button', { class: 'pos-tag pos-btn' + (pos === 'other' ? ' unset' : ''), dataset: { pos }, title: t('wbk.posChange'),
+            'aria-label': t('wbk.posChangeFor', { pos: t(`dict.pos.${pos}`), meaning: sn.ko || sn.en }), onClick: () => pickPos(i) },
+          t(`dict.pos.${pos}`)),
+          h('span', null, sn.ko || sn.en),
+          ...(sn.examples || []).slice(0, 2).map((ex) => h('p', { class: 'small muted', lang: 'en', style: 'margin: 2px 0 0; font-style: italic' }, ex)));
+      })));
   };
   async function paintMeanings() {
     const mine = await termEntries(v.lemma);

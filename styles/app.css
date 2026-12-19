@@ -1194,6 +1194,10 @@ button.vocab-item { width: 100%; text-align: left; color: inherit; font: inherit
 .meanings-view .meanings-pos { display: block; }
 .meanings-view .pos-tag { margin-right: 4px; vertical-align: 1px; line-height: 18px; }
 .wd-dict-senses { display: flex; flex-direction: column; gap: 6px; }
+/* 단어 상세: 사전 뜻의 품사 태그 = 품사 고르기 버튼(누를 수 있게 ▾, 품사 없음은 점선) */
+.pos-tag.pos-btn { border: 1px solid transparent; font-family: inherit; cursor: pointer; min-height: 28px; padding: 0 8px; margin-right: 6px; line-height: 26px; }
+.pos-tag.pos-btn::after { content: ' ▾'; font-size: 10px; }
+.pos-tag.pos-btn.unset { border: 1px dashed var(--sub); background: none; }
 .dict-senses { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
 .dict-senses .pos-tag { margin-right: 6px; }
 .my-means { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 4px; color: var(--ink); }

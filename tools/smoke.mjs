@@ -1442,6 +1442,16 @@ try {
   const endureLines = endureMean.split('\n').map((x) => x.trim()).filter(Boolean);
   if (endureLines[0] !== '기타견디다, 오래가다' || !endureLines.some((x) => x.includes('지속하다(실무)')) || endureLines.length < 3) fail('WBK-003: 목록 뜻 표시 ' + endureMean);
   await page.screenshot({ path: `${OUT}/37-words.png` });
+  // 단어 상세: 사전 뜻의 품사 태그를 눌러 품사를 직접 정한다(v0.47.0)
+  await page.locator('.vocab-item', { hasText: 'nation' }).click();
+  await page.locator('.wd-dict-senses .pos-btn').first().click();
+  await page.locator('.sheet').getByRole('button', { name: '부사', exact: true }).click();
+  await page.getByText('품사를 부사(으)로 정했어요.').waitFor();
+  await page.screenshot({ path: `${OUT}/37b-word-pos.png` });
+  const natPos = await page.evaluate(async () => (await (await import('/src/words/index.js')).findVocab('nation')).senses[0].pos);
+  if (natPos !== 'adverb') fail('v0.47.0: 사전 뜻 품사 지정 ' + natPos);
+  await page.goto(base + '#/words');
+  await page.getByLabel('정렬').selectOption('alpha');
   // 레이블 삭제: 연결 단어 수 확인, 단어 유지
   await page.goto(base + '#/words/labels');
   await page.getByRole('button', { name: 'Gettysburg 레이블 삭제' }).click();
