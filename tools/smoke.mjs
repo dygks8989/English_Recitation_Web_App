@@ -1438,7 +1438,9 @@ try {
   if (order.join(',') !== 'bring forth,endure,nation,qwzlt') fail('WBK-009: 알파벳 정렬 ' + order);
   // 목록에서 누르기 전에 여러 뜻이 보인다(내 사전 뜻 먼저, 품사별)
   const endureMean = await page.locator('.vocab-item', { hasText: 'endure' }).locator('.vocab-mean').innerText();
-  if (!endureMean.startsWith('견디다, 오래가다') || !endureMean.includes('지속하다(실무)')) fail('WBK-003: 목록 뜻 표시 ' + endureMean);
+  // 품사 묶음마다 한 줄, 품사 없는 뜻은 "기타" 표시
+  const endureLines = endureMean.split('\n').map((x) => x.trim()).filter(Boolean);
+  if (endureLines[0] !== '기타견디다, 오래가다' || !endureLines.some((x) => x.includes('지속하다(실무)')) || endureLines.length < 3) fail('WBK-003: 목록 뜻 표시 ' + endureMean);
   await page.screenshot({ path: `${OUT}/37-words.png` });
   // 레이블 삭제: 연결 단어 수 확인, 단어 유지
   await page.goto(base + '#/words/labels');

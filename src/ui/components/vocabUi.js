@@ -103,7 +103,7 @@ export function meaningsView(senses, opt = {}) {
   }
   const groups = [...byPos].slice(0, maxPos);
   return h('span', { class: 'meanings-view' }, groups.map(([pos, ms]) => h('span', { class: 'meanings-pos' },
-    pos !== 'other' ? h('span', { class: 'pos-tag', dataset: { pos } }, t(`dict.pos.${pos}`)) : null,
+    h('span', { class: 'pos-tag', dataset: { pos } }, t(`dict.pos.${pos}`)), // 품사가 없는 뜻도 "기타"로 표시해 줄을 맞춘다
     h('span', null, ms.slice(0, maxPerPos).join(', ') + (ms.length > maxPerPos ? ' …' : '')))));
 }
 
