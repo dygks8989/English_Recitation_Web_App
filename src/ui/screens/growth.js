@@ -11,6 +11,12 @@ import { loadStatSummary, studyStreak, growthSummary, loadHistoryAndContents, pa
 import { listPackages, listReading, listHighlightSets } from '../../document/index.js';
 import { listVocabulary } from '../../words/index.js';
 import { appBar } from '../components/shell.js';
+import { icon } from '../components/icons.js';
+
+/** 배지 종류 → 선 아이콘·색(앞부분 id로 고른다). */
+const BADGE_LOOK = [['first', 'sprout', 'mint'], ['streak', 'flame', 'sun'], ['hours', 'clock', 'accent'], ['finish', 'book', 'mint'], ['recite', 'recite', 'accent'],
+  ['words', 'words', 'sun'], ['correct', 'check', 'mint'], ['highlight', 'highlight', 'sun'], ['quest', 'star', 'accent']];
+const badgeLook = (id) => BADGE_LOOK.find(([k]) => id.startsWith(k)) || ['', 'star', 'accent'];
 
 /**
  * 성장 / 자세한 통계 전환(두 화면 위에 같은 모양).
@@ -61,35 +67,28 @@ export async function renderGrowth(main) {
     goalMin: Number(getSetting('learning.dailyGoalMin')) || 10, streak: studyStreak(sum.daily),
   });
 
-  // ---------- 레벨·경험치 ----------
+  // ---------- 레벨·경험치(옅은 테마 바탕 카드) ----------
   const levelCard = h('section', { class: 'card growth-level', 'aria-labelledby': 'gr-lv' },
-    h('div', { class: 'row', style: 'align-items: center; gap: 12px' },
+    h('div', { class: 'row', style: 'align-items: center; gap: 14px' },
       h('div', { class: 'lv-badge', 'aria-hidden': 'true' }, String(g.level)),
       h('div', { style: 'flex: 1; min-width: 0' },
-        h('h2', { id: 'gr-lv', class: 'section-title', style: 'margin: 0' }, t('growth.level', { n: g.level }), ' · ', t(`growth.title.${g.title.id}`)),
-        h('p', { class: 'small muted', style: 'margin: 2px 0 0' }, t('growth.xpLine', { xp: g.xp, need: g.next - g.xp, next: g.level + 1 })))),
+        h('span', { class: 'lv-num' }, t('growth.level', { n: g.level })),
+        h('h2', { id: 'gr-lv', class: 'lv-title' }, h('span', { class: 'visually-hidden' }, t('growth.level', { n: g.level }), ' · '), t(`growth.title.${g.title.id}`)))),
     h('div', { class: 'meter', role: 'progressbar', 'aria-label': t('growth.xpBar'), 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': g.pct },
       h('div', { style: `width: ${g.pct}%` })),
-    g.nextTitle ? h('p', { class: 'small muted', style: 'margin: 0' }, t('growth.nextTitle', { n: g.nextTitle.level, title: t(`growth.title.${g.nextTitle.id}`) })) : null);
+    h('p', { class: 'small lv-xp' }, t('growth.xpLine', { xp: g.xp, need: g.next - g.xp, next: g.level + 1 })),
+    g.nextTitle ? h('p', { class: 'small lv-next' }, t('growth.nextTitle', { n: g.nextTitle.level, title: t(`growth.title.${g.nextTitle.id}`) })) : null);
 
-  // ---------- 오늘 현황·퀘스트 ----------
-  const questCard = h('section', { class: 'card', 'aria-labelledby': 'gr-q' },
-    h('h2', { id: 'gr-q', class: 'section-title', style: 'margin: 0' }, t('growth.quests'),
-      h('span', { class: 'muted small' }, ' ', t('growth.questXp', { xp: XP_RULES.perQuest }))),
-    h('ul', { class: 'quest-list' }, g.quests.map((q) => h('li', { class: q.done ? 'done' : '' },
-      h('span', { class: 'quest-check', 'aria-hidden': 'true' }, q.done ? '✓' : ''),
-      h('span', { class: 'quest-name' }, t(`growth.quest.${q.id}`, { n: q.target })),
-      h('span', { class: 'small muted' }, `${q.value}/${q.target}`),
-      h('span', { class: 'visually-hidden' }, q.done ? t('growth.done') : '')))));
-
-  // ---------- 이번 주 ----------
+  // ---------- 이번 주: 요일별 학습 시간 막대(오늘은 테마 색) ----------
   const dayNames = t('growth.weekdays').split(',');
+  const todayIdx = g.week.reduce((k, d, i) => (d.future ? k : i), 0);
+  const maxMin = Math.max(g.goalMin, ...g.week.map((d) => d.minutes));
   const weekCard = h('section', { class: 'card', 'aria-labelledby': 'gr-w' },
-    h('h2', { id: 'gr-w', class: 'section-title', style: 'margin: 0' }, t('growth.week'),
-      h('span', { class: 'muted small' }, ' ', t('growth.weekGoal', { n: g.weekDays, goal: g.weekGoalDays }))),
-    h('ol', { class: 'week-row' }, g.week.map((d, i) => h('li', { class: (d.studied ? 'on' : '') + (d.future ? ' future' : ''), title: t('growth.weekMin', { n: d.minutes }) },
-      h('span', { class: 'wk-dot', 'aria-hidden': 'true' }, d.studied ? '✓' : ''),
-      h('span', { class: 'small' }, dayNames[i] || ''),
+    h('div', { class: 'card-head' }, h('h2', { id: 'gr-w', class: 'section-title' }, t('growth.week')),
+      h('span', { class: 'small muted' }, t('growth.weekGoal', { n: g.weekDays, goal: g.weekGoalDays }))),
+    h('ol', { class: 'week-bars' }, g.week.map((d, i) => h('li', { class: (d.studied ? 'on' : '') + (i === todayIdx ? ' today' : '') + (d.future ? ' future' : ''), title: t('growth.weekMin', { n: d.minutes }) },
+      h('span', { class: 'wk-col', 'aria-hidden': 'true' }, h('span', { class: 'wk-fill', style: `height: ${d.minutes ? Math.max(12, Math.round((d.minutes / maxMin) * 100)) : 0}%` })),
+      h('span', { class: 'small wk-day' }, dayNames[i] || ''),
       h('span', { class: 'visually-hidden' }, d.studied ? t('growth.weekMin', { n: d.minutes }) : t('growth.weekNone'))))),
     h('div', { class: 'stat-tiles' },
       tile(t('growth.todayMin'), t('growth.minOf', { n: g.todayMinutes, goal: g.goalMin })),
@@ -97,14 +96,28 @@ export async function renderGrowth(main) {
       tile(t('growth.best'), t('growth.daysN', { n: g.stats.bestStreak })),
       tile(t('growth.totalMin'), fmtMinutes(g.stats.totalMinutes))));
 
-  // ---------- 배지 ----------
+  // ---------- 오늘의 퀘스트 ----------
+  const questCard = h('section', { class: 'card', 'aria-labelledby': 'gr-q' },
+    h('div', { class: 'card-head' }, h('h2', { id: 'gr-q', class: 'section-title' }, t('growth.quests')),
+      h('span', { class: 'small muted' }, t('growth.questXp', { xp: XP_RULES.perQuest }))),
+    h('ul', { class: 'quest-list' }, g.quests.map((q) => h('li', { class: q.done ? 'done' : '' },
+      h('span', { class: 'quest-check', 'aria-hidden': 'true' }, q.done ? icon('check', 14) : null),
+      h('span', { class: 'quest-name' }, t(`growth.quest.${q.id}`, { n: q.target })),
+      h('span', { class: 'small quest-value' }, q.done ? t('growth.done') : `${q.value}/${q.target}`),
+      null))));
+
+  // ---------- 배지(선 아이콘 타일) ----------
   const earned = g.badges.filter((b) => b.earned).length;
   const badgeCard = h('section', { class: 'card', 'aria-labelledby': 'gr-b' },
-    h('h2', { id: 'gr-b', class: 'section-title', style: 'margin: 0' }, t('growth.badges'), h('span', { class: 'muted small' }, ' ', t('growth.badgeCount', { n: earned, total: g.badges.length }))),
-    h('ul', { class: 'badge-grid' }, g.badges.map((b) => h('li', { class: 'badge' + (b.earned ? ' earned' : '') },
-      h('span', { class: 'badge-icon', 'aria-hidden': 'true' }, b.icon),
-      h('strong', { class: 'small' }, t(`growth.badge.${b.id}`)),
-      h('span', { class: 'small muted' }, b.earned ? t('growth.earned') : `${b.value}/${b.goal}`)))));
+    h('div', { class: 'card-head' }, h('h2', { id: 'gr-b', class: 'section-title' }, t('growth.badges')),
+      h('span', { class: 'small muted' }, t('growth.badgeCount', { n: earned, total: g.badges.length }))),
+    h('ul', { class: 'badge-grid' }, g.badges.map((b) => {
+      const [, ic, tone] = badgeLook(b.id);
+      return h('li', { class: 'badge' + (b.earned ? ' earned' : '') },
+        h('span', { class: `badge-icon tone-${tone}`, 'aria-hidden': 'true' }, icon(ic, 20)),
+        h('strong', { class: 'small' }, t(`growth.badge.${b.id}`)),
+        h('span', { class: 'small muted' }, b.earned ? t('growth.earned') : `${b.value}/${b.goal}`));
+    })));
 
   // ---------- 칭호(보상)·경험치 내역 ----------
   const rewardCard = h('section', { class: 'card', 'aria-labelledby': 'gr-r' },
@@ -116,7 +129,7 @@ export async function renderGrowth(main) {
         Object.entries(g.xpParts).map(([k, v]) => h('li', null, t(`growth.xp.${k}`), ` ${v} XP`)),
         h('li', null, t('growth.xpRules', XP_RULES)))));
 
-  replaceChildren(body, growthSwitch('growth'), levelCard, questCard, weekCard, badgeCard, rewardCard);
+  replaceChildren(body, growthSwitch('growth'), levelCard, weekCard, questCard, badgeCard, rewardCard);
   }
 }
 

@@ -38,7 +38,7 @@ export function createShell(root) {
 }
 
 /** 아래쪽에 깔리는 고정 막대·버튼(맨 위로 버튼이 피해야 하는 것). */
-const BOTTOM_UI = '.tabbar, .playerbar, .savebar, .study-foot, .struct-bar, .vocab-selbar, .fab';
+const BOTTOM_UI = '.tabbar, .playerbar, .savebar, .study-foot, .struct-bar, .vocab-selbar, .fab, .study-cta';
 
 /**
  * 맨 위로 버튼: 화면을 한 화면 넘게 내리면 오른쪽 아래에 나타난다(사용자 요구 v0.32.1: 가운데 아래가 아니라 오른쪽 아래, 다른 것과 겹치지 않게).

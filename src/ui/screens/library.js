@@ -21,6 +21,9 @@ import { startSample } from '../components/quickStart.js';
 import { navigate } from '../../core/router.js';
 import { runBackup, backupReminderDays } from '../components/backupUi.js';
 
+/** 패키지 표지 타일 색(ID 해시 → 테마·민트·노랑). */
+const coverTone = (id) => ['accent', 'mint', 'sun'][[...String(id)].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % 3];
+
 const fmtDate = (iso) => new Date(iso).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' });
 
 /** @param {HTMLElement} main */
@@ -256,9 +259,13 @@ function packageList(main, items, catMap) {
     const list = view() === 'list';
     return h('article', { class: 'card pkg-card' + (list ? ' compact' : '') },
       h('a', { class: 'card-link', href: `#/doc/${doc.id}` },
-        h('span', { class: 'pkg-name' }, pkg.name),
-        list ? null : h('span', { class: 'muted small' }, t('library.meta', { count: doc.sentence_count, date: fmtDate(pkg.last_studied_at || pkg.updated_at) }),
-          progress ? ` · ${t('pkg.progress', { pct: progress })}` : '', statLine(pkg.id)),
+        list ? h('span', { class: 'pkg-name' }, pkg.name) : h('span', { class: 'pkg-top' },
+          // 책 표지처럼 보이는 첫 글자 타일(색은 패키지 ID로 고정)
+          h('span', { class: `pkg-cover tone-${coverTone(pkg.id)}`, 'aria-hidden': 'true' }, (pkg.name.trim()[0] || '·').toUpperCase()),
+          h('span', { class: 'pkg-titles' },
+            h('span', { class: 'pkg-name' }, pkg.name),
+            h('span', { class: 'muted small' }, t('library.meta', { count: doc.sentence_count, date: fmtDate(pkg.last_studied_at || pkg.updated_at) }),
+              progress ? ` · ${t('pkg.progress', { pct: progress })}` : '', statLine(pkg.id)))),
         rateBars(pkg.id),
         list ? null : categoryChips(pkg.categories, catMap, 3)),
       reviewBadge(pkg.id),

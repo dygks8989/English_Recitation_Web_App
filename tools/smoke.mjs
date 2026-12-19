@@ -1246,6 +1246,16 @@ try {
   const nationUd = await page.evaluate(async () => (await (await import('/src/words/index.js')).listUserDict()).filter((e) => e.term_key === 'nation').map((e) => e.categories.join()).sort());
   if (nationUd.join('|') !== 'p:christianity|p:history') fail('DIC-009 ⑩: 저장 항목 ' + nationUd.join('|'));
   await page.screenshot({ path: `${OUT}/03f-user-dict.png` });
+  // 내 사전 표제어 즐겨찾기(☆): 내장 사전 뜻과 함께 단어장에 담기고 ★로 바뀐다 → 다시 누르면 확인 후 뺀다
+  await page.getByRole('button', { name: 'nation 즐겨찾기에 추가' }).click();
+  await page.getByRole('button', { name: 'nation 즐겨찾기 해제' }).waitFor();
+  const favNation = await page.evaluate(async () => (await (await import('/src/words/index.js')).findVocab('nation')));
+  if (!favNation || favNation.source !== 'dict' || !favNation.senses.length) fail('DIC-009: 내 사전 즐겨찾기 ' + JSON.stringify(favNation && { source: favNation.source, n: favNation.senses.length }));
+  await page.screenshot({ path: `${OUT}/03f2-user-dict-fav.png` });
+  await page.getByRole('button', { name: 'nation 즐겨찾기 해제' }).click();
+  await page.locator('.dialog').getByRole('button', { name: '즐겨찾기 해제', exact: true }).click();
+  await page.getByRole('button', { name: 'nation 즐겨찾기에 추가' }).waitFor();
+  if (await page.evaluate(async () => (await (await import('/src/words/index.js')).findVocab('nation')))) fail('DIC-009: 내 사전 즐겨찾기 해제');
   // 5) 검색 실패(E-DIC-002) → 다시 시도 → 결과 없음(E-DIC-001) + 유사 단어 → 이동
   await page.goto(base + '#/register');
   await page.locator('#reg-text').fill('The qwzlt nation was liberti. We thank God, not a god. Then Cephas came.');

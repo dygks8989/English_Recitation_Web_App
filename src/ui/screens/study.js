@@ -283,7 +283,7 @@ export async function renderStudy(main, contentId, from) {
   const playBtn = h('button', { class: 'playbtn', onClick: () => { userInput(); runner.toggle(); } }, playIcon);
   const prevBtn = h('button', { class: 'btn', onClick: () => { userInput(); runner.prev(); } }, '◀ ', t('study.prevSentence'));
   const replayBtn = h('button', { class: 'icon-btn', 'aria-label': t('study.replay'), 'aria-keyshortcuts': 'R', onClick: () => { userInput(); runner.replay(); } }, icon('replay', 22));
-  const nextBtn = h('button', { class: 'btn', onClick: () => { userInput(); runner.next(); } }, t('study.nextSentence'), ' ▶');
+  const nextBtn = h('button', { class: 'btn primary', onClick: () => { userInput(); runner.next(); } }, t('study.nextSentence'), ' ▶');
   const stepNav = (d) => { const tg = cellTarget(d); goStep(tg.i, tg.unit); };
   const prevStepBtn = h('button', { class: 'btn ghost', onClick: () => stepNav(-1) }, '‹ ', t('study.prevStep'));
   const nextStepBtn = h('button', { class: 'btn ghost', onClick: () => stepNav(1) }, t('study.nextStep'), ' ›');

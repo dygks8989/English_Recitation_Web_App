@@ -5,7 +5,7 @@
 import { h, replaceChildren } from '../../core/dom.js';
 import { trackOverlay } from '../../core/router.js';
 import { t } from '../../core/i18n.js';
-import { findVocab, addFavorite, removeFavorites, saveLabel, listLabels, setLabelFor, LABEL_COLORS, VOCAB_LIMITS, POS_KEYS } from '../../words/index.js';
+import { findVocab, addFavorite, removeFavorites, saveLabel, listLabels, setLabelFor, LABEL_COLORS, VOCAB_LIMITS, POS_KEYS, getDictionary, lemmaKey } from '../../words/index.js';
 import { openUserEntryEditor } from './userDictUi.js';
 import { icon } from './icons.js';
 import { toast, confirmDialog, openSheet } from './feedback.js';
@@ -211,4 +211,36 @@ export function openLabelAssign(vocabIds, current) {
     document.addEventListener('keydown', onKey, true);
     paint().then(() => /** @type {HTMLElement | null} */ (list.querySelector('button'))?.focus());
   });
+}
+
+/**
+ * 내 사전 표제어를 즐겨찾기에 넣거나 뺀다(내 사전 목록의 ☆/★).
+ * 넣을 때는 내장 사전에서 같은 표제어를 찾으면 그 뜻·발음을 함께 담고(내 사전 뜻은 목록에서 따로 앞에 보인다),
+ * 없거나 원형이 달라지면(활용형 등) 뜻 없이 그 표제어로 직접 등록한다.
+ * @param {string} term 내 사전 표제어
+ * @param {any|null} saved 이미 담긴 단어장 항목(없으면 null)
+ * @returns {Promise<any|null|undefined>} 담은 항목 / 뺐으면 null / 취소·실패 undefined
+ */
+export async function toggleFavoriteTerm(term, saved) {
+  try {
+    if (saved) {
+      const ok = await confirmDialog({ title: t('wbk.removeTitle', { term: saved.display }), body: t('wbk.removeBody'), confirmLabel: t('wbk.remove'), danger: true });
+      if (!ok) return undefined;
+      await removeFavorites([saved.id]);
+      toast(t('wbk.removed', { term: saved.display }));
+      return null;
+    }
+    const words = term.trim().split(/\s+/);
+    let payload = null;
+    try {
+      const dict = getDictionary();
+      const res = words.length > 1 ? await dict.lookupPhrase(words, {}) : await dict.lookupWord(words[0], {});
+      // 구는 사전에 있는 숙어일 때만(직역은 담지 않는다)
+      payload = res.type === 'phrase' && !res.idiom ? null : favoritePayload(res);
+      if (payload && lemmaKey(payload.term) !== lemmaKey(term)) payload = null;
+    } catch { payload = null; }
+    const r = await addFavorite(payload || { term, display: term, kind: words.length > 1 ? 'phrase' : 'word', source: 'manual', senses: [], memo: '' });
+    toast(t(r.created ? 'wbk.added' : 'wbk.already', { term: r.vocab.display }));
+    return r.vocab;
+  } catch (err) { toast(t(err.key || 'wbk.err.save', err.params)); return undefined; }
 }

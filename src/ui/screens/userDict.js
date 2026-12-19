@@ -7,12 +7,13 @@ import { h, replaceChildren } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { renderTicket } from '../../core/router.js';
 import { listAllCategories, categoryMap, renameCategory, deleteCategory, categoryUsage, CATEGORY_LIMITS } from '../../data/index.js';
-import { listUserDict, invalidateUserDict, termKey } from '../../words/index.js';
+import { listUserDict, invalidateUserDict, termKey, listVocabulary } from '../../words/index.js';
 import { appBar } from '../components/shell.js';
 import { icon } from '../components/icons.js';
 import { toast, confirmDialog, promptDialog, openSheet } from '../components/feedback.js';
 import { categoryChips } from '../components/categoryUi.js';
 import { openUserEntryEditor, sensesView } from '../components/userDictUi.js';
+import { toggleFavoriteTerm } from '../components/vocabUi.js';
 import { wordsSwitch } from './words.js';
 
 /** 목록 상태(다시 그려도 유지). '' = 전체, '_all' = 공통(카테고리 없음). */
@@ -22,9 +23,11 @@ const view = { q: '', cat: '', sort: /** @type {'alpha'|'date'} */ ('alpha') };
 export async function renderUserDict(main) {
   const ticket = renderTicket();
   const rerender = () => renderUserDict(main);
-  const [entries, cats] = await Promise.all([listUserDict(), listAllCategories()]);
+  const [entries, cats, vocab] = await Promise.all([listUserDict(), listAllCategories(), listVocabulary().catch(() => [])]);
   if (!ticket()) return;
   const map = categoryMap(cats);
+  // 표제어 → 즐겨찾기 항목(★ 표시)
+  const favByKey = new Map(vocab.map(({ vocab: v }) => [termKey(v.lemma), v]));
   const used = [...new Set(entries.flatMap((e) => e.categories || []))].filter((id) => map.has(id))
     .sort((a, b) => map.get(a).name.localeCompare(map.get(b).name, 'ko'));
   if (view.cat && view.cat !== '_all' && !used.includes(view.cat)) view.cat = '';
@@ -54,12 +57,23 @@ export async function renderUserDict(main) {
       return;
     }
     if (!shown.length) { replaceChildren(list, h('li', { class: 'muted small', style: 'padding: 16px 4px' }, t('udict.noMatch'))); return; }
-    replaceChildren(list, ...shown.map((g) => h('li', null, h('button', { class: 'vocab-item udict-item', onClick: async () => { if (await openUserEntryEditor({ entry: g.list[0] })) rerender(); } },
-      h('span', { class: 'vocab-head' }, h('strong', { lang: 'en' }, g.term)),
-      h('span', { class: 'vocab-mean udict-mean udict-groups' }, g.list.map((e) => h('span', { class: 'udict-group' },
-        sensesView(e),
-        h('span', { class: 'vocab-meta small muted' }, categoryChips(e.categories, map, 3) || h('span', { class: 'chip plain cat-chip' }, t('udict.allPackages')))))),
-      icon('chevron', 18)))));
+    replaceChildren(list, ...shown.map((g) => {
+      // 카드(편집) 위 오른쪽에 즐겨찾기 ☆/★(버튼 안에 버튼을 넣지 않게 옆 요소로 겹쳐 둔다)
+      const fav = favByKey.get(g.key) || null;
+      const favBtn = h('button', { class: 'icon-btn fav-btn' + (fav ? ' on' : ''), 'aria-pressed': String(!!fav),
+        'aria-label': t(fav ? 'udict.unfav' : 'udict.fav', { term: g.term }), title: t(fav ? 'udict.unfav' : 'udict.fav', { term: g.term }),
+        onClick: async () => {
+          const r = await toggleFavoriteTerm(g.term, favByKey.get(g.key) || null);
+          if (r === undefined) return;
+          if (r) favByKey.set(g.key, r); else favByKey.delete(g.key);
+          paint();
+        } }, icon(fav ? 'starFill' : 'star', 20));
+      return h('li', { class: 'udict-row' }, h('button', { class: 'vocab-item udict-item', onClick: async () => { if (await openUserEntryEditor({ entry: g.list[0] })) rerender(); } },
+        h('span', { class: 'vocab-head' }, h('strong', { lang: 'en' }, g.term)),
+        h('span', { class: 'vocab-mean udict-mean udict-groups' }, g.list.map((e) => h('span', { class: 'udict-group' },
+          sensesView(e),
+          h('span', { class: 'vocab-meta small muted' }, categoryChips(e.categories, map, 3) || h('span', { class: 'chip plain cat-chip' }, t('udict.allPackages'))))))), favBtn);
+    }));
   }
   const search = h('input', { class: 'input', type: 'search', value: view.q, placeholder: t('udict.searchPh'), 'aria-label': t('udict.search'),
     onInput: (e) => { view.q = e.currentTarget.value; paint(); } });
@@ -100,8 +114,10 @@ export async function renderUserDict(main) {
     });
   }
 
+  const addEntry = async () => { if (await openUserEntryEditor({ categories: view.cat && view.cat !== '_all' ? [view.cat] : [] })) rerender(); };
   replaceChildren(main, appBar({ title: t('wbk.title'), root: true, actions: [
       h('button', { class: 'icon-btn', 'aria-label': t('category.manage'), title: t('category.manage'), onClick: manageCategories }, icon('settings')),
+      h('button', { class: 'icon-btn add-btn', 'aria-label': t('udict.new'), title: t('udict.new'), onClick: addEntry }, icon('plus', 20)),
     ] }),
     h('div', { class: 'page vocab-page' },
       wordsSwitch('dict'),
@@ -110,7 +126,5 @@ export async function renderUserDict(main) {
       used.length ? filterRow : null,
       h('div', { class: 'row' }, count, h('span', { class: 'spacer' }), sortSel),
       list),
-    h('button', { class: 'fab', onClick: async () => { if (await openUserEntryEditor({ categories: view.cat && view.cat !== '_all' ? [view.cat] : [] })) rerender(); } },
-      icon('plus', 20), t('udict.new')),
   );
 }
