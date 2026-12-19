@@ -38,6 +38,9 @@
       "type": "image/svg+xml"
     }
   ],
+  "related_applications": [
+    { "platform": "webapp", "url": "manifest.webmanifest" }
+  ],
   "share_target": {
     "action": "./share-target",
     "method": "POST",

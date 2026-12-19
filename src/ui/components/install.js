@@ -13,13 +13,23 @@ import { toast } from './feedback.js';
 
 /** @type {any} 붙잡아 둔 설치 요청 이벤트 */
 let deferred = null;
+/** 이 기기에 이 앱(같은 매니페스트)이 이미 설치되어 있는지(getInstalledRelatedApps, Android Chrome). */
+let installedApp = false;
 const listeners = new Set();
 const notify = () => listeners.forEach((fn) => { try { fn(); } catch { /* 화면이 사라짐 */ } });
 
 if (typeof window !== 'undefined') {
   addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferred = e; notify(); });
-  addEventListener('appinstalled', () => { deferred = null; toast(t('install.done')); notify(); });
+  addEventListener('appinstalled', () => { deferred = null; installedApp = true; toast(t('install.done')); notify(); });
+  // 홈 화면 아이콘만 지우면 앱(WebAPK)은 남아 있어 Chrome이 설치를 다시 권하지 않는다.
+  // 매니페스트 related_applications(webapp)로 설치 여부를 물어 그 경우를 따로 안내한다.
+  navigator.getInstalledRelatedApps?.()
+    .then((apps) => { installedApp = apps.some((a) => a.platform === 'webapp'); if (installedApp) notify(); })
+    .catch(() => {});
 }
+
+/** 이 브라우저 밖에 이 앱이 이미 설치되어 있는지(알 수 있을 때만 true). */
+export const isInstalledElsewhere = () => installedApp && !deferred;
 
 /** 홈 화면 앱(독립 창)으로 실행 중인지. */
 export const isStandalone = () => typeof matchMedia === 'function'
@@ -51,6 +61,7 @@ export async function promptInstall() {
  * @param {string} [ua]
  */
 export function installHelpKey(ua = navigator.userAgent) {
+  if (isInstalledElsewhere()) return 'install.help.installed';
   if (/KAKAOTALK|NAVER\(inapp|Instagram|FBAN|FBAV|Line\/|DaumApps|everytimeApp|; wv\)/i.test(ua)) return 'install.help.inApp';
   if (/SamsungBrowser/i.test(ua)) return 'install.help.samsung';
   if (/iPhone|iPad|iPod/i.test(ua)) return 'install.help.ios';
@@ -84,15 +95,16 @@ export function installBanner() {
   const slot = h('div');
   const paint = () => {
     slot.textContent = '';
-    if (!canPromptInstall() || getSetting('notice.installDismissed')) { slot.hidden = true; return; }
+    const elsewhere = isInstalledElsewhere();
+    if ((!canPromptInstall() && !elsewhere) || getSetting('notice.installDismissed')) { slot.hidden = true; return; }
     slot.hidden = false;
     slot.append(h('section', { class: 'page', 'aria-labelledby': 'in-h', style: 'padding-bottom: 0' },
       h('div', { class: 'card review-card backup-card install-card' },
         h('img', { src: 'assets/icons/icon.svg', alt: '', width: '40', height: '40', class: 'appbar-logo', style: 'margin: 0' }),
         h('div', { class: 'stack', style: 'gap: 4px; flex: 1; min-width: 0' },
-          h('h2', { id: 'in-h', class: 'section-title', style: 'margin: 0' }, t('install.title')),
-          h('span', { class: 'small muted' }, t('install.meta'))),
-        h('button', { class: 'btn primary small-btn', onClick: () => promptInstall() }, t('install.go')),
+          h('h2', { id: 'in-h', class: 'section-title', style: 'margin: 0' }, t(elsewhere ? 'install.installedTitle' : 'install.title')),
+          h('span', { class: 'small muted' }, t(elsewhere ? 'install.help.installed' : 'install.meta'))),
+        elsewhere ? null : h('button', { class: 'btn primary small-btn', onClick: () => promptInstall() }, t('install.go')),
         h('button', { class: 'icon-btn', 'aria-label': t('install.dismiss'), onClick: () => { setSetting('notice.installDismissed', true).catch(() => {}); paint(); } }, icon('close', 18)))));
   };
   const off = onInstallChange(() => (slot.isConnected ? paint() : off()));
