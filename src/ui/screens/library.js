@@ -2,7 +2,7 @@
  * 라이브러리(홈): 학습 패키지 목록(SRS-PKG-005 카드·목록 보기, 정렬, 페이지)·검색(SRS-PKG-006)과 문서 등록·패키지 가져오기 진입.
  * 패키지별 메뉴: 학습·편집, 내보내기(PKG-011), 삭제(PKG-010).
  */
-import { h, replaceChildren } from '../../core/dom.js';
+import { h, s as svg, replaceChildren } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { getSetting, setSetting, storageStatus, listAllCategories, categoryMap, APP_VERSION } from '../../data/index.js';
 import { openTranslationSheet, copyWholeText } from '../components/sentenceTr.js';
@@ -77,7 +77,7 @@ export async function renderLibrary(main) {
       h('a', { class: 'btn', href: '#/register' }, icon('plus', 20), t('library.add')),
       h('button', { class: 'btn', onClick: () => importThen(main) }, icon('upload', 20), t('pkg.import'))));
   replaceChildren(main, ...[
-    appBar({ title: t('library.title'), root: true, actions: [
+    appBar({ title: t('library.title'), root: true, logo: true, actions: [
       h('a', { class: 'icon-btn', href: '#/search', 'aria-label': t('ts.title') }, icon('search')),
       h('button', { class: 'icon-btn', 'aria-label': t('pkg.import'), onClick: () => importThen(main) }, icon('upload')),
       h('a', { class: 'icon-btn', href: '#/settings', 'aria-label': t('nav.settings') }, icon('settings'))] }),
@@ -102,26 +102,34 @@ function todayLearning(items) {
   const recent = [...items].filter((x) => x.pkg.last_studied_at).sort((a, b) => b.pkg.last_studied_at.localeCompare(a.pkg.last_studied_at))[0] || null;
   const target = recent || items[0];
   const streakEl = h('strong', { class: 'streak-num' }, '–');
-  const streakSub = h('span', { class: 'small muted' });
-  const minEl = h('span', { class: 'small' });
-  const fill = h('span', { style: 'width: 0%' });
-  const bar = h('div', { class: 'goal-bar', role: 'progressbar', 'aria-label': t('home.goalLabel'), 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0' }, fill);
+  const streakSub = h('strong', { class: 'today-msg' });
+  const minEl = h('strong', { class: 'ring-min' }, '0');
+  const goalEl = h('span', { class: 'ring-goal' }, t('home.ringGoal', { goal }));
+  // 오늘 목표 진행: 원 둘레(2πr)를 stroke-dasharray로 두고 남은 만큼 dashoffset으로 가린다.
+  const R = 35, C = 2 * Math.PI * R;
+  const arc = svg('circle', { class: 'ring-fill', cx: '42', cy: '42', r: String(R), 'stroke-dasharray': C.toFixed(1), 'stroke-dashoffset': C.toFixed(1) });
+  const ring = h('div', { class: 'goal-ring', role: 'progressbar', 'aria-label': t('home.goalLabel'), 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0' },
+    svg('svg', { viewBox: '0 0 84 84', 'aria-hidden': 'true' }, svg('circle', { class: 'ring-track', cx: '42', cy: '42', r: String(R) }), arc),
+    h('span', { class: 'ring-text' }, minEl, goalEl));
   const go = h('button', { class: 'btn primary block', onClick: () => (recent ? navigate(`/pkg/${target.pkg.id}/learn`) : openRecitationEntry({ pkg: target.pkg, title: target.doc.title })) },
     icon('play', 18), h('span', { class: 'go-label' }, t(recent ? 'home.resume' : 'home.start', { name: target.pkg.name })));
   const card = h('section', { class: 'page', 'aria-labelledby': 'td-h', style: 'padding-bottom: 0' },
     h('div', { class: 'card today-card' },
-      h('div', { class: 'row', style: 'gap: 12px; align-items: center' },
-        h('div', { class: 'streak', 'aria-live': 'polite' }, h('span', { class: 'flame', 'aria-hidden': 'true' }, '🔥'), h('span', { class: 'stack', style: 'gap: 0' }, h('span', { id: 'td-h', class: 'small muted' }, t('home.streakTitle')), streakEl)),
-        h('div', { class: 'stack', style: 'flex: 1; gap: 6px' }, h('div', { class: 'row', style: 'justify-content: space-between' }, h('span', { class: 'small muted' }, t('home.goalLabel')), minEl), bar, streakSub)),
+      h('div', { class: 'row', style: 'gap: 16px; align-items: center' },
+        ring,
+        h('div', { class: 'stack', style: 'flex: 1; gap: 8px; min-width: 0' },
+          h('span', { class: 'streak-chip', 'aria-live': 'polite' }, icon('flame', 15), h('span', { id: 'td-h' }, t('home.streakTitle')), streakEl),
+          streakSub)),
       go));
   loadStreak().then((st) => {
     const min = Math.floor(st.todaySeconds / 60);
     const pct = Math.min(100, Math.round((st.todaySeconds / 60 / goal) * 100));
     streakEl.textContent = t('home.streakDays', { n: st.days });
-    minEl.textContent = t('home.goalValue', { min, goal });
-    fill.style.width = `${pct}%`;
-    bar.setAttribute('aria-valuenow', String(pct));
-    bar.classList.toggle('done', pct >= 100);
+    minEl.textContent = t('home.ringMin', { n: min });
+    arc.setAttribute('stroke-dashoffset', (C * (1 - pct / 100)).toFixed(1));
+    ring.setAttribute('aria-valuenow', String(pct));
+    ring.setAttribute('aria-valuetext', t('home.goalValue', { min, goal }));
+    ring.classList.toggle('done', pct >= 100);
     streakSub.textContent = pct >= 100 ? t('home.goalDone') : st.studiedToday ? t('home.goalLeft', { n: Math.max(1, goal - min) }) : st.days ? t('home.keepStreak', { n: st.days + 1 }) : t('home.firstDay');
   }).catch(() => { streakEl.textContent = t('home.streakDays', { n: 0 }); });
   return card;

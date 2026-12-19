@@ -26,6 +26,8 @@
   "home.streakDays": "{n}일",
   "home.goalLabel": "오늘 목표",
   "home.goalValue": "{min} / {goal}분",
+  "home.ringMin": "{n}분",
+  "home.ringGoal": "/ {goal}분",
   "home.goalDone": "오늘 목표 달성! 내일도 이어 가요.",
   "home.goalLeft": "{n}분만 더 하면 오늘 목표 달성",
   "home.keepStreak": "오늘 학습하면 {n}일째 연속이에요",

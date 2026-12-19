@@ -15,8 +15,8 @@ export const THEME_PRESETS = Object.freeze([
   { id: 'graphite', hex: '#3F3F46' },
 ]);
 
-/** 모드별 바탕색(대비 계산 기준). styles/tokens.css의 --bg와 같아야 한다. */
-export const SURFACES = Object.freeze({ light: '#F6F5F1', dark: '#121214' });
+/** 모드별 바탕색(대비 계산 기준). styles/app.css의 --bg와 같아야 한다. */
+export const SURFACES = Object.freeze({ light: '#F6FAFE', dark: '#0D151E' });
 
 export const MIN_CONTRAST = 4.5;
 
@@ -97,12 +97,13 @@ export const resolveMode = (mode, systemDark) => (mode === 'system' ? (systemDar
 export function computeTheme(themeColor, mode) {
   const accent = rgbToHex(hexToRgb(themeColor));
   const bg = SURFACES[mode];
-  const accentInk = contrast(accent, bg) >= MIN_CONTRAST ? accent
-    : mode === 'dark' ? adjustForContrast(accent, bg, 'lighten') : adjustForContrast(accent, bg, 'darken');
   const [r, g, b] = hexToRgb(accent);
   const accentSoft = mode === 'dark'
     ? rgbToHex([r, g, b].map((v, i) => hexToRgb(bg)[i] + (v - hexToRgb(bg)[i]) * 0.28))
     : rgbToHex([r, g, b].map((v) => v + (255 - v) * 0.86));
+  // 테마 색 글자는 바탕(bg)과 옅은 테마 바탕(칩·선택 탭) 위 모두에서 읽혀야 하므로 둘 중 대비가 낮은 옅은 바탕을 기준으로 맞춘다.
+  const accentInk = contrast(accent, accentSoft) >= MIN_CONTRAST && contrast(accent, bg) >= MIN_CONTRAST ? accent
+    : mode === 'dark' ? adjustForContrast(accent, accentSoft, 'lighten') : adjustForContrast(accent, accentSoft, 'darken');
   return { accent, onAccent: onAccentFor(accent), accentInk, accentSoft };
 }
 

@@ -28,8 +28,8 @@
 <style>
   /* 시작 화면(로딩): 앱 CSS·모듈을 불러오는 동안 보인다. 빨리 끝나면 보이지 않도록 잠깐 뒤에 나타난다. */
   #splash { position: fixed; inset: 0; z-index: 9999; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
-    background: #F6F5F1; color: #18181B; font-family: system-ui, sans-serif; animation: splash-in .2s ease-out .25s both; transition: opacity .25s ease-out; }
-  :root[data-mode='dark'] #splash { background: #121214; color: #F4F4F5; }
+    background: #F6FAFE; color: #0F2338; font-family: system-ui, sans-serif; animation: splash-in .2s ease-out .25s both; transition: opacity .25s ease-out; }
+  :root[data-mode='dark'] #splash { background: #0D151E; color: #EEF4FA; }
   #splash.now { animation-delay: 0s; }
   #splash.out { opacity: 0; pointer-events: none; }
   #splash img { width: 112px; height: 112px; border-radius: 26px; box-shadow: 0 6px 20px rgba(46, 159, 230, .25); }
@@ -43,7 +43,7 @@
 </style>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Noto+Sans+KR:wght@400;500;700&family=Literata:opsz,wght@7..72,400;7..72,500;7..72,600&display=swap">
 <link rel="stylesheet" href="styles/app.css">
 <script type="module" src="src/main.js"></script>
 </head>
