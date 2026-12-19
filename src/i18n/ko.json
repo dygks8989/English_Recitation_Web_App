@@ -1452,7 +1452,7 @@
   "mp3.err.create": "MP3를 만들지 못했습니다. 다시 시도해 주세요.",
   "mp3.err.count": "한 번에 {max}문장까지 만들 수 있습니다.",
   "viewer.mp3All": "문서 전체 MP3 만들기",
-  "pkg.import": "패키지 가져오기",
+  "pkg.import": "패키지·백업 가져오기",
   "pkg.export": "내보내기(.rpkg)",
   "pkg.delete": "패키지 삭제",
   "pkg.menu": "{name} 메뉴",

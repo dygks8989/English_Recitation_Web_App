@@ -9,7 +9,8 @@ import { t } from '../../core/i18n.js';
 import { packageSummary, deletePackage, exportPackage, inspectPackage, importPackage, discardImport, PKG_CHECKS } from '../../learning/index.js';
 import { confirmDialog, openSheet, toast } from './feedback.js';
 import { saveFileDialog, appFileAccept } from './saveFile.js';
-import { progressDialog } from './backupUi.js';
+import { progressDialog, runRestore } from './backupUi.js';
+import { inspectBackup } from '../../data/index.js';
 
 const mb = (n) => (n / 1024 / 1024).toFixed(n < 10 * 1024 * 1024 ? 1 : 0);
 const toggle = (label, checked) => {
@@ -95,16 +96,26 @@ function reportView(report) {
 
 /**
  * 파일을 골라 가져온다. 가져왔으면 onDone(결과)을 부른다.
+ * 홈의 "가져오기"는 패키지와 백업 파일을 함께 받는다: 백업 파일(.rbak, 매니페스트가 백업 형식)이면 복원으로 넘긴다.
  * @param {(r: { packageId: string, documentId: string }) => void} onDone
  */
 export function pickAndImport(onDone) {
-  const input = h('input', { type: 'file', accept: appFileAccept('rpkg') || null, style: 'display: none', onChange: () => {
+  const input = h('input', { type: 'file', accept: appFileAccept(['rpkg', 'rbak']), style: 'display: none', onChange: async () => {
     const f = input.files?.[0];
     input.remove();
-    if (f) runImport(f).then((r) => { if (r) onDone(r); });
+    if (!f) return;
+    if (await isBackupFile(f)) { runRestore(f); return; }
+    const r = await runImport(f);
+    if (r) onDone(r);
   } });
   document.body.append(input);
   input.click();
+}
+
+/** 백업 파일인지(매니페스트만 읽어 본다). @param {File} f */
+async function isBackupFile(f) {
+  if (/\.rbak$/i.test(f.name)) return true;
+  try { await inspectBackup(f); return true; } catch { return false; }
 }
 
 /**

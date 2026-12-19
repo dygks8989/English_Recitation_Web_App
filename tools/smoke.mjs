@@ -2064,6 +2064,14 @@ try {
   await page.getByText('기존 데이터는 바뀌지 않았습니다.').waitFor();
   await page.getByRole('button', { name: '확인' }).click();
   if ((await dumpAll()) !== changed) fail('REL-005 ②: 손상 백업 복원 시도 후 데이터 변경됨');
+  // 홈의 가져오기로 백업 파일을 고르면 복원 확인으로 넘어간다(v0.46.3)
+  await page.goto(base + '#/');
+  {
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator('.appbar').getByRole('button', { name: '패키지·백업 가져오기' }).click()]);
+    await chooser.setFiles(RBAK);
+  }
+  await page.getByRole('heading', { name: '백업으로 복원할까요?' }).waitFor({ timeout: 30000 }).catch(() => fail('v0.46.3: 홈 가져오기로 백업 복원 안 됨'));
+  await page.getByRole('button', { name: '취소' }).click();
   // 정상 복원(REL-005 ①): 백업 시점과 100% 일치, 비밀 설정은 기기 값 유지
   await restoreWith(RBAK);
   await page.getByRole('heading', { name: '백업으로 복원할까요?' }).waitFor();
@@ -2288,7 +2296,7 @@ try {
     await page.getByText(/패키지를 가져왔습니다\.$/).waitFor({ state: 'detached', timeout: 15000 }).catch(() => {});
     await page.goto(base + '#/');
     await page.getByRole('heading', { name: '라이브러리' }).waitFor();
-    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: '패키지 가져오기' }).first().click()]);
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: '패키지·백업 가져오기' }).first().click()]);
     await chooser.setFiles(path);
   };
   await importWith(RPKG);

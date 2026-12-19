@@ -19,11 +19,15 @@ export function download(file) {
 
 /**
  * 앱 파일(.rbak·.rpkg)을 고르는 파일 입력의 accept 값.
- * Android Chrome은 모르는 확장자(.rbak)만 적으면 파일을 흐리게 보여 고를 수 없으므로 거르지 않고, 고른 뒤 검증한다.
- * @param {string} ext 'rbak' | 'rpkg'
+ * - Android Chrome은 모르는 확장자(.rbak)만 적으면 파일을 흐리게 보여 고를 수 없고, accept를 비우면 사진·카메라 선택 창
+ *   (사진 접근 권한 요청)이 먼저 뜬다. 그래서 앱이 내려받을 때 쓰는 형식(octet-stream, `APP_FILE_TYPE`)과 ZIP 형식을
+ *   MIME으로 적어 문서 선택 창이 바로 열리게 한다. 고른 뒤 내용으로 검증한다.
+ * @param {string | string[]} ext 'rbak' | 'rpkg' (여럿 가능)
  */
 export function appFileAccept(ext, ua = globalThis.navigator?.userAgent || '') {
-  return /Android/i.test(ua) ? '' : `.${ext},.zip`;
+  const exts = [].concat(ext).map((e) => `.${e}`);
+  if (/Android/i.test(ua)) return ['application/octet-stream', 'application/zip', 'application/x-zip-compressed', ...exts, '.zip'].join(',');
+  return [...exts, '.zip'].join(',');
 }
 
 /**

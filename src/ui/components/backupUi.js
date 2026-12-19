@@ -76,7 +76,7 @@ export async function runBackup() {
 
 /** 백업 파일을 골라 복원한다. 성공하면 앱을 다시 불러온다. */
 export function pickAndRestore() {
-  const input = h('input', { type: 'file', accept: appFileAccept('rbak') || null, style: 'display: none', onChange: () => {
+  const input = h('input', { type: 'file', accept: appFileAccept('rbak'), style: 'display: none', onChange: () => {
     const f = input.files?.[0];
     input.remove();
     if (f) runRestore(f);

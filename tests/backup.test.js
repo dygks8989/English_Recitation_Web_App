@@ -170,6 +170,8 @@ test('SEC-005: 앱 파일 확장자 — Android가 붙인 .zip·중복 번호 �
   // application/zip이면 Android MediaStore가 이름 끝에 .zip을 붙인다.
   assert.equal(APP_FILE_TYPE, 'application/octet-stream');
   const { appFileAccept } = await import('../src/ui/components/saveFile.js');
-  assert.equal(appFileAccept('rbak', 'Mozilla/5.0 (Linux; Android 13; SM-S911N) Chrome/131'), '');
+  // Android: 비우면 사진 선택 창이 뜨므로 MIME으로 문서 선택 창을 연다
+  assert.equal(appFileAccept('rbak', 'Mozilla/5.0 (Linux; Android 13; SM-S911N) Chrome/131'), 'application/octet-stream,application/zip,application/x-zip-compressed,.rbak,.zip');
+  assert.equal(appFileAccept(['rpkg', 'rbak'], 'Mozilla/5.0 (Windows NT 10.0) Chrome/131'), '.rpkg,.rbak,.zip');
   assert.equal(appFileAccept('rbak', 'Mozilla/5.0 (Windows NT 10.0) Chrome/131'), '.rbak,.zip');
 });
