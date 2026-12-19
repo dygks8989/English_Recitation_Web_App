@@ -6,7 +6,7 @@ import { getAll, put, now, STORES } from './repository.js';
 
 /** 설정 그룹별 기본값. 키는 '그룹.항목'. */
 export const DEFAULTS = Object.freeze({
-  'display.themeColor': '#2F4FD0',
+  'display.themeColor': '#2E9FE6',
   'display.colorMode': 'system', // system | light | dark
   'voice.provider': 'webspeech',
   'voice.locale': 'en-US',

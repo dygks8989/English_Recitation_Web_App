@@ -1,6 +1,6 @@
 /* 디자인 토큰 — 테마 색(--accent*)은 src/ui/theme.js가 런타임에 설정한다(SRS-USA-006/007). */
 :root {
-  --accent: #2F4FD0; --accent-ink: #2F4FD0; --accent-soft: #E3E8FB;
+  --accent: #2E9FE6; --accent-ink: #2276AA; --accent-soft: #E2F2FC; --on-accent: #0B1B2B;
   --bg: #F6F5F1; --surface: #FFFFFF; --surface-2: #F1F0EB; --ink: #18181B; --ink-2: #3F3F46; --sub: #5B5B63;
   --line: #E4E2DA; --scrim: rgba(24, 24, 27, .48); --focus: #1D4ED8;
   --warn-bg: #FFF4E5; --warn-ink: #7A3E00; --ok-bg: #E7F5EE; --ok-ink: #17663E; --err-bg: #FDE7DA; --err-ink: #9A3412;
@@ -67,7 +67,7 @@ svg { flex-shrink: 0; }
 /* ---------- 공통 컴포넌트(SRS-USA-002) ---------- */
 .btn { min-height: var(--tap); padding: 0 18px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font-size: 15px; font-weight: 500;
   display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
 .btn.ghost { background: none; border-color: transparent; color: var(--accent-ink); }
 .btn:disabled { opacity: .45; cursor: default; }
 .btn.block { width: 100%; }
@@ -167,7 +167,7 @@ svg { flex-shrink: 0; }
 .s-tr-edit { display: inline-grid; place-items: center; width: 32px; height: 32px; margin: -6px 0 -10px 2px; vertical-align: middle; border: 0; border-radius: 8px; background: none; color: var(--sub); cursor: pointer; }
 .s-tr-edit:hover, .s-tr-edit:focus-visible { background: var(--surface-2); color: var(--ink); }
 /* 책갈피(SRS-VWR-016): 문장 앞·뒤의 작은 리본 */
-.bm-mark { display: inline-flex; align-items: center; gap: 3px; margin: 0 4px; padding: 1px 7px 1px 5px; border-radius: 0 10px 10px 0; background: var(--accent); color: var(--accent-ink-on, #fff); font-family: var(--font-ui); font-size: 11px; font-weight: 700; line-height: 18px; vertical-align: 2px; white-space: nowrap; }
+.bm-mark { display: inline-flex; align-items: center; gap: 3px; margin: 0 4px; padding: 1px 7px 1px 5px; border-radius: 0 10px 10px 0; background: var(--accent); color: var(--on-accent); font-family: var(--font-ui); font-size: 11px; font-weight: 700; line-height: 18px; vertical-align: 2px; white-space: nowrap; }
 .bm-mark svg { flex: none; }
 /* 내 사전 품사별 뜻(SRS-DIC-009 ⑤) */
 .ud-senses-view { display: flex; flex-direction: column; gap: 2px; }
@@ -222,22 +222,22 @@ svg { flex-shrink: 0; }
 /* 번역본(SRS-VWR-019): 시트 안에서 스크롤 */
 .tr-book { margin: 0; max-height: 46vh; overflow: auto; white-space: pre-wrap; word-break: keep-all; overflow-wrap: anywhere; font-family: var(--font-ui); font-size: 14px; line-height: 1.65; padding: 10px 12px; background: var(--surface-2); border-radius: 10px; }
 /* 선택 막대(아이콘): 앱바 자리에 겹쳐 떠서 본문을 밀지 않는다 */
-.selbar.vsel { position: fixed; top: 0; left: 0; right: 0; z-index: 30; height: 56px; min-height: 0; padding: 0 4px; gap: 0; overflow: visible; flex-wrap: nowrap; background: var(--accent); color: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.12); font-size: 16px; }
-.selbar.vsel .icon-btn { color: #fff; flex: none; }
+.selbar.vsel { position: fixed; top: 0; left: 0; right: 0; z-index: 30; height: 56px; min-height: 0; padding: 0 4px; gap: 0; overflow: visible; flex-wrap: nowrap; background: var(--accent); color: var(--on-accent); box-shadow: 0 2px 8px rgba(0,0,0,.12); font-size: 16px; }
+.selbar.vsel .icon-btn { color: var(--on-accent); flex: none; }
 /* 도구 수가 늘어도 좁은 화면(360px)에서 잘리지 않게 폭을 나눠 줄인다(최소 38px) */
 .selbar.vsel .cap-btn { flex: 0 1 52px; width: auto; min-width: 38px; padding: 0; height: 52px; display: inline-flex; align-items: center; justify-content: center; flex-direction: column; gap: 2px; border-radius: 12px; }
 .selbar.vsel .cap-btn .cap { font-size: 11px; line-height: 1; font-weight: 600; white-space: nowrap; letter-spacing: -.02em; }
 .selbar.vsel > .icon-btn:first-child { flex: 0 0 40px; width: 40px; }
 .selbar.vsel .icon-btn:disabled { opacity: .45; }
-.selbar.vsel .icon-btn[aria-pressed='true'] { background: rgba(255,255,255,.22); color: #fff; }
+.selbar.vsel .icon-btn[aria-pressed='true'] { background: color-mix(in srgb, var(--on-accent) 22%, transparent); color: var(--on-accent); }
 .selbar.vsel .sel-count { font-weight: 700; padding: 0 4px; min-width: 20px; flex: none; }
 .selbar.vsel .spacer { flex: 1 1 0; min-width: 0; }
 @media (min-width: 768px) { .selbar.vsel { left: 220px; } }
 /* 읽기 화면 맨 위 막대: 테마 색 바탕(선택 막대와 같은 흰 글자·아이콘) */
-.viewer > .appbar { background: var(--accent); color: #fff; }
-.viewer > .appbar .icon-btn, .viewer > .appbar a { color: #fff; }
+.viewer > .appbar { background: var(--accent); color: var(--on-accent); }
+.viewer > .appbar .icon-btn, .viewer > .appbar a { color: var(--on-accent); }
 .viewer > .appbar .sub { color: rgba(255,255,255,.85); }
-.viewer > .appbar .icon-btn:focus-visible { outline-color: #fff; }
+.viewer > .appbar .icon-btn:focus-visible { outline-color: var(--on-accent); }
 /* 읽기 화면 스크롤 모드: 창이 아니라 본문 영역만 스크롤(브라우저 스크롤 막대가 위 막대·재생 막대 사이에만 그려진다). 높이 = 화면 - 재생 막대(--pb) */
 .viewer:not(.paged) { flex: none; height: 100dvh; min-height: 0; overflow: hidden; padding-bottom: var(--pb, 120px); }
 .viewer:not(.paged) > .viewer-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
@@ -253,7 +253,7 @@ svg { flex-shrink: 0; }
 .track { flex: 1; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
 .track > div { height: 100%; background: var(--accent); }
 .controls { display: flex; align-items: center; justify-content: space-between; max-width: 520px; width: 100%; margin: 0 auto; }
-.playbtn { width: 60px; height: 60px; border-radius: 30px; border: 0; background: var(--accent); color: #fff; display: grid; place-items: center; }
+.playbtn { width: 60px; height: 60px; border-radius: 30px; border: 0; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; }
 .ratebtn { min-width: 56px; height: var(--tap); border: 0; background: none; font-weight: 700; }
 
 /* ---------- 공통 추가: 시트 항목 설명·대화상자·칩 ---------- */
@@ -368,7 +368,7 @@ details[open] > .more-summary::after { transform: rotate(180deg); }
 .learn-steps a { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 6px; border-radius: 10px; font-size: 14px; }
 .learn-steps a:hover { background: var(--surface-2); }
 .learn-steps .dot { width: 24px; height: 24px; border-radius: 12px; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: var(--surface-2); color: var(--sub); flex-shrink: 0; }
-.learn-steps .done .dot { background: var(--accent); color: #fff; }
+.learn-steps .done .dot { background: var(--accent); color: var(--on-accent); }
 
 /* ---------- 단계 학습(SRS-LRN) ---------- */
 .study { flex: 1; display: flex; flex-direction: column; min-height: 100dvh; overscroll-behavior-x: none; }
@@ -448,7 +448,7 @@ span.block { display: block; }
   border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
 .eval-alert { display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 16px; background: var(--err-bg); color: var(--err-ink); }
 .eval-alert .btn { background: var(--surface); color: var(--ink); }
-.eval-alert .btn.primary { background: var(--accent); color: #fff; }
+.eval-alert .btn.primary { background: var(--accent); color: var(--on-accent); }
 .rec-panel { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 8px 0; }
 .rec-time { font-size: 40px; font-weight: 300; font-variant-numeric: tabular-nums; }
 .rec-time span { font-size: 16px; color: var(--sub); }
@@ -539,7 +539,7 @@ span.block { display: block; }
 .chips-field { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .toggle-chip { min-height: 38px; padding: 0 12px; border-radius: 19px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-size: 13px; }
-.toggle-chip[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.toggle-chip[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .toggle-chip:disabled { color: var(--sub); background: var(--surface-2); }
 .gen-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
 .gen-item { display: flex; align-items: center; gap: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 6px 4px 6px 10px; }
@@ -622,7 +622,7 @@ span.block { display: block; }
 .drop-before { box-shadow: 0 -3px 0 var(--accent); } .drop-after { box-shadow: 0 3px 0 var(--accent); }
 .struct-bar[hidden] { display: none; }
 .struct-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: var(--surface); border-top: 1px solid var(--line); padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 2px; }
-.struct-bar .sel-count { min-width: 28px; height: 28px; padding: 0 8px; border-radius: 14px; background: var(--accent); color: #fff; font-weight: 700; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; margin-left: 4px; }
+.struct-bar .sel-count { min-width: 28px; height: 28px; padding: 0 8px; border-radius: 14px; background: var(--accent); color: var(--on-accent); font-weight: 700; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; margin-left: 4px; }
 .struct-bar .spacer { flex: 1; }
 .struct-bar .bar-btn { min-width: 48px; min-height: 48px; padding: 2px 6px; border: 0; border-radius: 10px; background: none; color: var(--ink); display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; font-size: 12px; line-height: 1.2; }
 .struct-bar .bar-btn.danger-text { color: var(--err-ink); }
@@ -710,7 +710,7 @@ mark.hit.cur { background: #F59E0B; box-shadow: 0 0 0 2px #B45309; }
 
 /* ---------- 사전 팝업·단어 선택(SRS-DIC) ---------- */
 .reader .s, .lookup-s { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-::highlight(word-pick) { background-color: var(--accent); color: #fff; }
+::highlight(word-pick) { background-color: var(--accent); color: var(--on-accent); }
 .dict-sheet { gap: 10px; padding-top: 6px; }
 .dict-top { display: flex; align-items: center; gap: 4px; margin: 0 -8px; }
 .dict-context { margin: 0; padding: 10px 12px; border-left: 3px solid var(--accent); background: var(--surface-2); border-radius: 8px; font-family: var(--font-read); font-size: 15px; line-height: 1.5; }
@@ -770,7 +770,7 @@ label.vocab-item input { grid-area: chk; width: 22px; height: 22px; accent-color
 .label-list li { display: flex; align-items: center; gap: 4px; padding: 8px 8px 8px 14px; }
 .label-assign { display: flex; flex-direction: column; }
 .check-box { width: 22px; height: 22px; border: 1.5px solid var(--sub); border-radius: 6px; display: inline-grid; place-items: center; font-size: 14px; font-weight: 700; flex-shrink: 0; }
-.sheet-item[aria-checked='true'] .check-box, .sheet-item[aria-checked='mixed'] .check-box { background: var(--accent); border-color: var(--accent); color: #fff; }
+.sheet-item[aria-checked='true'] .check-box, .sheet-item[aria-checked='mixed'] .check-box { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .word-detail .dict-term h2 { font-size: 26px; }
 .sense-edit { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; }
 .sense-edit .select { width: 108px; flex-shrink: 0; padding-left: 10px; padding-right: 4px; }

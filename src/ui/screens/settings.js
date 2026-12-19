@@ -10,7 +10,7 @@ import { listSTTProviders, getSTTProvider, audioUsage } from '../../audio/index.
 import { sizeText } from './audioManager.js';
 import { voiceModelSection } from '../components/voiceModels.js';
 import { voicePicker } from '../components/voicePicker.js';
-import { THEME_PRESETS, computeTheme } from '../theme.js';
+import { THEME_PRESETS, onAccentFor } from '../theme.js';
 import { appBar } from '../components/shell.js';
 import { icon } from '../components/icons.js';
 import { toast } from '../components/feedback.js';
@@ -85,20 +85,18 @@ export async function renderSettings(main, focus, again = false) {
 
   // ---------- 화면 ----------
   const color = String(getSetting('display.themeColor')).toUpperCase();
-  const adjusted = computeTheme(color, 'light');
   const isPreset = THEME_PRESETS.some((p) => p.hex === color);
   const swatches = h('div', { class: 'swatches', role: 'radiogroup', 'aria-label': t('settings.themeColor') },
     THEME_PRESETS.map((p) => h('button', {
       class: 'swatch', role: 'radio', 'aria-checked': String(p.hex === color), 'aria-label': t(`theme.preset.${p.id}`),
-      style: `background: ${p.hex}`, onClick: () => set('display.themeColor', p.hex),
+      style: `background: ${p.hex}; color: ${onAccentFor(p.hex)}`, onClick: () => set('display.themeColor', p.hex),
     }, p.hex === color ? '✓' : '')),
-    h('label', { class: 'swatch custom', 'aria-checked': String(!isPreset), style: isPreset ? null : `background: ${adjusted.accent}; border: 0; color: #fff` },
+    h('label', { class: 'swatch custom', 'aria-checked': String(!isPreset), style: isPreset ? null : `background: ${color}; border: 0; color: ${onAccentFor(color)}` },
       isPreset ? '+' : '✓',
       h('span', { class: 'visually-hidden' }, t('settings.customColor')),
       h('input', { type: 'color', value: color.toLowerCase(), onChange: (e) => set('display.themeColor', e.target.value.toUpperCase()) })));
   const display = group('settings.display', 'display', rerender,
-    h('div', { class: 'field' }, h('span', { class: 'label' }, t('settings.themeColor')), swatches,
-      adjusted.adjusted ? h('span', { class: 'small muted', role: 'status' }, t('settings.adjusted', { from: color, to: adjusted.accent })) : null),
+    h('div', { class: 'field' }, h('span', { class: 'label' }, t('settings.themeColor')), swatches),
     h('div', { class: 'field' }, h('span', { class: 'label' }, t('settings.colorMode')),
       segmented(t('settings.colorMode'), ['system', 'light', 'dark'].map((m) => ({ value: m, label: t(`settings.mode.${m}`) })),
         getSetting('display.colorMode'), (v) => set('display.colorMode', v))));

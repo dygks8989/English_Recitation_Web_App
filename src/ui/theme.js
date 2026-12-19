@@ -3,10 +3,10 @@
  * 색 계산은 순수 함수로 두어 Node에서 시험한다. applyTheme()만 DOM을 만진다.
  */
 
-/** 프리셋 8종(흰 글자 대비 4.5:1 이상). 이름은 ko.json의 theme.preset.<id>. */
+/** 프리셋 8종(첫 번째 = 로고 하늘색, 기본값). 이름은 ko.json의 theme.preset.<id>. */
 export const THEME_PRESETS = Object.freeze([
+  { id: 'sky', hex: '#2E9FE6' },
   { id: 'indigo', hex: '#2F4FD0' },
-  { id: 'ocean', hex: '#0E6BA8' },
   { id: 'teal', hex: '#0F766E' },
   { id: 'green', hex: '#2F7D32' },
   { id: 'amber', hex: '#A35208' },
@@ -19,6 +19,18 @@ export const THEME_PRESETS = Object.freeze([
 export const SURFACES = Object.freeze({ light: '#F6F5F1', dark: '#121214' });
 
 export const MIN_CONTRAST = 4.5;
+
+/** 테마 색 위 글자로 쓰는 두 색(흰색과 아주 진한 남색) 중 대비가 큰 쪽을 고른다. */
+export const ON_ACCENT = Object.freeze({ light: '#FFFFFF', dark: '#0B1B2B' });
+
+/**
+ * 테마 색 위 글자색: 흰 글자가 4.5:1 이상이면 흰색, 아니면 둘 중 대비가 큰 색.
+ * @param {string} hex
+ */
+export function onAccentFor(hex) {
+  const w = contrast(hex, ON_ACCENT.light);
+  return w >= MIN_CONTRAST || w >= contrast(hex, ON_ACCENT.dark) ? ON_ACCENT.light : ON_ACCENT.dark;
+}
 
 /** @param {string} hex '#RRGGBB' */
 export function hexToRgb(hex) {
@@ -73,23 +85,25 @@ export function adjustForContrast(hex, against, direction, min = MIN_CONTRAST) {
 export const resolveMode = (mode, systemDark) => (mode === 'system' ? (systemDark ? 'dark' : 'light') : mode);
 
 /**
- * 테마 토큰 계산.
- * - accent: 버튼·선택 바탕(흰 글자 4.5:1 보장, 부족하면 어둡게 보정).
- * - accentInk: 바탕 위 글자·아이콘·하이라이트 테두리(현재 모드 바탕과 4.5:1 보장).
+ * 테마 토큰 계산. 사용자가 고른 색은 바꾸지 않는다(v0.43.0 사용자 결정 — 이전에는 흰 글자 대비가 모자라면 어둡게 보정했다).
+ * - accent: 버튼·선택·막대 바탕 = 고른 색 그대로.
+ * - onAccent: accent 위 글자·아이콘(흰색 또는 진한 남색 중 읽히는 쪽).
+ * - accentInk: 화면 바탕 위에 쓰는 테마 색 글자·아이콘(작은 글자가 읽히도록 같은 색 계열에서 바탕과 4.5:1이 되게 밝기만 조절).
  * - accentSoft: 선택·하이라이트 옅은 바탕.
  * @param {string} themeColor 사용자 선택 색
  * @param {'light'|'dark'} mode
- * @returns {{ accent: string, accentInk: string, accentSoft: string, adjusted: boolean }}
+ * @returns {{ accent: string, onAccent: string, accentInk: string, accentSoft: string }}
  */
 export function computeTheme(themeColor, mode) {
-  const accent = adjustForContrast(themeColor, '#FFFFFF', 'darken');
+  const accent = rgbToHex(hexToRgb(themeColor));
   const bg = SURFACES[mode];
-  const accentInk = mode === 'dark' ? adjustForContrast(accent, bg, 'lighten') : adjustForContrast(accent, bg, 'darken');
+  const accentInk = contrast(accent, bg) >= MIN_CONTRAST ? accent
+    : mode === 'dark' ? adjustForContrast(accent, bg, 'lighten') : adjustForContrast(accent, bg, 'darken');
   const [r, g, b] = hexToRgb(accent);
   const accentSoft = mode === 'dark'
     ? rgbToHex([r, g, b].map((v, i) => hexToRgb(bg)[i] + (v - hexToRgb(bg)[i]) * 0.28))
     : rgbToHex([r, g, b].map((v) => v + (255 - v) * 0.86));
-  return { accent, accentInk, accentSoft, adjusted: accent !== themeColor.toUpperCase() };
+  return { accent, onAccent: onAccentFor(accent), accentInk, accentSoft };
 }
 
 /**
@@ -106,6 +120,7 @@ export function applyTheme(s, doc = globalThis.document) {
   root.style.setProperty('--accent', t.accent);
   root.style.setProperty('--accent-ink', t.accentInk);
   root.style.setProperty('--accent-soft', t.accentSoft);
+  root.style.setProperty('--on-accent', t.onAccent);
   doc.querySelector('meta[name="theme-color"]')?.setAttribute('content', mode === 'dark' ? SURFACES.dark : t.accent);
   return t;
 }
