@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { evalSessions, packageRates, packageSeconds, wrongSentences, evalScopes } from '../src/learning/packageStats.js';
+import { evalSessions, packageRates, packageSeconds, wrongSentences, evalScopes, bigGroupScopes } from '../src/learning/packageStats.js';
 
 const rec = (o) => ({ id: Math.random().toString(36).slice(2), content_id: null, active_seconds: 10, target_ids: [], score: 0, result_json: {}, ...o });
 
@@ -63,5 +63,18 @@ test('평가 범위: 문서 전체 + 장·절마다 다음 같은 단계 이상 
   const items = [para('s0'), { kind: 'chapter', id: 'c1', level: 1, title: 'One' }, para('s1'), { kind: 'chapter', id: 'c11', level: 2, title: 'A' }, para('s2'),
     { kind: 'chapter', id: 'c2', level: 1, title: 'Two' }, para('s3'), { kind: 'chapter', id: 'empty', level: 1, title: 'E' }];
   const sc = evalScopes(items, (c) => c.title);
-  assert.deepEqual(sc.map((x) => [x.id, x.label, x.sentenceIds.join()]), [['all', '', 's0,s1,s2,s3'], ['c1', 'One', 's1,s2'], ['c11', 'A', 's2'], ['c2', 'Two', 's3']]);
+  // 장·절 범위는 이전 평가를 이어 하려고 남기되 고르는 목록에서는 숨긴다(v0.48.0: 큰 묶음으로 고른다)
+  const chapters = sc.filter((x) => x.hidden);
+  assert.deepEqual(chapters.map((x) => [x.id, x.label, x.sentenceIds.join()]), [['c1', 'One', 's1,s2'], ['c11', 'A', 's2'], ['c2', 'Two', 's3']]);
+  assert.deepEqual([sc[0].id, sc[0].sentenceIds.join()], ['all', 's0,s1,s2,s3']);
+});
+
+test('평가·퀴즈 범위: 큰 묶음(자동 생성과 같은 묶음)마다 하나', () => {
+  const words = (n, k) => Array.from({ length: n }, (_, i) => `w${k}x${i}`).join(' ') + '.';
+  const para = (...ids) => ({ kind: 'para', sentences: ids.map((id) => ({ id, text: words(30, id) })) });
+  const items = [{ kind: 'chapter', id: 'c1', level: 1, title: 'One' }, para('a1', 'a2'), { kind: 'chapter', id: 'c2', level: 1, title: 'Two' }, para('b1')];
+  const big = bigGroupScopes(items, (c) => c.title);
+  assert.deepEqual(big.map((x) => [x.id, x.label, x.bigIndex, x.sentenceIds.join()]), [['big:a1', 'One', 1, 'a1,a2'], ['big:b1', 'Two', 2, 'b1']]);
+  const sc = evalScopes(items, (c) => c.title).filter((x) => !x.hidden);
+  assert.deepEqual(sc.map((x) => x.id), ['all', 'big:a1', 'big:b1']);
 });

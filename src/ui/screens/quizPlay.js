@@ -11,9 +11,10 @@
  */
 import { h, replaceChildren } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
+import { setUpTarget } from '../../core/router.js';
 import { getSetting, now } from '../../data/index.js';
 import { getTTSProvider, getSTTProvider } from '../../audio/index.js';
-import { loadPackageText } from '../../document/index.js';
+import { loadPackageText, markPackageStudied } from '../../document/index.js';
 import {
   loadComposition, gradeQuizItem, sentenceWords, blankTokens, blankAnswer, nextSentenceClue, ActivityClock, buildQuizHistory,
   addHistory, saveProgress, wordClue,
@@ -46,10 +47,12 @@ export async function renderQuizPlay(main, contentId, from) {
   }
   const { content } = comp;
   const listHref = `#/pkg/${ctx.pkg.id}/learn`;
+  setUpTarget(listHref); // 기기 뒤로 가기 = 학습 목록으로(위로)
   const text = (id) => ctx.byId.get(id)?.text || '';
   // 삭제된 문장을 참조하는 문항은 건너뛴다(SRS-ERR-012).
   const allItems = comp.quizzes.filter((q) => q.sentence_ids.every((id) => ctx.byId.has(id)));
   const strict = !!getSetting('learning.strictWriting');
+  markPackageStudied(ctx.pkg.id, contentId, 'quiz').catch(() => {});
   const prev = content.progress;
   let round = from === 'restart' ? (prev?.round || 0) + 1 : prev?.round || 1;
 

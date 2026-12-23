@@ -44,6 +44,37 @@ export function voiceDescription(v) {
 
 const rank = (l) => { const i = LOCALE_ORDER.indexOf(l); return i < 0 ? LOCALE_ORDER.length : i; };
 
+const isAndroid = (ua = globalThis.navigator?.userAgent || '') => /Android/i.test(ua);
+const isWindows = (ua = globalThis.navigator?.userAgent || '') => /Windows/i.test(ua);
+
+/** 억양 이름: 'en-GB' → "영어(영국)". */
+function accentName(locale) {
+  const region = String(locale || '').split('-')[1];
+  try {
+    regionNames ||= new Intl.DisplayNames(['ko'], { type: 'region' });
+    return region ? t('voice.accentName', { country: regionNames.of(region) || region }) : t('voice.accentNameNone');
+  } catch { return locale; }
+}
+
+/** 음성 데이터(언어팩) 설치 화면 주소. Android는 TTS 설정(열리지 않으면 Google 음성 엔진 스토어 페이지), Windows는 음성 설정. */
+export function voicePackUrl(ua = globalThis.navigator?.userAgent || '') {
+  if (isAndroid(ua)) {
+    const fallback = encodeURIComponent('https://play.google.com/store/apps/details?id=com.google.android.tts');
+    return `intent:#Intent;action=com.android.settings.TTS_SETTINGS;S.browser_fallback_url=${fallback};end`;
+  }
+  if (isWindows(ua)) return 'ms-settings:speech';
+  return '';
+}
+
+/** 다른 억양 음성을 쓰려면 기기에 그 음성 데이터를 설치해야 한다는 안내 + 설정으로 가는 링크. */
+function voicePackHelp() {
+  const url = voicePackUrl();
+  const key = isAndroid() ? 'voice.packAndroid' : isWindows() ? 'voice.packWindows' : 'voice.packOther';
+  return h('div', { class: 'voice-pack' },
+    h('p', { class: 'small muted', style: 'margin: 0' }, t(key)),
+    url ? h('a', { class: 'btn small-btn', href: url, rel: 'noopener' }, icon('settings', 16), t('voice.packOpen')) : null);
+}
+
 /** 미리 듣기 멈춤(화면을 떠날 때도 부른다). */
 export function stopPreview() {
   const p = preview;
@@ -92,6 +123,15 @@ export async function voicePicker(rerender) {
   ]);
   webVoices.sort((a, b) => rank(a.locale) - rank(b.locale) || a.locale.localeCompare(b.locale)
     || Number(b.natural) - Number(a.natural) || Number(b.local) - Number(a.local) || a.name.localeCompare(b.name));
+  // Android Chrome은 같은 억양의 음성을 여러 개(온라인·오프라인·변형) 돌려주지만 실제로는 그 언어의 시스템 음성 하나로 읽는다.
+  // 억양마다 하나(기기 안 음성 우선)만 남기고 이름 대신 억양으로 보인다.
+  const android = isAndroid();
+  const allWeb = [...webVoices];
+  if (android) {
+    const best = new Map(); // 억양 → 음성(기기 안 음성 우선, 같으면 정렬 순서상 앞의 것)
+    for (const v of webVoices) { const b = best.get(v.locale); if (!b || (!b.local && v.local)) best.set(v.locale, v); }
+    webVoices.splice(0, webVoices.length, ...webVoices.filter((v) => best.get(v.locale) === v));
+  }
 
   unsubscribe?.();
   let timer = 0;
@@ -106,7 +146,11 @@ export async function voicePicker(rerender) {
   if (curProvider === 'piper') {
     const r = device?.isAvailable() ? device.resolveVoice({ voiceId: curName || undefined, locale: getSetting('voice.locale') }) : null;
     if (r) curName = r.id; else { curProvider = 'webspeech'; curName = ''; }
-  } else if (curName && !webVoices.some((v) => v.id === curName)) curName = '';
+  } else if (curName && !webVoices.some((v) => v.id === curName)) {
+    // 억양마다 하나로 줄여 빠진 음성을 골라 두었으면 같은 억양의 대표 음성을 고른 것으로 보인다.
+    const was = allWeb.find((v) => v.id === curName);
+    curName = (was && webVoices.find((v) => v.locale === was.locale)?.id) || '';
+  }
   const isCurrent = (v) => v.provider === curProvider && (v.id || '') === curName;
 
   const pick = async (v) => {
@@ -118,7 +162,7 @@ export async function voicePicker(rerender) {
   };
 
   const item = (v) => {
-    const name = v.provider === 'webspeech' && v.id ? shortVoiceName(v.name) : v.name;
+    const name = v.provider === 'webspeech' && v.id ? (android ? accentName(v.locale) : shortVoiceName(v.name)) : v.name;
     const checked = isCurrent(v);
     return h('li', { class: 'voice-item' + (checked ? ' on' : '') },
       h('button', { class: 'voice-choose', role: 'radio', 'aria-checked': String(checked), onClick: () => pick(v) },
@@ -140,7 +184,8 @@ export async function voicePicker(rerender) {
     h('span', { class: 'label' }, t('settings.voiceName')),
     list,
     !webVoices.length && !deviceVoices.length ? h('p', { class: 'note' }, t('voice.none')) : null,
-    h('span', { class: 'small muted' }, deviceVoices.length ? t('voice.hint') : t('voice.hintNoDevice')));
+    h('span', { class: 'small muted' }, deviceVoices.length ? t('voice.hint') : t('voice.hintNoDevice')),
+    voicePackHelp());
   queueMicrotask(paintPreview);
   return el;
 }

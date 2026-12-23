@@ -86,7 +86,7 @@ export function reviewLine(rv) {
 }
 
 /** 범위 이름. */
-const scopeName = (sc) => (sc.id === 'all' ? t('eval.scopeAll') : sc.label || t('eval.scopeChapter'));
+const scopeName = (sc) => (sc.id === 'all' ? t('eval.scopeAll') : sc.bigIndex ? t('eval.scopeBig', { n: sc.bigIndex, name: sc.label ? ` · ${sc.label}` : '' }) : sc.label || t('eval.scopeChapter'));
 
 /**
  * 평가 탭 본문.
@@ -94,14 +94,14 @@ const scopeName = (sc) => (sc.id === 'all' ? t('eval.scopeAll') : sc.label || t(
  */
 export function evalTab(p) {
   const opt = state.evalOpt[p.packageId] ||= { scope: 'all', unit: 'sentence' };
-  if (!p.scopes.some((s) => s.id === opt.scope)) opt.scope = 'all';
+  if (!p.scopes.some((s) => s.id === opt.scope && !s.hidden)) opt.scope = 'all';
   const sessions = evalSessions(p.data.history, p.packageId);
   const st = packageSummaryStats(p.data, p.packageId, p.sentenceIds);
   // 가장 최근 평가가 미완료(중간 저장)면 → 이어서 하기 / 처음부터(같은 범위·단위로 새 평가, 끝내면 이 카드는 사라진다)
   const open = sessions[0]?.unfinished ? sessions[0] : null;
   const scopeSel = h('select', { id: 'ev-scope', class: 'select', onChange: (e) => { opt.scope = e.target.value; } },
-    p.scopes.map((sc) => h('option', { value: sc.id, selected: sc.id === opt.scope },
-      `${'  '.repeat(Math.max(0, sc.level - 1))}${scopeName(sc)} (${t('eval.sentences', { n: sc.sentenceIds.length })})`)));
+    p.scopes.filter((sc) => !sc.hidden).map((sc) => h('option', { value: sc.id, selected: sc.id === opt.scope },
+      `${scopeName(sc)} (${t('eval.sentences', { n: sc.sentenceIds.length })})`)));
   const unitBox = h('div', { class: 'segmented', role: 'radiogroup', 'aria-label': t('eval.unit') },
     EVAL_UNITS.map((u) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(opt.unit === u),
       onClick: (e) => { opt.unit = /** @type {any} */ (u); e.currentTarget.parentElement.querySelectorAll('button').forEach((b) => b.setAttribute('aria-checked', String(b === e.currentTarget))); } },

@@ -514,13 +514,16 @@ export async function renderViewer(main, documentId, focusSid) {
     for (let i = Math.min(a, b); i <= Math.max(a, b) && selection.size < SELECT_MAX; i++) selection.add(i);
   }
 
-  function playItems(idxs) {
+  /** 지금 재생 목록(선택 재생일 때만, 문장 ID를 이은 값). */
+  let playingKey = '';
+  function playItems(idxs, fromSelection = false) {
     backgroundNotice();
+    playingKey = fromSelection ? idxs.map((i) => sentences[i].id).join() : '';
     player.play(idxs.map((i) => ({ id: sentences[i].id, text: sentences[i].text })));
   }
 
   function playSelection() {
-    if (selection.size) playItems(sortedSelection());
+    if (selection.size) playItems(sortedSelection(), true);
   }
 
   /** 브라우저 내장 TTS는 화면이 꺼지면 멈출 수 있음을 처음 재생할 때 한 번 알린다(AUD-014 ③, 기기당 한 번). */
@@ -561,6 +564,8 @@ export async function renderViewer(main, documentId, focusSid) {
 
   function togglePlay() {
     backgroundNotice();
+    // 선택이 지금 재생 목록과 다르면(재생 중 선택을 바꿈) 이어 재생이 아니라 새 선택을 처음부터 재생한다.
+    if (player.state !== 'idle' && selection.size && sortedSelection().map((k) => sentences[k].id).join() !== playingKey) { playSelection(); return; }
     if (player.state === 'idle') {
       if (selection.size) playSelection();
       else playItems(sentences.map((_, i) => i).slice(current));
@@ -604,6 +609,17 @@ export async function renderViewer(main, documentId, focusSid) {
 
   /** 탭한 문장을 선택에 추가하거나 해제한다(SRS-VWR-005/007). */
   function toggleOne(i) {
+    // 선택 문장을 재생(또는 일시 정지) 중에 선택 밖의 다른 문장을 누르면 그 문장으로 바꾼다: 선택을 그 문장 하나로 하고,
+    // 재생 중이면 바로 그 문장을 재생한다(반복 재생 중 다른 문장으로 넘어가기). 전체 재생 중의 탭은 선택만 한다.
+    if (player.state !== 'idle' && playingKey && !selection.has(i)) {
+      selection = new Set([i]);
+      anchor = i;
+      setCurrent(i, false);
+      if (player.state === 'playing') playSelection();
+      else player.stop();
+      paint();
+      return;
+    }
     if (selection.has(i)) {
       selection.delete(i);
       if (anchor === i) anchor = selection.size ? sortedSelection().at(-1) : null;
@@ -696,7 +712,7 @@ export async function renderViewer(main, documentId, focusSid) {
   function paintTocBookmark() {
     const b = reading?.bookmark;
     const i = b ? indexOf.get(b.sentence_id) : undefined;
-    tocItems.forEach((el) => el.querySelector('.toc-bm')?.remove());
+    tocItems.forEach((el) => el.parentElement?.querySelector('.toc-bm')?.remove());
     if (i == null) { replaceChildren(tocBm); tocBm.hidden = true; return; }
     tocBm.hidden = false;
     replaceChildren(tocBm, h('button', { class: 'toc-bm-go', onClick: () => { if (!wideToc()) closeToc(); goBookmark(); } },
@@ -704,7 +720,8 @@ export async function renderViewer(main, documentId, focusSid) {
       reading.completions ? h('span', { class: 'small muted' }, t('viewer.bmCount', { n: reading.completions })) : null));
     for (let c = chapterOf[i]; c; c = findNode(c)?.parent) {
       const el = tocItems.get(c);
-      if (el) { el.append(h('span', { class: 'toc-bm', role: 'img', 'aria-label': t('viewer.bookmark') }, icon('bookmark', 14))); break; }
+      // 장·절 옆 리본을 누르면 책갈피 위치로 간다(장·절 처음이 아니라).
+      if (el) { el.after(h('button', { class: 'icon-btn sm toc-bm', 'aria-label': t('viewer.bmGo'), title: t('viewer.bmGo'), onClick: () => { if (!wideToc()) closeToc(); goBookmark(); } }, icon('bookmark', 16))); break; }
     }
   }
   function paintTocCurrent(id) {

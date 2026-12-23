@@ -173,8 +173,8 @@ svg { flex-shrink: 0; }
 .s.hl-blue:is(:hover, :focus-visible) { background: var(--hl-blue); } .s.hl-pink:is(:hover, :focus-visible) { background: var(--hl-pink); }
 .s.hl-orange:is(:hover, :focus-visible) { background: var(--hl-orange); }
 .s.hl:focus-visible { box-shadow: 0 0 0 2px var(--accent-ink); }
-.reading .s.now { color: var(--accent-ink); } /* 읽는 중인 문장: 테마 색 글자 + (하이라이트가 없으면) 옅은 테마 바탕 */
-.reading .s.now:not(.hl) { background: var(--accent-soft); }
+.reading .s.now { color: var(--accent-ink); } /* 읽는 중인 문장: 테마 색 글자만(줄마다 끊기는 바탕 상자가 점선 밑줄을 깨뜨려 보여 뺐다) */
+.reading .s.now.sel { text-decoration-style: solid; }
 .note-mark { display: inline-grid; place-items: center; width: 22px; height: 22px; margin: 0 2px; padding: 0; border: 0; border-radius: 6px; background: var(--accent-soft); color: var(--accent-ink); vertical-align: 1px; cursor: pointer; }
 .sel-menu.palette .hl-swatches { display: flex; gap: 6px; padding: 8px 8px 10px; justify-content: space-between; }
 .hl-swatch { width: 44px; height: 44px; border-radius: 50%; border: 2px solid var(--line); padding: 0; cursor: pointer; }
@@ -1014,6 +1014,7 @@ button.vocab-item { width: 100%; text-align: left; color: inherit; font: inherit
 /* 음성 목록(설정 > 음성, AUD-012) */
 .voice-list { display: flex; flex-direction: column; gap: 6px; max-height: 420px; overflow-y: auto; border: 1px solid var(--line); border-radius: 12px; padding: 8px; }
 .voice-list ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.voice-pack { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 4px; }
 .voice-group { margin: 6px 4px 2px; font-size: 12px; font-weight: 700; color: var(--sub); }
 .voice-item { display: flex; align-items: center; gap: 4px; border-radius: 10px; }
 .voice-item.on { background: var(--accent-soft); }
@@ -1106,6 +1107,8 @@ button.vocab-item { width: 100%; text-align: left; color: inherit; font: inherit
 .lecture .chunk.now { border-color: var(--accent); background: var(--accent-soft); }
 .lecture .chunk.whole { border-color: var(--accent); }
 .lecture .chunk-en { font-weight: 600; }
+.lecture-whole { margin: 10px 0 0; padding: 10px 12px; border-radius: 12px; background: var(--accent-soft); font-size: 15px; line-height: 1.5; }
+.lecture-whole-label { font-size: 12px; font-weight: 700; color: var(--accent-ink); }
 .lecture .chunk-ko { font-size: 14px; color: var(--sub); line-height: 1.4; }
 .guide-voice { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; }
 .study-sentences.preview { color: var(--ink); }
@@ -1171,7 +1174,8 @@ button.vocab-item { width: 100%; text-align: left; color: inherit; font: inherit
 .toc-bm-go { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); text-align: left; }
 .toc-bm-go > span:first-of-type { flex: 1; min-width: 0; }
 .toc-bm-go svg, .toc-bm { color: var(--accent-ink); }
-.toc-bm { display: inline-flex; vertical-align: -2px; margin-left: 6px; }
+.toc-bm-go svg, .toc-bm svg, .bm-mark svg { fill: currentColor; } /* 책갈피 리본은 안쪽까지 채운다 */
+.toc-bm { flex: none; }
 .nowrap { white-space: nowrap; }
 
 /* 이용약관·개인정보처리방침 */

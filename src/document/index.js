@@ -503,6 +503,24 @@ export async function saveReadingPosition(documentId, sentenceId) {
     if (!pkg) return;
     pkg.last_position = { sentence_id: sentenceId };
     pkg.last_studied_at = now();
+    pkg.last_activity = { kind: 'read' };
+    await promisify(os.put(pkg));
+  });
+}
+
+/**
+ * 학습 콘텐츠를 학습했음을 남긴다(홈 "이어하기"가 가장 최근 활동 — 독해 또는 학습 — 으로 바로 이어 가게).
+ * @param {string} packageId
+ * @param {string} contentId
+ * @param {'study'|'quiz'} [kind]
+ */
+export async function markPackageStudied(packageId, contentId, kind = 'study') {
+  await transaction([STORES.packages], 'readwrite', async (tx) => {
+    const os = tx.objectStore(STORES.packages);
+    const pkg = await promisify(os.get(packageId));
+    if (!pkg) return;
+    pkg.last_studied_at = now();
+    pkg.last_activity = { kind, content_id: contentId };
     await promisify(os.put(pkg));
   });
 }
@@ -555,7 +573,7 @@ export async function loadPackageText(packageId) {
   const data = await loadDocument(pkg.document_id);
   if (!data) return null;
   return {
-    pkg, doc: data.doc, sentences: data.sentences,
+    pkg, doc: data.doc, sentences: data.sentences, items: data.items,
     order: new Map(data.sentences.map((s, i) => [s.id, i])),
     byId: new Map(data.sentences.map((s) => [s.id, s])),
   };

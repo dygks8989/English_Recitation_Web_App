@@ -53,11 +53,11 @@ test('TC-DIC-009 ④: 입력 검증(빈 값·길이·카테고리 수·없는 �
   assert.equal(cleanEntry({ term: 'a', meaning: 'x', pos: 'bogus' }).pos, '');
 });
 
-test('TC-DIC-009 ⑥: 한 단어에 여러 품사, 품사별 여러 뜻(괄호 안 쉼표 유지·같은 품사 합침)·대표 뜻', async () => {
+test('TC-DIC-009 ⑥: 한 단어에 여러 품사, 줄별 여러 뜻(괄호 안 쉼표 유지·같은 품사도 줄마다 따로)·대표 뜻', async () => {
   const c = cleanEntry({ term: 'advocate', senses: [{ pos: 'noun', meanings: '보혜사(성령, 위로자), 변호자' }, { pos: 'verb', meanings: '옹호하다; 지지하다' }, { pos: 'noun', meanings: '변호자, 대변자' }, { pos: 'adverb', meanings: ' ' }] });
-  assert.deepEqual(c.senses, [{ pos: 'noun', meanings: ['보혜사(성령, 위로자)', '변호자', '대변자'] }, { pos: 'verb', meanings: ['옹호하다', '지지하다'] }]);
+  assert.deepEqual(c.senses, [{ pos: 'noun', meanings: ['보혜사(성령, 위로자)', '변호자'] }, { pos: 'verb', meanings: ['옹호하다', '지지하다'] }, { pos: 'noun', meanings: ['변호자', '대변자'] }]);
   assert.equal(c.pos, 'noun');
-  assert.equal(c.meaning, '보혜사(성령, 위로자), 변호자, 대변자, 옹호하다, 지지하다');
+  assert.equal(c.meaning, '보혜사(성령, 위로자), 변호자, 옹호하다, 지지하다, 변호자, 대변자');
   const many = Array.from({ length: USER_DICT_LIMITS.meanings + 1 }, (_, i) => `뜻${i}`).join(',');
   assert.throws(() => cleanEntry({ term: 'a', senses: [{ pos: 'noun', meanings: many }] }), { key: 'udict.err.senses' });
   const r = await glossaryText('My Advocate will come.', undefined, { list: [{ id: '1', ...c, term_key: 'advocate', updated_at: '' }] });
@@ -162,10 +162,13 @@ test('TC-DIC-009 ⑩: 뜻별 카테고리 — 같은 카테고리 집합의 줄�
   ]);
   assert.deepEqual(groups.map((g) => g.categories), [['p:christianity'], [], ['p:christianity', 'p:philosophy']]);
   assert.deepEqual(groups[2].senses.map((x) => x.meanings), ['영(靈)', '혼']);
-  // 묶음마다 항목으로 정리하면 한 줄의 쉼표 뜻은 따로 채점되는 뜻 둘이 되고, 같은 품사는 합쳐진다.
+  // 묶음마다 항목으로 정리하면 한 줄의 쉼표 뜻은 따로 채점되는 뜻 둘이 된다.
   const e = cleanEntry({ term: 'spirit', senses: groups[1].senses, categories: groups[1].categories });
   assert.deepEqual(entrySenses(e), [{ pos: 'noun', meanings: ['정신', '기백'] }, { pos: 'verb', meanings: ['북돋우다'] }]);
-  // 편집기는 품사마다 한 줄("정신, 기백")로 다시 보인다 → 저장·열기를 되풀이해도 같은 결과
+  // 같은 품사라도 다른 줄의 뜻은 합치지 않는다(v0.48.0). 품사·뜻이 같은 줄만 하나로.
+  assert.deepEqual(cleanEntry({ term: 'run', senses: [{ pos: 'verb', meanings: '달리다' }, { pos: 'verb', meanings: '운영하다' }, { pos: 'verb', meanings: '달리다' }] }).senses,
+    [{ pos: 'verb', meanings: ['달리다'] }, { pos: 'verb', meanings: ['운영하다'] }]);
+  // 편집기는 줄마다 한 줄("정신, 기백")로 다시 보인다 → 저장·열기를 되풀이해도 같은 결과
   const again = groupRowsByCategories(entrySenses(e).map((sn) => ({ pos: sn.pos, ko: sn.meanings.join(', '), cats: e.categories })));
   assert.deepEqual(cleanEntry({ term: 'spirit', senses: again[0].senses }).senses, e.senses);
 });

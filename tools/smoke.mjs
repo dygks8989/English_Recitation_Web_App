@@ -2670,7 +2670,7 @@ try {
     const prev = page.locator('.auto-preview');
     await prev.getByText(/^3개 중 3개 선택/).waitFor();
     const prevItems = await prev.locator('li').allInnerTexts();
-    if (!/^Chapter 1 Grace[\s\S]*묶음 2개 · 19단계/.test(prevItems[0]) || !/^Chapter 2 Faith \(1\/2\)[\s\S]*묶음 6개 · 51단계/.test(prevItems[1]) || !/^Chapter 2 Faith \(2\/2\)/.test(prevItems[2])) fail('CNT-020: 미리 보기 ' + JSON.stringify(prevItems));
+    if (!/^Chapter 1 Grace[\s\S]*묶음 2개 · 21단계/.test(prevItems[0]) || !/^Chapter 2 Faith \(1\/2\)[\s\S]*묶음 6개 · 57단계/.test(prevItems[1]) || !/^Chapter 2 Faith \(2\/2\)/.test(prevItems[2])) fail('CNT-020: 미리 보기 ' + JSON.stringify(prevItems));
     const bigIn = page.locator('.auto-fields input').first();
     await bigIn.fill('1500'); await bigIn.press('Tab');
     await prev.getByText(/^2개 중 2개 선택/).waitFor();
@@ -2688,7 +2688,7 @@ try {
       const cs = (await d.getAll(d.STORES.contents)).filter((c) => c.package_id === pk).sort((a, b) => a.auto.index - b.auto.index);
       return Promise.all(cs.map(async (c) => { const comp = await L.loadComposition(c.id); return { id: c.id, status: c.status, auto: c.auto, steps: comp.steps.map((x) => ({ id: x.id, type: x.step_type, ids: x.sentence_ids })) }; }));
     }, autoPkg);
-    if (autoC.length !== 3 || autoC.some((c) => c.status !== 'done') || autoC.map((c) => c.steps.length).join() !== '19,51,51') fail('CNT-020: 저장 ' + JSON.stringify(autoC.map((c) => [c.status, c.steps.length])));
+    if (autoC.length !== 3 || autoC.some((c) => c.status !== 'done') || autoC.map((c) => c.steps.length).join() !== '21,57,57') fail('CNT-020: 저장 ' + JSON.stringify(autoC.map((c) => [c.status, c.steps.length])));
     await page.goto(base + `#/pkg/${autoPkg}/learn`);
     await page.getByText('Chapter 2 Faith (2/2)').waitFor();
     // 3단계: 듣고 따라 말하기(문장마다 원문·해석을 보며 따라 읽기 2번)
@@ -2723,8 +2723,8 @@ try {
       .catch(async () => fail('CNT-020: 끊어 읽기 끝에 문장 전체 재생 없음 ' + JSON.stringify(await page.evaluate(() => window.__spoken.slice(0, 6)))));
     await page.screenshot({ path: `${OUT}/81a-auto-chunks.png` });
     await page.evaluate(() => { window.__ttsDelay = 500; });
-    // 6단계: 묶음 보며 듣기 — 모든 문장을 작은 글씨로, 읽는 문장은 파란 글자로 따라간다
-    await page.goto(base + `#/study/${autoC[0].id}/6`);
+    // 7단계: 묶음 보며 듣기 — 모든 문장을 작은 글씨로, 읽는 문장은 파란 글자로 따라간다
+    await page.goto(base + `#/study/${autoC[0].id}/7`);
     await page.locator('.study-sentences.bundle .s.now', { hasText: /^Line 2 of/ }).waitFor({ timeout: 8000 });
     const bund = await page.evaluate(() => {
       const p = document.querySelector('.study-sentences.bundle');
@@ -2737,22 +2737,26 @@ try {
     if (await page.locator('.study-text').getByText('Line 1 of this part').count()) fail('CNT-009: 숨김 회차에 원문 노출');
     await page.screenshot({ path: `${OUT}/81c-auto-hidden.png` });
     await page.evaluate(() => { window.__ttsDelay = 30; window.__spoken = []; });
-    // 4단계: 묶음 1 문장 보며 듣고 안 보고 쓰기(문장 순환) — 들을 때 원문, 다 들으면 숨기고 쓰기 칸, 미달이면 넘어가기 → 같은 문장 말하기 단계로
-    await page.evaluate(() => { window.__ttsDelay = 1500; });
+    // 4단계: 묶음 1 문장 해석 보고 쓰기(문장 순환, v0.48.0) — 원문 대신 해석 단서, 자동 재생 없이 바로 쓰기 칸
     await page.goto(base + `#/study/${autoC[0].id}/4`);
-    await page.getByRole('heading', { name: /^4단계 · 묶음 1 · 문장 보며 듣고 안 보고 쓰기/ }).waitFor();
-    await page.locator('.eval-cue .study-sentences.preview', { hasText: /^Line 1 of/ }).waitFor({ timeout: 4000 }).catch(() => fail('CNT-020: 쓰기 전 원문 보며 듣기 없음'));
-    if (await page.locator('#eval-write').count()) fail('CNT-020: 듣는 동안 쓰기 칸이 열림');
+    await page.getByRole('heading', { name: /^4단계 · 묶음 1 · 문장 해석 보고 쓰기/ }).waitFor();
+    await page.locator('.eval-cue .tr-cue').waitFor({ timeout: 6000 }).catch(() => fail('CNT-020: 해석 보고 쓰기에 해석 단서 없음'));
+    await page.locator('#eval-write').waitFor({ timeout: 4000 });
+    if (await page.locator('.eval-cue').getByText(/^Line 1 of/).count()) fail('CNT-020: 해석 보고 쓰기에 원문 노출');
+    await page.locator('#eval-write').fill('nothing here');
+    await page.getByRole('button', { name: '제출' }).click();
+    await page.getByRole('button', { name: '넘어가기 ›' }).click();
+    // 5단계: 같은 문장을 아무것도 안 보고 들은 뒤 쓰기(자동 1회 재생)
+    await page.getByRole('heading', { name: /^5단계 · 묶음 1 · 문장 듣고 안 보고 쓰기/ }).waitFor({ timeout: 6000 }).catch(() => fail('CNT-020: 해석 보고 쓰기 다음은 같은 문장 듣고 쓰기'));
     await page.locator('#eval-write').waitFor({ timeout: 6000 });
-    if (await page.locator('.eval-cue .study-sentences.preview').count()) fail('CNT-020: 쓰기 칸이 열린 뒤에도 원문 보임');
-    await page.evaluate(() => { window.__ttsDelay = 30; });
     await page.waitForFunction(() => window.__spoken.some((x) => x.startsWith('Line 1 of')), null, { timeout: 4000 }).catch(() => fail('CNT-009: 자동 1회 재생 안 됨'));
+    if (await page.locator('.eval-cue .study-sentences.preview, .eval-cue .tr-cue').count()) fail('CNT-020: 듣고 쓰기에 원문·해석 노출');
     if (!(await page.getByRole('button', { name: '음성 1회 사용함' }).isDisabled())) fail('CNT-009: 자동 재생 후 1회 듣기 사용 표시 없음');
     await page.locator('#eval-write').fill('nothing here');
     await page.getByRole('button', { name: '제출' }).click();
     await page.getByRole('button', { name: '넘어가기 ›' }).click();
-    await page.getByRole('heading', { name: /^5단계 · 묶음 1 ·/ }).waitFor({ timeout: 6000 }).catch(() => fail('CNT-020: 문장 쓰기 다음은 같은 문장 말하기 단계여야 함'));
-    if (!/문장 1\/\d+ · 활동 5\/5/.test(await page.locator('#main').innerText())) fail('CNT-020: 문장 순환 진행 표시');
+    await page.getByRole('heading', { name: /^6단계 · 묶음 1 ·/ }).waitFor({ timeout: 6000 }).catch(() => fail('CNT-020: 문장 쓰기 다음은 같은 문장 말하기 단계여야 함'));
+    if (!/문장 1\/\d+ · 활동 6\/6/.test(await page.locator('#main').innerText())) fail('CNT-020: 문장 순환 진행 표시');
     // 마지막 묶음 콘텐츠의 마지막 단계(전체 듣고 말하기)를 마치면 전체 평가로 안내, 묶음 녹음 시간 연장
     const last = autoC[2];
     const lastIds = last.steps.at(-1).ids;
@@ -2765,8 +2769,8 @@ try {
       const ctx = await D.loadPackageText(pk);
       return ids.map((id) => ctx.byId.get(id).text).join(' ');
     }, [autoPkg, lastIds]);
-    await page.goto(base + `#/study/${last.id}/51`);
-    await page.getByRole('heading', { name: /^51단계 · 전체 듣고 말하기/ }).waitFor();
+    await page.goto(base + `#/study/${last.id}/57`);
+    await page.getByRole('heading', { name: /^57단계 · 전체 듣고 말하기/ }).waitFor();
     const words = sttAll.split(/\s+/).length;
     const expectMax = Math.min(900, Math.floor(Math.round(words / 2.2 * 1.5 * 1000) / 1000));
     const mm = `${Math.floor(expectMax / 60)}:${String(expectMax % 60).padStart(2, '0')}`;

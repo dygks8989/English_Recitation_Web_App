@@ -1,6 +1,6 @@
 {
-  "name": "Memoread",
-  "short_name": "Memoread",
+  "name": "Memo Read",
+  "short_name": "Memo Read",
   "description": "영어 문장 발음 듣기와 암송 학습",
   "lang": "ko",
   "start_url": "./",

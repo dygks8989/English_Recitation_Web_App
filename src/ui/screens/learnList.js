@@ -7,7 +7,7 @@ import { h, replaceChildren } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { renderTicket } from '../../core/router.js';
 import { loadPackageText } from '../../document/index.js';
-import { listContents, loadComposition, loadWeakSpots } from '../../learning/index.js';
+import { listContents, loadComposition, loadWeakSpots, contentProgress } from '../../learning/index.js';
 import { appBar } from '../components/shell.js';
 import { icon } from '../components/icons.js';
 import { stepName, targetLabel } from '../components/steps.js';
@@ -63,6 +63,7 @@ export async function renderLearnList(main, packageId, initialTab) {
     const p = c.progress;
     const doneIds = new Set(p?.done_step_ids || []);
     const doneCount = steps.filter((s) => doneIds.has(s.id)).length;
+    const pr = contentProgress(steps, p); // 문장 순환 중인 칸까지 비율로 반영
     const isOpen = open === c.id;
     const quizzes = comp?.quizzes || [];
     const meta = c.content_type === 'quiz'
@@ -72,7 +73,7 @@ export async function renderLearnList(main, packageId, initialTab) {
     return h('article', { class: 'card learn-card' + (isOpen ? ' open' : '') },
       h('button', { class: 'learn-head', 'aria-expanded': String(isOpen), onClick: () => { open = isOpen ? null : c.id; paint(); } },
         h('span', { class: 'learn-title' }, h('span', { class: 'content-name' }, c.name), h('span', { class: 'muted small' }, meta)),
-        c.content_type === 'recitation' ? h('span', { class: 'chip' + (doneCount ? '' : ' plain') }, t('learn.progress', { done: doneCount, total: steps.length, pct: steps.length ? Math.floor((doneCount / steps.length) * 100) : 0 }))
+        c.content_type === 'recitation' ? h('span', { class: 'chip' + (pr.done ? '' : ' plain') }, t('learn.progress', { done: doneCount, total: steps.length, pct: pr.pct }))
           : p?.last_score != null ? h('span', { class: 'chip' }, t('learn.lastScore', { rate: p.last_score })) : null),
       isOpen && c.content_type === 'recitation' ? [
         h('ol', { class: 'learn-steps' }, steps.map((s, i) => h('li', { class: doneIds.has(s.id) ? 'done' : '' },

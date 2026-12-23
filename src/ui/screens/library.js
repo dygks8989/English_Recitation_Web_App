@@ -116,8 +116,14 @@ function todayLearning(items) {
   const ring = h('div', { class: 'goal-ring', role: 'progressbar', 'aria-label': t('home.goalLabel'), 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0' },
     svg('svg', { viewBox: '0 0 84 84', 'aria-hidden': 'true' }, svg('circle', { class: 'ring-track', cx: '42', cy: '42', r: String(R) }), arc),
     h('span', { class: 'ring-text' }, minEl, goalEl));
-  const go = h('button', { class: 'btn primary block', onClick: () => (recent ? navigate(`/pkg/${target.pkg.id}/learn`) : openRecitationEntry({ pkg: target.pkg, title: target.doc.title })) },
-    icon('play', 18), h('span', { class: 'go-label' }, t(recent ? 'home.resume' : 'home.start', { name: target.pkg.name })));
+  // 이어하기: 가장 최근 활동 — 독해(뷰어, 읽던 위치) 또는 학습 콘텐츠(그 콘텐츠의 이어 하기) — 으로 바로 간다.
+  const act = recent?.pkg.last_activity || (recent?.pkg.last_position ? { kind: 'read' } : null);
+  const resumePath = !recent ? null
+    : act?.kind === 'read' ? `/doc/${target.doc.id}${target.pkg.last_position?.sentence_id ? `/s/${target.pkg.last_position.sentence_id}` : ''}`
+      : act?.content_id ? `/${act.kind === 'quiz' ? 'quiz' : 'study'}/${act.content_id}/resume`
+        : `/pkg/${target.pkg.id}/learn`;
+  const go = h('button', { class: 'btn primary block', onClick: () => (resumePath ? navigate(resumePath) : openRecitationEntry({ pkg: target.pkg, title: target.doc.title })) },
+    icon(act?.kind === 'read' ? 'book' : 'play', 18), h('span', { class: 'go-label' }, t(!recent ? 'home.start' : act?.kind === 'read' ? 'home.resumeRead' : 'home.resume', { name: target.pkg.name })));
   const card = h('section', { class: 'page', 'aria-labelledby': 'td-h', style: 'padding-bottom: 0' },
     h('div', { class: 'card today-card' },
       h('div', { class: 'row', style: 'gap: 16px; align-items: center' },

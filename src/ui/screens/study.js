@@ -13,11 +13,11 @@
  */
 import { h, replaceChildren } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
-import { navigate } from '../../core/router.js';
+import { navigate, setUpTarget } from '../../core/router.js';
 import { AutoSaver, getSetting, saveFile, opfsAvailable, now, applyRecordingRetention } from '../../data/index.js';
 import { getTTSProvider, createRecorder, speakKorean, hasKoreanVoice } from '../../audio/index.js';
-import { translateSentences, getDictionary } from '../../words/index.js';
-import { loadPackageText } from '../../document/index.js';
+import { translateSentences, getDictionary, refineChunkTranslations } from '../../words/index.js';
+import { loadPackageText, markPackageStudied } from '../../document/index.js';
 import { translateStored, trSourceLabel } from '../components/sentenceTr.js';
 import {
   loadComposition, getStepType, StepRunner, chunkSentence, ActivityClock, buildHistoryRecords, addHistory, saveProgress, stepBlanksFor, blankItemId,
@@ -48,6 +48,7 @@ export async function renderStudy(main, contentId, from) {
   }
   const { content, steps } = comp;
   const listHref = `#/pkg/${ctx.pkg.id}/learn`;
+  setUpTarget(listHref); // 기기 뒤로 가기 = 학습 목록으로(위로)
   // 삭제·누락된 문장 참조는 건너뛴다(SRS-ERR-012).
   const stepSentences = (s) => s.sentence_ids.map((id) => ctx.byId.get(id)).filter(Boolean);
 
@@ -163,17 +164,28 @@ export async function renderStudy(main, contentId, from) {
   };
 
   // ---------- 끊어 읽기 해석(조건 chunks): 구절마다 영어 → 우리말 뜻, 끝으로 문장 전체 ----------
-  /** @type {Map<string, Promise<{ chunks: string[], ko: string[] }>>} 문장 글 → 구절·뜻 */
+  /** @type {Map<string, Promise<{ chunks: string[], ko: string[], whole: string }>>} 문장 글 → 구절·뜻·문장 전체 해석 */
   const chunkInfo = new Map();
-  /** 지금 강의 위치(화면 표시용). */
+  /** 지금 강의 위치(화면 표시용). k = 구절 번호, -2 = 문장 전체 영어, -3 = 문장 전체 해석. */
   let lecture = { text: '', k: -1, ko: false, preparing: false };
+  /** 문장 전체 해석: 내 번역 → 저장된 기계 번역 → 새로 번역해 저장(뷰어와 같은 규칙). */
+  async function wholeTranslation(text) {
+    const sen = steps[stepIndex] ? stepSentences(steps[stepIndex]).find((x) => x.text === text) : null;
+    if (!sen) return '';
+    if (trText.has(sen.id)) return trText.get(sen.id).text || '';
+    const r = await translateStored(ctx.doc.id, [sen], ctx.pkg.categories || []).catch(() => null);
+    const tr = r?.map.get(sen.id);
+    if (tr) trText.set(sen.id, tr);
+    return tr?.text || '';
+  }
   function prepareChunks(text) {
     if (!chunkInfo.has(text)) {
       chunkInfo.set(text, (async () => {
         const chunks = chunkSentence(text);
         const cats = ctx.pkg.categories || [];
-        const r = await translateSentences(chunks, cats).catch(() => null);
-        if (r?.texts) return { chunks, ko: r.texts };
+        const [r, whole] = await Promise.all([translateSentences(chunks, cats).catch(() => null), wholeTranslation(text).catch(() => '')]);
+        // 구절은 문맥 없이 번역되므로 문장 전체 해석을 기준으로 문체·인용(~다고)·종속절·2인칭을 맞춘다.
+        if (r?.texts) return { chunks, ko: refineChunkTranslations(chunks, r.texts, whole), whole };
         // 번역기를 못 쓰면(오프라인·동의 안 함) 내장 사전으로 구절을 직역한다(숙어 반영, 내 사전 우선).
         const dict = getDictionary();
         const ko = [];
@@ -183,7 +195,7 @@ export async function renderStudy(main, contentId, from) {
             : words.length ? await dict.lookupWord(words[0], { categories: cats }).catch(() => null) : null;
           ko.push(res?.literal?.text || res?.entry?.senses?.find((x) => x.ko)?.ko || '');
         }
-        return { chunks, ko };
+        return { chunks, ko, whole };
       })());
     }
     return chunkInfo.get(text);
@@ -211,6 +223,12 @@ export async function renderStudy(main, contentId, from) {
       lecture = { text, k: -2, ko: false, preparing: false };
       paint();
       await step(speakEnglish(text, rate));
+      // 그다음 문장 전체 해석(저장된 번역을 쓰고, 없으면 번역해 저장한 것).
+      if (info.whole) {
+        lecture = { text, k: -3, ko: true, preparing: false };
+        paint();
+        await step(speakKorean(info.whole, { volume: getSetting('voice.volume') }));
+      }
     })().catch(() => {}).finally(() => { if (lecture.text === text) lecture = { text: '', k: -1, ko: false, preparing: false }; });
     return { done, cancel: () => { cancelled = true; cur?.cancel(); } };
   }
@@ -222,13 +240,15 @@ export async function renderStudy(main, contentId, from) {
     if (!info && !p) return box;
     // 구절·뜻은 비동기로 준비되므로, 준비된 뒤 이 상자만 채운다.
     p?.then((d) => {
+      const mine = lecture.text === x.text;
+      const end = mine && lecture.k <= -2;
       replaceChildren(box, h('ol', { class: 'chunks' }, d.chunks.map((c, k) => {
-        const now = lecture.text === x.text && lecture.k === k;
-        const heard = lecture.text === x.text && (lecture.k > k || lecture.k === -2 || (now && lecture.ko));
-        return h('li', { class: 'chunk' + (now ? ' now' : '') + (lecture.text === x.text && lecture.k === -2 ? ' whole' : '') },
+        const now = mine && lecture.k === k;
+        const heard = mine && (lecture.k > k || end || (now && lecture.ko));
+        return h('li', { class: 'chunk' + (now ? ' now' : '') + (end ? ' whole' : '') },
           h('span', { class: 'chunk-en' }, c),
           heard && d.ko[k] ? h('span', { class: 'chunk-ko', lang: 'ko' }, d.ko[k]) : null);
-      })));
+      })), mine && lecture.k === -3 && d.whole ? h('p', { class: 'lecture-whole', lang: 'ko' }, h('span', { class: 'lecture-whole-label' }, t('study.wholeTr')), ' ', d.whole) : null);
       // 지금 구절이 조작 막대에 가리면 보이게 스크롤한다.
       const now = box.querySelector('.chunk.now');
       if (now) {
@@ -352,6 +372,15 @@ export async function renderStudy(main, contentId, from) {
         host: evalHost, kind: ev, step: s, sentences: activeSentences(s), unitIndex: unit,
         blanks: ev === 'blank' ? activeSentences(s).map((x) => ({ quizId: blankItemId(s.id, x.id), ...stepBlanksFor(s, x) })) : undefined,
         onActivity: () => userInput(),
+        // 해석 보고 쓰기 단서: 내 번역 → 저장된 기계 번역 → 새로 번역해 저장
+        translate: async (list) => {
+          const todo = list.filter((x) => !trText.has(x.id));
+          if (todo.length) {
+            const r = await translateStored(ctx.doc.id, todo, ctx.pkg.categories || []).catch(() => null);
+            for (const [k, v] of r?.map || []) trText.set(k, v);
+          }
+          return list.map((x) => trText.get(x.id)?.text || '');
+        },
         onPeek: () => ++peekCount,
         onUnit: () => savePosition(),
         onState: () => { paint(); savePosition(); },
@@ -382,7 +411,7 @@ export async function renderStudy(main, contentId, from) {
   function voiceGuideText(s, type, ev) {
     const st = s.settings;
     const bundle = st.unit === 'bundle' && s.sentence_ids.length > 1;
-    if (ev === 'write') return t(st.preview ? 'vg.writePreview' : bundle ? 'vg.writeBundle' : 'vg.write');
+    if (ev === 'write') return t(st.translate ? 'vg.writeTr' : st.preview ? 'vg.writePreview' : bundle ? 'vg.writeBundle' : 'vg.write');
     if (ev === 'speak') return t(bundle ? 'vg.speakBundle' : 'vg.speak');
     if (ev === 'blank') return t('vg.blank');
     if (st.chunks && type.fields.includes('chunks')) return t('vg.chunks');
@@ -540,7 +569,7 @@ export async function renderStudy(main, contentId, from) {
   function evalGuide(s, kind, count) {
     const st = s.settings;
     const scope = t(st.unit === 'bundle' && count > 1 ? 'study.guide.scopeBundle' : 'study.guide.scopeSentence');
-    let text = t(`study.guide.eval.${kind}`, { scope });
+    let text = kind === 'write' && st.translate ? t('study.guide.eval.writeTr', { scope }) : t(`study.guide.eval.${kind}`, { scope });
     // 자동 재생·넘어가기는 화면의 버튼으로 드러나므로 안내에 적지 않는다(글자 줄이기, v0.30.0).
     text += ' ' + t('study.guide.pass', { rate: st.passRate });
     return text;
@@ -748,6 +777,7 @@ export async function renderStudy(main, contentId, from) {
     h('main', { class: 'study-main' }, guideBox, textBox, evalHost, statusBox, extras),
     h('div', { class: 'study-foot' }, controls, h('div', { class: 'study-stepnav' }, prevStepBtn, nextStepBtn))));
   goStep(stepIndex, startUnit, true);
+  markPackageStudied(content.package_id, contentId).catch(() => {}); // 홈 "이어하기"가 이 콘텐츠로 이어 가게
 
   return () => {
     clearTimeout(autoTimer);

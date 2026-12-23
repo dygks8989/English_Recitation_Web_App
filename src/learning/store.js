@@ -8,6 +8,7 @@
  */
 import { transaction, promisify, now, KeyedError, STORES, log } from '../data/index.js';
 import { applyMasteryInTx, addDailyInTx } from './review.js';
+import { contentProgress } from './progress.js';
 import {
   CONTENT_LIMITS, newComposition, draftFrom, duplicateComposition, validateComposition, contentSentenceIds, cleanStep,
 } from './compose.js';
@@ -255,21 +256,26 @@ export async function listContents(packageId) {
 }
 
 /**
- * 패키지별 진도(SRS-PKG-005 진도 정렬): 완료본 암송 콘텐츠의 완료 단계 수 / 전체 단계 수(%, 내림).
+ * 패키지별 진도(SRS-PKG-005 진도 정렬): 완료본 암송 콘텐츠의 진행 단계 수(지금 칸 비율 포함, `contentProgress`) / 전체 단계 수(%, 내림).
  * @returns {Promise<Map<string, number>>} 패키지 ID → 0~100
  */
 export async function packageProgress() {
-  return transaction([STORES.contents, STORES.contentSteps], 'readonly', async (tx) => {
+  return transaction([STORES.contents, STORES.contentSteps, STORES.stepSentences], 'readonly', async (tx) => {
     const [contents, steps] = await Promise.all([promisify(tx.objectStore(STORES.contents).getAll()), promisify(tx.objectStore(STORES.contentSteps).getAll())]);
     const stepsOf = new Map();
-    for (const s of steps) stepsOf.set(s.content_id, (stepsOf.get(s.content_id) || 0) + 1);
+    for (const s of steps) stepsOf.set(s.content_id, [...(stepsOf.get(s.content_id) || []), s]);
     const acc = new Map();
     for (const c of contents) {
       if (c.draft_of || c.status !== 'done' || c.content_type === 'quiz') continue;
-      const total = stepsOf.get(c.id) || 0;
+      const list = (stepsOf.get(c.id) || []).sort((a, b) => a.order_no - b.order_no)
+        .map((s) => ({ id: s.id, settings: s.settings_json || {}, n: 0 }));
+      // 지금 단계의 단위(문장) 수만 읽는다(칸 비율 계산용, 전체 연결을 읽지 않게)
+      const cur = c.progress && list[Math.min(c.progress.step_index ?? 0, list.length - 1)];
+      if (cur) cur.n = (await promisify(tx.objectStore(STORES.stepSentences).getAll(childRange(cur.id)))).length;
+      const pr = contentProgress(list, c.progress);
       const a = acc.get(c.package_id) || { done: 0, total: 0 };
-      a.total += total;
-      a.done += Math.min(total, c.progress?.done_step_ids?.length || 0);
+      a.total += pr.total;
+      a.done += pr.done;
       acc.set(c.package_id, a);
     }
     return new Map([...acc].map(([k, a]) => [k, a.total ? Math.floor((a.done / a.total) * 100) : 0]));

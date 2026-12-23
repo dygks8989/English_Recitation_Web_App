@@ -29,7 +29,7 @@ export async function openUserEntryEditor(opt = {}) {
   const defaultCats = opt.categories || [];
   const first = e || siblings[0] || null;
   const term = h('input', { id: 'ud-term', class: 'input', lang: 'en', value: first?.term ?? opt.term ?? '', maxlength: USER_DICT_LIMITS.term, required: true });
-  // 뜻(SRS-DIC-009 ⑤): 줄마다 [품사][뜻][지우기] + 적용 카테고리. 항목 안에서는 같은 품사 뜻이 합쳐져 있으므로 품사·카테고리마다 한 줄로 보인다.
+  // 뜻(SRS-DIC-009 ⑤): 줄마다 [품사][뜻][지우기] + 적용 카테고리. 저장한 줄 그대로(같은 품사라도 다른 줄은 따로) 보인다.
   const rows = siblings.flatMap((x) => entrySenses(x).map((sn) => ({ pos: sn.pos, ko: sn.meanings.join(', '), cats: [...(x.categories || [])] })));
   // 사전 창 "다른 카테고리용 뜻 추가": 이미 뜻이 있으면 패키지 카테고리로 빈 줄을 하나 더 연다.
   if (!rows.length || (!e && siblings.length)) rows.push({ pos: '', ko: '', cats: [...defaultCats] });

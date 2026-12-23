@@ -129,6 +129,17 @@ export function mountEval(p) {
   let peekCount = 0;
   let playCount = 0;
   let listenUsed = false;
+  /** 해석 보고 쓰기 단서(settings.translate). 문장 ID → 해석(없으면 ''), 준비 중이면 없음. */
+  const trCue = kind === 'write' && !!settings.translate && typeof p.translate === 'function';
+  const trCache = new Map();
+  let trLoading = false;
+  function loadTr(targets) {
+    if (trLoading) return;
+    trLoading = true;
+    p.translate(targets).then((list) => { targets.forEach((x, k) => trCache.set(x.id, list?.[k] || '')); })
+      .catch(() => { for (const x of targets) trCache.set(x.id, ''); })
+      .finally(() => { trLoading = false; if (!disposed) paint(); });
+  }
   let draft = '';
   let tts = null;
   /** @type {HTMLAudioElement | null} */
@@ -433,7 +444,13 @@ export function mountEval(p) {
     let body;
     if (previewing) body = h('p', { class: 'study-sentences preview', lang: 'en' }, targets.map((s) => s.text).join(' '));
     else if (peeking) body = h('p', { class: 'study-sentences', lang: 'en' }, targets.map((s) => s.text).join(' '));
-    else if (st.practice?.blanks) body = h('p', { class: 'study-sentences cue', lang: 'en' }, st.practice.cues.join(' '));
+    else if (trCue && kind === 'write') {
+      // 해석 보고 쓰기(settings.translate): 원문 대신 우리말 해석을 단서로 보인다. 해석은 비동기로 준비되면 다시 그린다.
+      const tr = targets.map((x) => trCache.get(x.id));
+      if (tr.some((x) => x === undefined)) loadTr(targets);
+      body = h('p', { class: 'study-sentences tr-cue', lang: 'ko' }, tr.every((x) => x === undefined) ? h('span', { class: 'muted' }, t('study.translating'))
+        : tr.some((x) => x) ? tr.filter(Boolean).join(' ') : h('span', { class: 'muted' }, t('eval.trCueNone')));
+    } else if (st.practice?.blanks) body = h('p', { class: 'study-sentences cue', lang: 'en' }, st.practice.cues.join(' '));
     else if (settings.hints.firstWord) {
       body = h('p', { class: 'study-sentences cue', lang: 'en' }, targets.map((s) => {
         const words = s.text.trim().split(/\s+/);

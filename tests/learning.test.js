@@ -31,11 +31,11 @@ test('CNT-009: 조건값 범위 보정', () => {
   assert.equal(normalizeSettings('see_repeat', { repeat: 0 }).repeat, 0, '0 = 무한');
 });
 
-test('CNT-006: 추가 순서 = 단계 번호, 100단계 제한', () => {
+test('CNT-006: 추가 순서 = 단계 번호, 단계 한도(200) 제한', () => {
   const c = comp();
   for (let i = 0; i < CONTENT_LIMITS.steps; i++) assert.equal(addStep(c, newStep('see_listen', [`s${i}`])), true);
   assert.equal(addStep(c, newStep('see_listen')), false);
-  assert.equal(c.steps.length, 100);
+  assert.equal(c.steps.length, CONTENT_LIMITS.steps);
   assert.equal(c.steps[2].sentence_ids[0], 's2');
 });
 

@@ -13,6 +13,7 @@ import { findUserEntries, termsInText, glossaryText } from './userDict.js';
 import { createBrowserTranslator, createMyMemoryTranslator, createTranslationService } from './translate.js';
 
 export { wordTokens, normalizeWord, lemmaCandidates, phraseCandidates, suffixCandidates } from './lemma.js';
+export { refineChunkTranslations, toPlainStyle, asQuoted } from './chunkTr.js';
 export { POS_KEYS, normalizePos, DictError, DICT_TIMEOUT_MS, registerDictionaryProvider, registerTranslationProvider,
   getTranslationProvider, listDictionaryProviders, listTranslationProviders } from './provider.js';
 export { createTranslationService, createBrowserTranslator, createMyMemoryTranslator, createDailyMeter, parseMyMemory, splitForLimit,

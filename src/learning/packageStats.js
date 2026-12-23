@@ -156,14 +156,15 @@ export function packageSummaryStats(data, packageId, sentenceIds) {
 }
 
 /**
- * 평가 범위 후보: 문서 전체 + 장·절마다(그 장·절 제목부터 같은 단계 이상의 다음 장·절 전까지의 문장).
+ * 평가 범위 후보: 문서 전체 + 큰 묶음마다 + 장·절마다(hidden, 그 장·절 제목부터 같은 단계 이상의 다음 장·절 전까지의 문장).
  * @param {any[]} items loadDocument().items(문서 순 장·절/문단)
  * @param {(c: any) => string} label 장·절 이름
  * @returns {{ id: string, label: string, level: number, sentenceIds: string[] }[]} 첫 항목 id 'all' = 문서 전체
  */
 export function evalScopes(items, label) {
   const all = items.filter((it) => it.kind === 'para').flatMap((p) => p.sentences.map((s) => s.id));
-  const out = [{ id: 'all', label: '', level: 0, sentenceIds: all }];
+  // 고르는 목록 = 전체 + 큰 묶음. 장·절 범위는 이전에 시작한 평가를 이어 하려고 남기되 목록에는 숨긴다(hidden).
+  const out = [{ id: 'all', label: '', level: 0, sentenceIds: all }, ...bigGroupScopes(items, label)];
   items.forEach((it, i) => {
     if (it.kind !== 'chapter') return;
     const ids = [];
@@ -172,9 +173,25 @@ export function evalScopes(items, label) {
       if (x.kind === 'chapter' && (x.level || 1) <= (it.level || 1)) break;
       if (x.kind === 'para') ids.push(...x.sentences.map((s) => s.id));
     }
-    if (ids.length) out.push({ id: it.id, label: label(it), level: it.level || 1, sentenceIds: ids });
+    if (ids.length) out.push({ id: it.id, label: label(it), level: it.level || 1, hidden: true, sentenceIds: ids });
   });
   return out;
+}
+
+/**
+ * 큰 묶음 범위(v0.48.0 사용자 요구: 평가·퀴즈 범위를 큰 묶음별로 고른다). 큰 묶음 = 자동 생성(planAuto)과 같은 묶음
+ * (1단계 장·절, 길면 1,000단어 이하로 나눈 부분). id = `big:<첫 문장 ID>`.
+ * @param {any[]} items loadDocument().items
+ * @param {(chapter: any) => string} label 장·절 이름
+ * @returns {{ id: string, label: string, level: number, bigIndex: number, sentenceIds: string[] }[]}
+ */
+export function bigGroupScopes(items, label) {
+  return planAuto(items).map((b) => ({ ids: b.groups.flatMap((g) => g.sentenceIds), b })).filter((x) => x.ids.length)
+    .map(({ ids, b }, i) => ({
+      id: `big:${ids[0]}`,
+      label: `${b.chapter ? label(b.chapter) : ''}${b.parts > 1 ? ` (${b.part}/${b.parts})` : ''}`,
+      level: 1, bigIndex: i + 1, sentenceIds: ids,
+    }));
 }
 
 /** 패키지 평가 단위: 한 문장씩 · 작은 묶음씩 · 큰 묶음씩. */

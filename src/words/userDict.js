@@ -17,8 +17,8 @@ import { wordTokens, lemmaCandidates } from './lemma.js';
 export const USER_DICT_LIMITS = Object.freeze({ term: 100, meaning: 500, note: 1000, categories: 20, entries: 20000, senses: 10, meanings: 20 });
 
 /**
- * 뜻 목록 정리(SRS-DIC-009 ⑤): 품사별 뜻 [{ pos, meanings[] }]. 뜻 칸은 쉼표·세미콜론·줄바꿈으로 여러 뜻을 나눈다
- * (괄호 안 쉼표는 나누지 않음). 같은 품사는 하나로 합치고 빈 뜻·중복 뜻은 뺀다.
+ * 뜻 목록 정리(SRS-DIC-009 ⑤): 줄별 뜻 [{ pos, meanings[] }]. 뜻 칸은 쉼표·세미콜론·줄바꿈으로 여러 뜻을 나눈다
+ * (괄호 안 쉼표는 나누지 않음). 같은 품사라도 줄은 합치지 않고, 빈 뜻·줄 안의 중복 뜻·완전히 같은 줄은 뺀다.
  * 입력에 senses가 없으면 이전 형식(meaning + pos)을 뜻 하나로 본다.
  * @param {any} input
  * @returns {{ pos: string, meanings: string[] }[]}
@@ -38,14 +38,20 @@ export function normalizeSenses(input) {
   };
   const raw = Array.isArray(input.senses) && input.senses.length ? input.senses
     : [{ pos: input.pos, meanings: input.meaning == null ? [] : [String(input.meaning).trim()] }];
-  const byPos = new Map();
+  // 줄(뜻 묶음)마다 따로 둔다: 같은 품사라도 사용자가 다른 줄에 적은 뜻은 다른 뜻이므로 합치지 않는다(v0.48.0 사용자 요구).
+  // 한 줄 안의 같은 뜻과, 품사·뜻이 완전히 같은 줄만 하나로 줄인다.
+  const out = [];
+  const seen = new Set();
   for (const sn of raw) {
     const pos = POS_KEYS.includes(sn?.pos) ? sn.pos : '';
-    const list = byPos.get(pos) || [];
-    for (const m of (Array.isArray(input.senses) && input.senses.length ? split(sn?.meanings) : (sn?.meanings || []).filter(Boolean))) if (!list.includes(m)) list.push(m);
-    byPos.set(pos, list);
+    const meanings = [];
+    for (const m of (Array.isArray(input.senses) && input.senses.length ? split(sn?.meanings) : (sn?.meanings || []).filter(Boolean))) if (!meanings.includes(m)) meanings.push(m);
+    const key = `${pos}\u0001${meanings.join('\u0001')}`;
+    if (!meanings.length || seen.has(key)) continue;
+    seen.add(key);
+    out.push({ pos, meanings });
   }
-  return [...byPos].filter(([, ms]) => ms.length).map(([pos, meanings]) => ({ pos, meanings }));
+  return out;
 }
 
 /** 뜻 목록을 한 줄 글로(검색·이전 형식 meaning 필드). 첫 뜻이 대표 뜻이다(glossMeaning). */

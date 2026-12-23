@@ -36,7 +36,11 @@ export function createWebSpeechProvider(synth = globalThis.speechSynthesis) {
     u.volume = opt.volume;
     const voice = synth.getVoices().find((v) => v.voiceURI === opt.voiceId)
       || synth.getVoices().find((v) => normalizeLocale(v.lang) === opt.locale);
-    if (voice) u.voice = voice;
+    if (voice) {
+      u.voice = voice;
+      // Android는 voice보다 lang으로 엔진 음성을 고르므로 고른 음성의 언어(억양)를 그대로 넣는다.
+      if (voice.lang) u.lang = String(voice.lang).replace('_', '-');
+    }
     let settle;
     let onStart;
     const started = new Promise((r) => { onStart = r; });

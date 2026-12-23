@@ -4,6 +4,7 @@
 import { h, replaceChildren } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { icon } from './icons.js';
+import { setUpTarget } from '../../core/router.js';
 
 export const TABS = [
   { id: 'library', href: '#/', label: 'nav.library' },
@@ -79,6 +80,7 @@ function mountToTop(root) {
  * @param {{ title: string, sub?: string, back?: string, actions?: Node[], root?: boolean, logo?: boolean }} opt (logo: 제목 앞 앱 로고 — 주메뉴(root) 화면은 기본으로 붙는다)
  */
 export function appBar(opt) {
+  if (typeof opt.back === 'string') setUpTarget(opt.back); // 기기 뒤로 가기도 같은 곳(부모 화면)으로
   return h('header', { class: 'appbar' + (opt.root ? ' root' : '') },
     // ← = 실제 뒤로 가기(앞 화면이 목적지면 기록을 되돌린다). 떠난 화면이 기록에 남지 않게 한다.
     typeof opt.back === 'function' ? h('button', { class: 'icon-btn', 'aria-label': t('common.back'), onClick: opt.back }, icon('back'))

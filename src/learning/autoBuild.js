@@ -9,11 +9,11 @@
  * 3. 큰 묶음 분할: k = max(⌈단어 수 ÷ bigMax⌉, ⌈작은 묶음 수 ÷ groupMax⌉). 목표 위치(단어 수 × j/k)마다 가장 가까운
  *    작은 묶음 경계를 고르고, 그 경계가 목표 크기의 25%를 넘게 벗어나면 가장 가까운 문장 경계에서 자른다(묶음이 둘로 나뉜다).
  *    나눈 뒤에도 작은 묶음이 groupMax를 넘는 부분이 있으면 k를 하나 늘려 다시 나눈다.
- * 4. 단계(큰 묶음마다, 단계 수 = 3 + 8 × 작은 묶음 수, 작은 묶음이 하나면 범위가 같은 "전체" 단계 3개를 빼 8):
+ * 4. 단계(큰 묶음마다, 단계 수 = 3 + 9 × 작은 묶음 수, 작은 묶음이 하나면 범위가 같은 "전체" 단계 3개를 빼 9):
  *    묶음마다 [문장 순환: 한 문장씩 보며 듣기(해석 보기) → 끊어 읽기 해석 → 듣고 따라 말하기 2회(두 번 다 원문 보며)
- *    → 보며 듣고 안 보고 쓰기 → 듣고 말하기, 다음 문장 … → 묶음 보며 듣기 → 숨기고 듣기 → 묶음 쓰기 → 묶음 말하기]
+ *    → 해석 보고 쓰기 → 듣고 안 보고 쓰기(v0.48.0) → 듣고 말하기, 다음 문장 … → 묶음 보며 듣기 → 숨기고 듣기 → 묶음 쓰기 → 묶음 말하기]
  *    → 전체 보며 듣기 → 숨기고 듣기 → 전체 쓰기 → 전체 말하기.
- *    문장 순환은 같은 settings.cycle 이름을 가진 연속 단계 5개이고 학습 화면(study.js)이 문장마다 돌아가며 실행한다
+ *    문장 순환은 같은 settings.cycle 이름을 가진 연속 단계 6개이고 학습 화면(study.js)이 문장마다 돌아가며 실행한다
  *    (v0.29.0 사용자 요구: 한 문장을 듣기부터 말하기까지 끝내고 다음 문장으로).
  */
 import { newComposition, newStep, CONTENT_LIMITS } from './compose.js';
@@ -24,7 +24,7 @@ export const AUTO_LIMITS = Object.freeze({
   bigMax: 1000, bigMin: 500, bigTop: 1500,
   smallMax: 160, smallMin: 80, smallTop: 300,
   shortMin: 40,
-  groupMax: 12, // 3 + 8 × 12 = 99단계(CONTENT_LIMITS.steps 100 이하)
+  groupMax: 12, // 3 + 9 × 12 = 111단계(CONTENT_LIMITS.steps 200 이하)
   tolerance: 0.25,
   rate: 1.0,
 });
@@ -197,16 +197,16 @@ function clampInt(v, lo, hi, d) {
   return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d;
 }
 
-/** 작은 묶음마다 단계 수: 문장 순환 5(듣기·끊어 읽기 해석·따라 말하기·쓰기·말하기) + 묶음 3(듣기·쓰기·말하기). */
-export const AUTO_CYCLE_STEPS = 5;
+/** 작은 묶음마다 단계 수: 문장 순환 6(듣기·끊어 읽기 해석·따라 말하기·해석 보고 쓰기·듣고 쓰기·말하기) + 묶음 3(듣기·쓰기·말하기). */
+export const AUTO_CYCLE_STEPS = 6;
 /** 큰 묶음 하나의 단계 수(작은 묶음이 하나면 같은 범위의 큰 묶음 단계 3개를 뺀다). */
-export const autoStepCount = (groupCount) => (groupCount > 1 ? 3 + 8 * groupCount : 8);
+export const autoStepCount = (groupCount) => (groupCount > 1 ? 3 + 9 * groupCount : 9);
 
 /**
  * 큰 묶음 하나의 단계 목록(v0.29.0 사용자 요구: 한 문장씩 끝까지 → 작은 묶음 → 다음 작은 묶음 → 큰 묶음).
  * 작은 묶음마다:
- *   [문장 순환] 문장 하나를 보며 듣기 → 끊어 읽기 해석 → 듣고 따라 말하기 → 보며 듣고 안 보고 쓰기 → 듣고 말하기,
- *               그다음 문장으로(같은 cycle 이름의 연속 단계 5개를 학습 화면이 문장마다 돌아가며 실행)
+ *   [문장 순환] 문장 하나를 보며 듣기 → 끊어 읽기 해석 → 듣고 따라 말하기 → 해석 보고 쓰기 → 듣고 안 보고 쓰기 → 듣고 말하기,
+ *               그다음 문장으로(같은 cycle 이름의 연속 단계 6개를 학습 화면이 문장마다 돌아가며 실행)
  *   [작은 묶음] 보며 듣기 → 숨기고 듣기, 묶음 쓰기, 묶음 말하기
  * 끝으로 큰 묶음 듣기(보며 → 숨기고) → 쓰기 → 말하기(작은 묶음이 하나면 범위가 같으므로 뺀다).
  * @param {{ groups: { sentenceIds: string[] }[] }} big
@@ -234,7 +234,9 @@ export function autoSteps(big, opt) {
         mk('see_listen', ids, L('listenSent', n), { unit: 'sentence', translate: true, cycle }),
         mk('see_listen', ids, L('chunks', n), { unit: 'sentence', chunks: true, cycle }),
         mk('see_repeat', ids, L('follow', n), { unit: 'sentence', unitRepeat: 2, hideLast: false, translate: true, cycle }),
-        mk('write_recite', ids, L('writeSent', n), { ...evalBase, unit: 'sentence', preview: true, cycle }),
+        // 듣고 쓰기 2단계(v0.48.0 사용자 요구): 해석(우리말 뜻)만 보고 쓰기 → 아무것도 안 보고 들은 뒤 쓰기
+        mk('write_recite', ids, L('writeTr', n), { ...evalBase, unit: 'sentence', translate: true, hints: { ...evalBase.hints, autoPlay: false }, cycle }),
+        mk('write_recite', ids, L('writeSent', n), { ...evalBase, unit: 'sentence', cycle }),
         mk('range_recite', ids, L('speakSent', n), { ...evalBase, unit: 'sentence', record: true, cycle }),
         mk('see_listen', ids, L('listen', n), listenTwice),
         mk('write_recite', ids, L('writeGroup', n), { ...evalBase, unit: 'bundle' }),

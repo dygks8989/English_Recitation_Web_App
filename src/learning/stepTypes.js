@@ -12,7 +12,7 @@
  * 자동 생성(SRS-CNT-020)이 쓰는 조건(SRS-CNT-009):
  * - unitRepeat: 듣기·따라 읽기 유형에서 한 단위를 연달아 재생하는 횟수(1~5). repeat(단계 전체 반복)과 다르다.
  * - hideLast: 단위 재생이 2회 이상이면 마지막 회차는 원문을 숨긴다(보며 듣기 → 안 보고 듣기).
- * - translate: 원문이 보이는 동안 문장 아래에 해석(번역)을 보인다.
+ * - translate: 원문이 보이는 동안 문장 아래에 해석(번역)을 보인다. 쓰기 암송에서는 원문 대신 해석을 단서로 보인다(해석 보고 쓰기).
  * - listenFirst: 따라 읽기 유형에서 대기 없이 한 번 먼저 듣는다(단위 재생 회차에 1회 더해진다).
  * - allowSkip: 평가형에서 통과 기준 미달이어도 다음 단위로 넘어갈 수 있다(미통과로 기록).
  * - hints.autoPlay: 평가형에서 단위가 시작되면 음성을 자동으로 1회 들려준다(1회 듣기 단서를 쓴 것으로 친다).
@@ -69,7 +69,7 @@ export const STEP_TYPES = Object.freeze([
   { id: 'chain_speak', no: 5, group: 'follow', showText: false, wait: true, autoAdvance: true, evaluate: null, runnable: true, fields: FOLLOW, defaults: { showText: false } },
   { id: 'range_recite', no: 6, group: 'recite', showText: false, wait: false, autoAdvance: true, evaluate: 'speak', runnable: true, fields: SPEAK, defaults: { unit: 'bundle', showText: false, record: true } },
   { id: 'first_word', no: 7, group: 'recite', showText: false, wait: false, autoAdvance: true, evaluate: 'speak', runnable: true, fields: SPEAK, defaults: { showText: false, record: true, hints: { firstWord: true, listenOnce: false } } },
-  { id: 'write_recite', no: 8, group: 'recite', showText: false, wait: false, autoAdvance: true, evaluate: 'write', runnable: true, fields: ['repeat', 'rate', 'unit', 'passRate', 'showText', 'hints', 'allowSkip', 'preview'], defaults: { showText: false } },
+  { id: 'write_recite', no: 8, group: 'recite', showText: false, wait: false, autoAdvance: true, evaluate: 'write', runnable: true, fields: ['repeat', 'rate', 'unit', 'passRate', 'showText', 'hints', 'allowSkip', 'preview', 'translate'], defaults: { showText: false } },
   { id: 'fill_blank', no: 9, group: 'recite', showText: true, wait: false, autoAdvance: true, evaluate: 'blank', runnable: true, fields: ['repeat', 'unit', 'passRate', 'blanks', 'showText'], defaults: {} },
 ]);
 

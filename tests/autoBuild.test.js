@@ -69,42 +69,44 @@ test('CNT-020 ①: 큰 묶음 1,000단어 초과 → 작은 묶음 경계에서 
   assert.ok(Math.abs(plan2[0].words - 550) <= 50, String(plan2[0].words));
 });
 
-test('CNT-020 ①: 작은 묶음 12개 초과 → 단계 100개 이하가 되게 큰 묶음을 더 나눈다', () => {
+test('CNT-020 ①: 작은 묶음 12개 초과 → 큰 묶음당 작은 묶음 12개 이하가 되게 큰 묶음을 더 나눈다', () => {
   const items = [ch(1, '1'), ...Array(20).fill(0).map(() => para(sent(45)))]; // 900단어, 묶음 20개
   const plan = planAuto(items);
   assert.equal(plan.length, 2);
-  assert.ok(plan.every((p) => p.groups.length <= AUTO_LIMITS.groupMax && autoStepCount(p.groups.length) <= 100));
+  assert.ok(plan.every((p) => p.groups.length <= AUTO_LIMITS.groupMax && autoStepCount(p.groups.length) <= 200));
 });
 
-test('CNT-020 ②: 단계 = 3 + 8 × 작은 묶음 수, 묶음마다 [한 문장씩 듣기 → 해석 → 따라 말하기 → 쓰기 → 말하기] → 묶음 듣기·쓰기·말하기 → 큰 묶음', () => {
+test('CNT-020 ②: 단계 = 3 + 9 × 작은 묶음 수, 묶음마다 [한 문장씩 듣기 → 해석 → 따라 말하기 → 해석 보고 쓰기 → 듣고 쓰기 → 말하기] → 묶음 듣기·쓰기·말하기 → 큰 묶음', () => {
   const items = [ch(1, '1장', 'Gal'), para(sent(50), sent(50)), para(sent(60))];
   const [big] = planAuto(items);
   const steps = autoSteps(big, { label, rate: 0.9 });
   assert.equal(steps.length, autoStepCount(2));
-  assert.equal(autoStepCount(12), 99);
-  const group = ['see_listen', 'see_listen', 'see_repeat', 'write_recite', 'range_recite', 'see_listen', 'write_recite', 'range_recite'];
+  assert.equal(autoStepCount(10), 93);
+  assert.ok(autoStepCount(AUTO_LIMITS.groupMax) <= 200);
+  const group = ['see_listen', 'see_listen', 'see_repeat', 'write_recite', 'write_recite', 'range_recite', 'see_listen', 'write_recite', 'range_recite'];
   assert.deepEqual(steps.map((s) => s.step_type), [...group, ...group, 'see_listen', 'write_recite', 'range_recite']);
   const [g1, g2] = big.groups.map((g) => g.sentenceIds);
   const all = [...g1, ...g2];
-  assert.ok(steps.slice(0, 8).every((s) => JSON.stringify(s.sentence_ids) === JSON.stringify(g1)));
-  assert.ok(steps.slice(8, 16).every((s) => JSON.stringify(s.sentence_ids) === JSON.stringify(g2)));
-  assert.ok(steps.slice(16).every((s) => JSON.stringify(s.sentence_ids) === JSON.stringify(all)));
-  // 문장 순환: 묶음마다 앞 5단계가 같은 cycle 이름, 묶음 단계·큰 묶음 단계는 순환 없음
-  assert.deepEqual(steps.map((s) => s.settings.cycle), [...Array(5).fill('g1'), null, null, null, ...Array(5).fill('g2'), null, null, null, null, null, null]);
-  // 문장 듣기(해석 보기) → 끊어 읽기 해석 → 따라 말하기 2회(두 번 다 원문 보며, v0.30.0) → 보며 듣고 안 보고 쓰기 → 말하기
+  assert.ok(steps.slice(0, 9).every((s) => JSON.stringify(s.sentence_ids) === JSON.stringify(g1)));
+  assert.ok(steps.slice(9, 18).every((s) => JSON.stringify(s.sentence_ids) === JSON.stringify(g2)));
+  assert.ok(steps.slice(18).every((s) => JSON.stringify(s.sentence_ids) === JSON.stringify(all)));
+  // 문장 순환: 묶음마다 앞 6단계가 같은 cycle 이름, 묶음 단계·큰 묶음 단계는 순환 없음
+  assert.deepEqual(steps.map((s) => s.settings.cycle), [...Array(6).fill('g1'), null, null, null, ...Array(6).fill('g2'), null, null, null, null, null, null]);
+  // 문장 듣기(해석 보기) → 끊어 읽기 해석 → 따라 말하기 2회(두 번 다 원문 보며, v0.30.0) → 해석 보고 쓰기 → 듣고 안 보고 쓰기(v0.48.0) → 말하기
   assert.deepEqual([steps[0].settings.unit, steps[0].settings.translate, steps[0].settings.chunks], ['sentence', true, false]);
   assert.deepEqual([steps[1].settings.unit, steps[1].settings.chunks], ['sentence', true]);
   const f = steps[2].settings;
   assert.deepEqual([f.unit, f.listenFirst, f.unitRepeat, f.hideLast, f.translate, f.rate], ['sentence', false, 2, false, true, 0.9]);
-  assert.deepEqual([steps[3].settings.unit, steps[3].settings.preview], ['sentence', true]);
-  assert.deepEqual([steps[4].settings.unit, steps[4].settings.record], ['sentence', true]);
+  assert.deepEqual([steps[3].settings.unit, steps[3].settings.translate, steps[3].settings.hints.autoPlay, steps[3].settings.preview], ['sentence', true, false, false]);
+  assert.deepEqual([steps[4].settings.unit, steps[4].settings.translate, steps[4].settings.hints.autoPlay, steps[4].settings.preview], ['sentence', false, true, false]);
+  assert.deepEqual([steps[5].settings.unit, steps[5].settings.record], ['sentence', true]);
   // 묶음 보며 듣기 → 숨기고 듣기, 묶음 쓰기·말하기
-  assert.deepEqual([steps[5].settings.unit, steps[5].settings.unitRepeat, steps[5].settings.hideLast], ['bundle', 2, true]);
-  assert.deepEqual([steps[6].settings.unit, steps[6].settings.preview, steps[7].settings.unit], ['bundle', false, 'bundle']);
+  assert.deepEqual([steps[6].settings.unit, steps[6].settings.unitRepeat, steps[6].settings.hideLast], ['bundle', 2, true]);
+  assert.deepEqual([steps[7].settings.unit, steps[7].settings.preview, steps[8].settings.unit], ['bundle', false, 'bundle']);
   // 쓰기·말하기: 원문 숨김, 자동 1회 재생, 80%, 넘어가기 허용
   for (const s of steps.filter((x) => x.step_type === 'write_recite' || x.step_type === 'range_recite')) {
     assert.equal(s.settings.showText, false);
-    assert.equal(s.settings.hints.autoPlay, true);
+    assert.equal(s.settings.hints.autoPlay, !s.settings.translate); // 해석 보고 쓰기만 자동 재생 없음
     assert.equal(s.settings.passRate, 80);
     assert.equal(s.settings.allowSkip, true);
   }

@@ -36,6 +36,16 @@ export function startRouter(routes, opt = {}) {
   async function go() {
     const path = location.hash.replace(/^#/, '') || '/';
     if (restoring) { restoring = false; stamp(path, true); return; }
+    // 기기 뒤로 가기 = "위로"(v0.48.0 사용자 요구): 떠난 화면의 앱 바 ← 목적지(부모 화면)가 있고 도착한 곳이 그것이 아니면
+    // 도착한 기록 항목을 부모 화면으로 바꾼다(파일 탐색기의 "위로"처럼). 앱이 직접 이동한 경우(goBack 등)는 그대로.
+    const up = upTarget;
+    const isBack = !replacing && !pendingNav && !history.state?.ov && typeof history.state?.i === 'number' && history.state.i < pos;
+    if (isBack && up && up !== path && current !== null) {
+      stamp(path, false);
+      replacing = true;
+      location.replace('#' + up);
+      return;
+    }
     stamp(path, replacing);
     replacing = false;
     pendingNav = false;
@@ -52,6 +62,7 @@ export function startRouter(routes, opt = {}) {
       return;
     }
     leaveGuard = null;
+    upTarget = null; // 새 화면이 앱 바를 그리며 다시 정한다
     current = path;
     if (typeof cleanup === 'function') cleanup();
     cleanup = null;
@@ -78,6 +89,14 @@ export function startRouter(routes, opt = {}) {
 
 /** @type {(() => Promise<boolean>) | null} */
 let leaveGuard = null;
+/** @type {string | null} 지금 화면의 "위로" 목적지(앱 바 ← 주소). 기기 뒤로 가기가 이곳으로 간다. */
+let upTarget = null;
+
+/**
+ * 지금 화면의 부모 화면을 알린다(앱 바 ← 목적지). 기기 뒤로 가기도 앞 기록 대신 이곳으로 간다.
+ * @param {string | null} target '#/doc/1' 또는 '/doc/1'
+ */
+export function setUpTarget(target) { upTarget = target ? normPath(target) : null; }
 
 // ---------- 방문 기록(뒤로 가기 목적지 판단) ----------
 // history.state.i = 이 항목의 기록 위치. trail[i] = 그 위치의 경로. 새로고침해도 이어지게 sessionStorage에 둔다.

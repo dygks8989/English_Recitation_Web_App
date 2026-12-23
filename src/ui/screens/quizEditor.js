@@ -12,8 +12,9 @@ import { trackOverlay } from '../../core/router.js';
 import { t } from '../../core/i18n.js';
 import {
   QUIZ_TYPES, QUIZ_LIMITS, QUIZ_RULES, generateQuiz, regenerateQuizItem, manualQuizItem, buildQuizItem, quizCandidates, allocate,
-  moveItem, addQuizItems, sentenceWords, blankTokens, quizAnswer, seededRandom, formatRanges, quizTarget,
+  moveItem, addQuizItems, sentenceWords, blankTokens, quizAnswer, seededRandom, formatRanges, quizTarget, bigGroupScopes,
 } from '../../learning/index.js';
+import { structure } from '../../document/index.js';
 import { listVocabulary, listLabels, selectQuizWords, meaningsOf, packageWordPool } from '../../words/index.js';
 import { labelChip } from '../components/vocabUi.js';
 import { icon } from '../components/icons.js';
@@ -171,7 +172,10 @@ export function mountQuizEditor(p) {
   async function openGenerate() {
     if (comp.quizzes.length >= QUIZ_LIMITS.perContent) { toast(t('quiz.limit', { max: QUIZ_LIMITS.perContent })); return; }
     await loadVocab();
+    // 범위(v0.48.0 사용자 요구): 큰 묶음(자동 생성과 같은 묶음)을 골라 만든다. 고른 게 없으면 전체. "문장 범위"는 처음·끝 문장으로.
+    const bigs = ctx.items ? bigGroupScopes(ctx.items, structure.chapterLabel) : [];
     const opt = { types: ['blank'], count: 10, difficulty: 'mid', blankForm: 'scatter', answerMode: 'write', from: 0, to: docSentences.length - 1,
+      rangeMode: bigs.length ? 'big' : 'sentence', bigs: /** @type {string[]} */ ([]),
       labels: /** @type {string[]} */ ([]), labelMode: 'or', wordSource: vocabItems.length ? 'vocab' : 'package' };
     // 단어 출처: 단어장(레이블로 고르기) 또는 이 패키지 본문 단어
     const wordTargets = () => (opt.wordSource === 'package' ? pkgWords
@@ -187,7 +191,33 @@ export function mountQuizEditor(p) {
     let preview = [];
     const form = h('div', { class: 'field', style: 'gap: 14px' });
     const result = h('section', { class: 'field', 'aria-live': 'polite' });
-    const targets = () => allIds.slice(Math.min(opt.from, opt.to), Math.max(opt.from, opt.to) + 1);
+    const targets = () => {
+      if (opt.rangeMode === 'big') {
+        const on = opt.bigs.length ? bigs.filter((b) => opt.bigs.includes(b.id)) : bigs;
+        const ids = new Set(on.flatMap((b) => b.sentenceIds));
+        return allIds.filter((id) => ids.has(id));
+      }
+      return allIds.slice(Math.min(opt.from, opt.to), Math.max(opt.from, opt.to) + 1);
+    };
+    const bigName = (b) => t('eval.scopeBig', { n: b.bigIndex, name: b.label ? ` · ${b.label}` : '' });
+    /** 범위 고르기: 큰 묶음 칩(여러 개) / 문장 범위(처음·끝). */
+    const rangeField = (sel) => h('fieldset', { class: 'chips-field wide' },
+      h('legend', { class: 'label' }, t('quiz.gen.range')),
+      bigs.length ? segmented(t('quiz.gen.range'), [{ value: 'big', label: t('quiz.gen.rangeBig') }, { value: 'sentence', label: t('quiz.gen.rangeSentence') }], opt.rangeMode,
+        (v) => { opt.rangeMode = v; paintForm(); }) : null,
+      opt.rangeMode === 'big'
+        ? [h('div', { class: 'chip-row' },
+          h('button', { type: 'button', class: 'toggle-chip', 'aria-pressed': String(!opt.bigs.length), onClick: () => { opt.bigs = []; paintForm(); } }, !opt.bigs.length ? '✓ ' : '', t('eval.scopeAll')),
+          bigs.map((b) => {
+            const on = opt.bigs.includes(b.id);
+            return h('button', { type: 'button', class: 'toggle-chip', 'aria-pressed': String(on),
+              onClick: () => { opt.bigs = on ? opt.bigs.filter((x) => x !== b.id) : [...opt.bigs, b.id]; if (opt.bigs.length === bigs.length) opt.bigs = []; paintForm(); } },
+            on ? '✓ ' : '', bigName(b));
+          })),
+        h('p', { class: 'small muted', style: 'margin: 0' }, t('quiz.gen.rangeCount', { n: targets().length }))]
+        : h('div', { class: 'cond-grid' },
+          h('div', { class: 'field' }, h('label', { for: 'qg-from' }, t('editor.rangeFrom')), sel('qg-from', opt.from, (v) => { opt.from = v; })),
+          h('div', { class: 'field' }, h('label', { for: 'qg-to' }, t('editor.rangeTo')), sel('qg-to', opt.to, (v) => { opt.to = v; }))));
 
     function paintForm() {
       const sel = (id, v, on) => h('select', { id, class: 'select', onChange: (e) => { on(Number(e.target.value)); paintForm(); } },
@@ -216,9 +246,8 @@ export function mountQuizEditor(p) {
           opt.wordSource === 'vocab' && opt.labels.length > 1 ? segmented(t('wqz.labelMode'), [{ value: 'or', label: t('wqz.mode.or') }, { value: 'and', label: t('wqz.mode.and') }], opt.labelMode,
             (v) => { opt.labelMode = v; paintForm(); }) : null,
           opt.wordSource === 'package' ? null : h('p', { class: 'small muted', style: 'margin: 0' }, vocabItems.length ? t('quiz.gen.wordCount', { n: wordTargets().filter((v) => meaningsOf(v).length).length }) : t('quiz.gen.noVocab'))) : null,
+        rangeField(sel),
         h('div', { class: 'cond-grid' },
-          h('div', { class: 'field' }, h('label', { for: 'qg-from' }, t('editor.rangeFrom')), sel('qg-from', opt.from, (v) => { opt.from = v; })),
-          h('div', { class: 'field' }, h('label', { for: 'qg-to' }, t('editor.rangeTo')), sel('qg-to', opt.to, (v) => { opt.to = v; })),
           h('div', { class: 'field' }, h('label', { for: 'qg-count' }, t('quiz.gen.count')),
             h('input', { id: 'qg-count', class: 'input', type: 'number', min: 1, max: QUIZ_LIMITS.generateMax, value: opt.count,
               onChange: (e) => { opt.count = Math.max(1, Math.min(QUIZ_LIMITS.generateMax, Math.round(Number(e.target.value) || 1))); paintForm(); } })),
